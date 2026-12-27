@@ -1,5 +1,5 @@
 #!/bin/bash
-# ff153-cross.sh [configure|build|package]: Firefox 153 ESR with the G5 JIT (patches of runlevel5/firefox-ppc64) for the G5 (970, AltiVec), cross-compiled on the PC; same compilers and sysroot as firefox-cross.sh
+# ff153-cross.sh [configure|build|package]: Firefox 153 ESR with the G5 JIT (patches of runlevel5/firefox-ppc64) for the G5 (970, AltiVec), cross-compiled on the PC; compilers from src/firefox-image.sh, libraries from src/firefox-sysroot.sh
 set -e; cd /work/build/ffsrc; S=/work/build/ffsrc/sysroot; [ -d $S/usr/include ] || { mkdir -p $S; tar xf sysroot.tar -C $S; ln -sfn usr/lib $S/lib; [ -e $S/lib64 ] || ln -sfn usr/lib64 $S/lib64; }
 T=powerpc64-linux-gnu; mkdir -p /opt/w /work/build/ff153/home; printf '#!/bin/sh\nexport PKG_CONFIG_SYSROOT_DIR=%s PKG_CONFIG_LIBDIR=%s/usr/lib/%s/pkgconfig:%s/usr/share/pkgconfig\nexec /usr/bin/pkg-config "$@"\n' $S $S $T $S > /opt/w/pkg-config; chmod +x /opt/w/pkg-config
 export PATH=/opt/rust/bin:$PATH MOZBUILD_STATE_PATH=/work/build/ff153/state MOZ_NOSPAM=1 MACH_BUILD_PYTHON_NATIVE_PACKAGE_SOURCE=none PYTHONDONTWRITEBYTECODE=1 MOZCONFIG=/work/build/ff153/mozconfig HOME=/work/build/ff153/home; mkdir -p $MOZBUILD_STATE_PATH $HOME
