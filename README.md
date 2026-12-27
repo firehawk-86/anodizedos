@@ -16,6 +16,8 @@
 ## See it run
 https://github.com/user-attachments/assets/fc6b2e8b-5d51-49ee-8c68-c8818fe4be99
 
+**[Watch it in 4K on YouTube](https://youtu.be/dLYnHhdyLkY)**
+
 <sub>83 seconds on the real machine: the start with its chime, the desktop, Anode, Cathode and the meters. Filmed with a phone, so it is a little grainy; parts that play faster say so on screen. The film in it is <a href="https://studio.blender.org/projects/spring/">Spring</a>, (CC) Blender Foundation | studio.blender.org, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.</sub>
 
 ## What you get
