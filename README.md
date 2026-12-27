@@ -14,9 +14,9 @@
 > **Mainly built by an AI, steered and tested by me.** Claude, the AI model of Anthropic, wrote most of the code. I ([firehawk-86](https://github.com/firehawk-86)) thought up AnodizedOS, decide what goes in and try it on my own G5. [How it was made](#how-it-was-made) says who did what, and what nobody has checked.
 
 ## See it run
-https://github.com/user-attachments/assets/33a7c973-999c-4786-aa87-ec403574c4b4
+https://github.com/user-attachments/assets/fc6b2e8b-5d51-49ee-8c68-c8818fe4be99
 
-<sub>81 seconds on the real machine: the start with its chime, the desktop, Anode, Cathode and the meters. Filmed with a phone, so it is a little grainy; parts that play faster say so on screen. The film in it is <a href="https://studio.blender.org/projects/spring/">Spring</a>, (CC) Blender Foundation | studio.blender.org, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.</sub>
+<sub>83 seconds on the real machine: the start with its chime, the desktop, Anode, Cathode and the meters. Filmed with a phone, so it is a little grainy; parts that play faster say so on screen. The film in it is <a href="https://studio.blender.org/projects/spring/">Spring</a>, (CC) Blender Foundation | studio.blender.org, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.</sub>
 
 ## What you get
 - **Programs for every day:** Anode (a current web browser, built from Firefox 153 ESR, with uBlock Origin), LibreOffice, GIMP, VLC, mpv, Gapless for music, a PDF reader, and a terminal with btop and fastfetch

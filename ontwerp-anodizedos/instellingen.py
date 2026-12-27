@@ -1,4 +1,4 @@
-"""instellingen.py: icons for the settings window and the system's own tools, in the AnodizedOS family. icons(g) gets the globals of ontwerp-elstaros/iconen.py after the colour swap.
+"""instellingen.py: icons for the settings window and the system's own tools, in the AnodizedOS family. icons(g) gets the globals of vormen/iconen.py after the colour swap.
 Rules: the same metal plate for everything you set or open, graphite for what runs; the sign is INK (metal); exactly ONE part is anodised, large enough to see at 32 px.
 Colour follows the subject: blue = screen and network, teal = sound, scan and disk, gold = attention and energy, copper = paper, hands and discs, violet = look and type, green = go / ready, red = capture and leave.
 Programs with a brand of their own (Firefox, VLC, GIMP, FileZilla, Transmission, mpv, the parts of LibreOffice) keep it."""

@@ -21,7 +21,7 @@ def bar(wall,dark,app,name="c-pitjes-dik",W=1280,H=110,sh=None):
     s=sym(ink,name,16); im.paste(s,(8,5),s); ImageDraw.Draw(im).text((32,12.5),app,font=F("Medium",13.4),fill=ink,anchor="lm")
     shot,box=(R+"v1.png",(1040,1,1280,25)) if dark else (R+"nu-stick.png",(1040,1,1280,25)); r=right(shot,None,box,ink); im.paste(r,(1040,1),r); return im
 if __name__=="__main__":
-    A=os.path.expanduser("~/Work/poweros/ontwerp-elstaros/uit/achtergrond/"); out=[]
-    for w,d,t in ((A+"ElstarOS-Light.jpg",0,"ElstarOS"),(A+"ElstarOS-Dark.jpg",1,"ElstarOS")):
+    A=os.path.expanduser("~/Work/poweros/ontwerp-anodizedos/uit/achtergrond/"); out=[]
+    for w,d,t in ((A+"Perforated-Light.jpg",0,"AnodizedOS"),(A+"Perforated-Dark.jpg",1,"AnodizedOS")):
         i=bar(w,d,t); i.save(f"{S}/kijk/tb/vol-{d}.png"); out+=[i.crop((0,0,520,60)).resize((1560,180),Image.LANCZOS),i.crop((760,0,1280,60)).resize((1560,180),Image.LANCZOS)]
     im=Image.new("RGB",(1560,4*190),"#888"); [im.paste(o,(0,n*190)) for n,o in enumerate(out)]; im.save(S+"/kijk/tb/nieuw.png")

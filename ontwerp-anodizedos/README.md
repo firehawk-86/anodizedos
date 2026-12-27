@@ -1,5 +1,5 @@
-# AnodizedOS: THE name and look (chosen by the owner 2026-12-24, over ElstarOS, which sounded childish to him)
-Built in since 2026-12-24 with `inbouwen.sh` (run it again after a change here, then build-all.sh). The scripts reuse ../ontwerp-elstaros (icon shapes, theme builder, rename list), so keep that folder.
+# AnodizedOS: the name and the look (chosen 2026-12-24)
+Built in since 2026-12-24 with `inbouwen.sh` (run it again after a change here, then build-all.sh). The shapes of the icons are in `vormen/`; `iconen.py` gives them the colours and the mark of AnodizedOS.
 - His direction: sharper logo, no rainbow, black / white / grey, aluminium and steel.
 - Mark: a sharp A of folded plate metal, light side and dark side. Three versions, `MERK=driehoek|open|gat python3 iconen.py ...`: driehoek (default since he asked for it: open A with a small triangle folded out of the dark leg), open (triangle cut out), gat (one drilled hole). The A without any bar was dropped: it looks like the Arch Linux logo. The 16 px version is drawn separately (`SYM`).
 - Files icon: half aluminium, half red (his choice; teal looked too much like Apple's Finder).

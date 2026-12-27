@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""ElstarOS logo + icon family. iconen.py OUTDIR [warm|blauw] [licht|donker] [ster|e]
+"""AnodizedOS logo + icon family. iconen.py OUTDIR [warm|blauw] [licht|donker] [ster|e]
 One idea: the drilled aluminium front of the G5. Things you open are aluminium, things that run or measure are graphite,
 and all colour comes from what sits in or behind the holes. No Apple shapes. Own work, CC0."""
 import os, sys, math
@@ -133,13 +133,13 @@ def mouse(): return svg(rr(74, 34, 108, 190, 54, "#000", 'fill-opacity=".14"') +
 
 MAIN = star_logo() if MARK == "ster" else logo()
 S = {"apps/file-manager": files(), "apps/preferences-system": settings(), "apps/view-app-grid": apps(), "apps/terminal": terminal(), "apps/utilities-system-monitor": monitor(), "apps/org.xfce.ristretto": photos(),
- "apps/preferences-desktop-theme": appearance(), "apps/preferences-desktop-locale": locale(), "apps/system-software-install": software(), "apps/web-browser": browser(), "apps/elstaros": MAIN,
+ "apps/preferences-desktop-theme": appearance(), "apps/preferences-desktop-locale": locale(), "apps/system-software-install": software(), "apps/web-browser": browser(), "apps/anodizedos": MAIN,
  "places/user-trash": trash(0), "places/user-trash-full": trash(1), "places/network-server": server(), "places/start-here": MAIN, **{f"places/{n}": svg(folder(20, 36, 216, g)) for n, g in GL.items()},
  "devices/computer": computer(), "devices/drive-harddisk": drive("hd"), "devices/drive-removable-media": drive("usb"), "devices/input-mouse": mouse()}
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import bestanden
 S.update({f"mimes/{n}": i for n, i in bestanden.icons(globals()).items()}); S["apps/multimedia-video-player"] = bestanden.player(globals())
 for n, s in S.items():
     f = f"{OUT}/{n}.svg"; os.makedirs(os.path.dirname(f), exist_ok=True); open(f, "w").write(s)
-os.makedirs(OUT + "/merk", exist_ok=True); open(OUT + "/merk/elstaros-symbolic.svg", "w").write(star_symbolic() if MARK == "ster" else symbolic()); open(OUT + "/merk/opstart.svg", "w").write(star_boot() if MARK == "ster" else boot())
+os.makedirs(OUT + "/merk", exist_ok=True); open(OUT + "/merk/anodizedos-symbolic.svg", "w").write(star_symbolic() if MARK == "ster" else symbolic()); open(OUT + "/merk/opstart.svg", "w").write(star_boot() if MARK == "ster" else boot())
 for z in (16, 22): open(f"{OUT}/merk/pdf-{z}.svg", "w").write(bestanden.pdf_small(z))
 print(len(S) + 4, "svg")

@@ -1,8 +1,8 @@
 #!/usr/bin/python3
-"""iconen.py OUTDIR [licht|donker]: the ElstarOS icon family in AnodizedOS colours, with its own mark. MOCK-UP: takes ../ontwerp-elstaros/iconen.py and swaps palette and mark.
+"""iconen.py OUTDIR [licht|donker]: the icon family in AnodizedOS colours, with its own mark. MOCK-UP: takes ../vormen/iconen.py and swaps palette and mark.
 Mark: a machined aluminium part in the shape of an A, with the colours metal takes in the anodising bath: gold, copper, magenta, violet, blue, teal."""
 import sys, os
-H = os.path.dirname(os.path.abspath(__file__)); SRC = H + "/../ontwerp-elstaros/iconen.py"
+H = os.path.dirname(os.path.abspath(__file__)); SRC = H + "/../vormen/iconen.py"
 OX = [(0, "#f6b52e"), (.2, "#ea6f3c"), (.42, "#cc3590"), (.62, "#7440dc"), (.82, "#1f7ff3"), (1, "#12c0ae")]
 VOLT = ["#c3c6ce", "#f0b030", "#d9437f", "#7a45de", "#2482f2", None]   # boot screen: bare metal, then the colour of each voltage, last the whole range
 def ox(i="ox", stops=OX): return f'<linearGradient id="{i}" gradientUnits="userSpaceOnUse" x1="72" y1="208" x2="150" y2="54">' + "".join(f'<stop offset="{o}" stop-color="{c}"/>' for o, c in stops) + "</linearGradient>"

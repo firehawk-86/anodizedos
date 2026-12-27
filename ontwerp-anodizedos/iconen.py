@@ -1,8 +1,8 @@
 #!/usr/bin/python3
-"""iconen.py OUTDIR [licht|donker]: the ElstarOS icon family in aluminium and steel for AnodizedOS, with its own mark. MOCK-UP: takes ../ontwerp-elstaros/iconen.py and bestanden.py and swaps palette and mark.
+"""iconen.py OUTDIR [licht|donker]: the icon family in aluminium and steel for AnodizedOS, with its own mark. MOCK-UP: takes vormen/iconen.py and bestanden.py and swaps palette and mark.
 Mark: a sharp A cut from plate metal, folded along its middle (light side, dark side), with one drilled hole. No rainbow: he asked for black, white, grey, aluminium and steel."""
 import sys, os, types
-H = os.path.dirname(os.path.abspath(__file__)); E = H + "/../ontwerp-elstaros/"
+H = os.path.dirname(os.path.abspath(__file__)); E = H + "/vormen/"
 MERK = os.environ.get("MERK", "driehoek")   # gat: drilled hole; driehoek: open A, a small triangle folded out of the dark leg; open: triangle cut out as in a printed A
 O, OR = "M109 46H147L215 210H169", "M128 46H147L215 210H169"
 MARKS = {"gat": (O + "L155 176H101L87 210H41zM108 128a20 20 0 1 0 40 0a20 20 0 1 0 -40 0z", OR + "L155 176H128V148a20 20 0 0 0 0-40z", "", "M6.300 1H9.700L15.500 15H11.500L10.300 12H5.700L4.500 15H.5zM8 5.800a1.900 1.900 0 1 0 0 3.800 1.900 1.900 0 0 0 0-3.800z"),

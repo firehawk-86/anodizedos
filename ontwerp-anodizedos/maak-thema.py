@@ -23,7 +23,7 @@ MIME = [(re.compile(r), n) for r, n in (
  (r"^text-(plain|x-generic|x-copying|x-readme|x-authors|x-changelog|x-install|x-preview|markdown|wiki|org|x-tex)|application-text|ascii|x-srt|subrip|info$", "text-x-generic"),
  (r"^text-|json|yaml|toml|xml|script|java|ruby|perl|python|php|godot", "text-x-script"))]
 for mode, dark in (("light", "licht"), ("dark", "donker")):
-    T = f"{OUT}/AnodizedOS-{mode}"; shutil.rmtree(T, ignore_errors=True); base = f"{W}/WhiteSur-{mode}"; tmp = f"{OUT}/.{mode}"; subprocess.run([sys.executable, H + "/iconen.py", tmp, dark], check=True, stdout=subprocess.DEVNULL); os.rename(f"{tmp}/apps/elstaros.svg", f"{tmp}/apps/anodizedos.svg")
+    T = f"{OUT}/AnodizedOS-{mode}"; shutil.rmtree(T, ignore_errors=True); base = f"{W}/WhiteSur-{mode}"; tmp = f"{OUT}/.{mode}"; subprocess.run([sys.executable, H + "/iconen.py", tmp, dark], check=True, stdout=subprocess.DEVNULL); os.rename(f"{tmp}/apps/anodizedos.svg", f"{tmp}/apps/anodizedos.svg")
     shutil.copy(H + "/../src/anode/icoon.svg", f"{tmp}/apps/firefox.svg")   # Anode, our browser: file names stay firefox; without this WhiteSur's picture of the fox would win from the one in the package
     dirs = set(); n = a = 0
     sys.path.insert(0, H); NEW = set(re.findall(r'(?:S|sg)\["([\w.-]+)"\]', open(H + "/instellingen.py").read())); BUTTON = button(W, {f[:-4] for c in ("apps", "places", "devices", "mimes") for f in os.listdir(f"{tmp}/{c}")})
@@ -60,7 +60,7 @@ for mode, dark in (("light", "licht"), ("dark", "donker")):
                     continue
                 if os.path.exists(f"{s}/{f}.svg"): os.makedirs(f"{T}/{ctx}/{size}", exist_ok=True); dirs.add((ctx, size)); os.symlink(f"../../../WhiteSur-{mode}/{ctx}/{size}/{f}.svg", f"{T}/{ctx}/{size}/{f}.svg")
     y = f"{T}/places/symbolic"; os.makedirs(y); dirs.add(("places", "symbolic"))
-    for f in ("start-here-symbolic", "anodizedos-symbolic", "distributor-logo-symbolic"): shutil.copy(f"{tmp}/merk/elstaros-symbolic.svg", f"{y}/{f}.svg")
+    for f in ("start-here-symbolic", "anodizedos-symbolic", "distributor-logo-symbolic"): shutil.copy(f"{tmp}/merk/anodizedos-symbolic.svg", f"{y}/{f}.svg")
     shutil.rmtree(tmp); L = sorted(dirs); C = {"apps": "Applications", "places": "Places", "devices": "Devices", "mimes": "MimeTypes", "status": "Status"}
     with open(f"{T}/index.theme", "w") as o:
         o.write(f"[Icon Theme]\nName=AnodizedOS {mode}\nComment=Anodised aluminium icons for AnodizedOS\nInherits=WhiteSur-{mode},hicolor,breeze\nExample=folder\nDirectories={','.join('/'.join(x) for x in L)}\n")
