@@ -42,7 +42,7 @@ ATI wins: with an ATI and an NVIDIA card present, `anodizedos-gpu` sets up radeo
 - Their X driver patches: not needed so far. DRI3 works on the real card without them (see below).
 - 32 bits per pixel on the firmware screen, as patch_ofdrm.py does for the X1900: possible on NV4x, but it cannot be tested without the card.
 
-## The owner's card (photo of the back, 2026-12-25)
+## The tested card (photo of the back, 2026-12-25)
 - NVIDIA model A386, Apple 630-7132 and 631-0064: the card Apple put in this Mac, not a PC card with other firmware.
 - Memory chips Hynix HY5DU281622ETP-5: plain DDR, 128 Mbit and 16 bits each, 200 MHz. Four on the back; with four more on the front that is 128 MB on 128 bits, some 6 GB/s against 38 GB/s of the X1900 at its present clock. So expect the desktop with 3D to be much slower than on the X1900; measure before switching glamor on.
 
@@ -57,12 +57,12 @@ ATI wins: with an ATI and an NVIDIA card present, `anodizedos-gpu` sets up radeo
 - With DRI2 every program fell back to softpipe: Mesa 26 has no DRI2 loader any more. `Option "DRI" "3"` gives NV43, OpenGL 2.1, accelerated. The script now writes that.
 - Page flips have to be off (`Option "PageFlip" "false"`): `nouveau_present_flip_check` does not compare line lengths and the kernel's flip for these cards only sets the address, so a picture with 7680 bytes a line on a screen of 8192 gave stripes over the whole screen.
 - Tearing: xfwm4 with `--vblank=xpresent` (works because of the line above), set by `/usr/local/bin/xfwm4`, since xfwm4 reads it only while it starts. The video part's own XV_SYNC_TO_VBLANK says 1 but does not help, not even on the full screen, so mpv must not skip the compositor (`x11-bypass-compositor=never`).
-- mpv through `vo=xv` runs more smoothly than through 3D (owner's eyes). H.264 1920x960, 24 pictures/s, 10 Mbit/s on the full screen: both processors 50% busy, Xorg 10%, xfwm4 2%, no tearing, no line in the kernel log.
+- mpv through `vo=xv` runs more smoothly than through 3D (seen on the real screen). H.264 1920x960, 24 pictures/s, 10 Mbit/s on the full screen: both processors 50% busy, Xorg 10%, xfwm4 2%, no tearing, no line in the kernel log.
 - Vblank signals: 60 Hz on both screen parts.
-- A little tearing was left: a program at normal priority woke more than 1 ms after the start of the picture in 3 of 480 (nice -11: 41 of 480, real time: 0 of 480). `anodizedos-voorrang` gives X real-time priority 5; after that the owner saw no more tearing.
+- A little tearing was left: a program at normal priority woke more than 1 ms after the start of the picture in 3 of 480 (nice -11: 41 of 480, real time: 0 of 480). `anodizedos-voorrang` gives X real-time priority 5; after that no more tearing was seen.
 - Cathode, YouTube 1080p 24 pictures/s on the full screen: 24.0 pictures/s, 0 gaps in 14 s (`tests/beelden.py`), both processors 48% busy. 720p: 18%.
-- Still seen by the owner: a tear in the middle of the full screen in Cathode (720p enlarged to 1920x1200), the same with both ways of enlarging. Probably the card itself is late (enlarge, build the desktop, copy); priority for X does not help against that. X1900: flips, no tears.
+- Still seen: a tear in the middle of the full screen in Cathode (720p enlarged to 1920x1200), the same with both ways of enlarging. Probably the card itself is late (enlarge, build the desktop, copy); priority for X does not help against that. X1900: flips, no tears.
 - Cause of the stripes, read in the kernel: `nv04_crtc_page_flip` keeps `pitches[0]` but `nv04_flip_complete` only writes the start address (`nv_set_crtc_base`). First try: write the line length (CR 0x13, 0x19 and 0x42, as `nv04_crtc_do_mode_set_base` does) when it differs. Screen 8192, window pictures 7680 bytes a line. Look at tiling too.
-- **Flips repaired and seen on the card (2026-12-26, 23:36): `kernel/0005`.** No stripes, no tearing any more in the owner's eyes (Cathode, 1080p on the full screen: 24.0 pictures/s, 0 gaps, longest 47 ms, both processors 47% busy, no error in the log). The start script leaves page flips on when the kernel shows `flip_pitch`.
+- **Flips repaired and seen on the card (2026-12-26, 23:36): `kernel/0005`.** No stripes, no tearing any more on the real screen (Cathode, 1080p on the full screen: 24.0 pictures/s, 0 gaps, longest 47 ms, both processors 47% busy, no error in the log). The start script leaves page flips on when the kernel shows `flip_pitch`.
 - **Flickering top bar repaired and seen on the card (2026-12-26, 23:50): `xserver-present.patch`, `bouw-nouveau.sh`.** With page flips on, the see-through top bar flickered while any program was starting: the X driver swapped the picture without sending its last drawing commands first, and the bar is drawn last. Own package xserver-xorg-video-nouveau 1:1.0.18-1+poweros1. Never build it with bindnow (X could not load it).
 - Trial scripts for a real Mac: `tests/flip-g5.sh` (kernel part, restart) and `tests/nouveau-g5.sh` (X part, log out).

@@ -1,6 +1,6 @@
 #!/usr/bin/python3
 """iconen.py OUTDIR [licht|donker]: the icon family in aluminium and steel for AnodizedOS, with its own mark. MOCK-UP: takes vormen/iconen.py and bestanden.py and swaps palette and mark.
-Mark: a sharp A cut from plate metal, folded along its middle (light side, dark side), with one drilled hole. No rainbow: he asked for black, white, grey, aluminium and steel."""
+Mark: a sharp A cut from plate metal, folded along its middle (light side, dark side), with one drilled hole. No rainbow: black, white, grey, aluminium and steel."""
 import sys, os, types
 H = os.path.dirname(os.path.abspath(__file__)); E = H + "/vormen/"
 MERK = os.environ.get("MERK", "driehoek")   # gat: drilled hole; driehoek: open A, a small triangle folded out of the dark leg; open: triangle cut out as in a printed A

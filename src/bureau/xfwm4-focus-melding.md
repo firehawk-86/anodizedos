@@ -1,4 +1,4 @@
-Report for https://gitlab.xfce.org/xfce/xfwm4/-/issues (not sent: on 2026-12-25 the owner chose to keep it to our own fix; checked 2026-12-25: master still has the line, no issue found about it)
+Report for https://gitlab.xfce.org/xfce/xfwm4/-/issues (not sent: since 2026-12-25 we keep it to our own fix; checked 2026-12-25: master still has the line, no issue found about it)
 
 **Title:** New windows never get focus on 64-bit big-endian: _NET_WM_USER_TIME is read as guint32 instead of long
 

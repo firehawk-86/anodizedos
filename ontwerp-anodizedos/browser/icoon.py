@@ -26,7 +26,7 @@ for mode in ("light", "dark"):
     # the choice: the cut crystal stays visible, three lines make it a globe
     globe = lambda w, op=.95: f'<g clip-path="url(#hx)" stroke-opacity="{op}">' + ln("M128 32C64 80 64 176 128 224C192 176 192 80 128 32Z", w) + ln("M36 128H220", w) + "</g>"
     save("d", crystal() + globe(8)); save("e", crystal() + f'<g clip-path="url(#hx)">' + ln("M128 32C64 80 64 176 128 224C192 176 192 80 128 32Z", 7.5) + ln("M40 98C90 112 166 112 216 98", 7.5) + ln("M40 158C90 144 166 144 216 158", 7.5) + "</g>")
-    # his choice (2026-12-25): the globe of punched holes, like the case of the G5. The holes lie on a real ball (rows of latitude, every other row half a step on), so they get narrow and close together at the edge.
+    # the globe of punched holes, like the case of the G5. The holes lie on a real ball (rows of latitude, every other row half a step on), so they get narrow and close together at the edge.
     def globe_of(n, rows, per, hole, line_w, ion, solid=False, RR=84, cy=126):
         g = ""; tilt = math.radians(-22); a_, b_ = 95, 29; lean = math.radians(16); C0 = (128, cy)
         P_ = lambda t: (C0[0] + a_ * math.cos(t) * math.cos(tilt) - b_ * math.sin(t) * math.sin(tilt), C0[1] + a_ * math.cos(t) * math.sin(tilt) + b_ * math.sin(t) * math.cos(tilt))

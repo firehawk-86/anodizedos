@@ -1,7 +1,7 @@
 #!/usr/bin/python3
 """AnodizedOS wallpapers (own work, CC0): the perforated aluminium of the Power Mac G5 case, bare by day and anodised dark by night. achtergrond.py OUTDIR [rand]
 Pattern measured on a photo of a real case: rows along the case with holes A apart, the next row A/2 lower and shifted A/2 (a square grid turned 45 degrees), hole about half of A.
-The metal is matt, as on the case. The holes fill the whole picture (his wish). With `rand` you look at the upper right corner of the case, with a smooth edge at the top and the right."""
+The metal is matt, as on the case. The holes fill the whole picture. With `rand` you look at the upper right corner of the case, with a smooth edge at the top and the right."""
 import sys, numpy as np
 from PIL import Image
 W, H = 2560, 1600; A = 60; R = .255 * A
