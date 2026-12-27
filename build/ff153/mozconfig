@@ -1,0 +1,37 @@
+ac_add_options --enable-application=browser
+ac_add_options --target=powerpc64-unknown-linux-gnu
+ac_add_options --with-sysroot=/work/build/ffsrc/sysroot
+ac_add_options --enable-release
+ac_add_options --enable-default-toolkit=cairo-gtk3
+ac_add_options --with-branding=browser/branding/official
+ac_add_options --with-google-location-service-api-keyfile=/work/build/ffsrc/src/debian/google.key
+ac_add_options --with-google-safebrowsing-api-keyfile=/work/build/ffsrc/src/debian/google.key
+ac_add_options --with-system-zlib
+ac_add_options --with-system-ffi
+ac_add_options --with-system-libevent
+ac_add_options --with-system-nspr
+ac_add_options --with-system-nss
+ac_add_options --with-system-libvpx
+ac_add_options --with-system-jpeg
+ac_add_options --disable-updater
+ac_add_options --disable-crashreporter
+ac_add_options --disable-tests
+ac_add_options --disable-debug-symbols
+ac_add_options --disable-bootstrap
+ac_add_options --enable-js-shell
+ac_add_options --enable-jit
+ac_add_options --with-unsigned-addon-scopes=app,system
+ac_add_options --allow-addon-sideload
+ac_add_options --enable-alsa
+ac_add_options --enable-pulseaudio
+ac_add_options --without-wasm-sandboxed-libraries
+ac_add_options --enable-linker=bfd
+ac_add_options --enable-optimize="-O2 -mcpu=970 -mtune=970 -maltivec"
+export CC=powerpc64-linux-gnu-gcc-15 CXX=powerpc64-linux-gnu-g++-15 HOST_CC=gcc-15 HOST_CXX=g++-15
+export AR=powerpc64-linux-gnu-ar RANLIB=powerpc64-linux-gnu-ranlib STRIP=powerpc64-linux-gnu-strip OBJCOPY=powerpc64-linux-gnu-objcopy READELF=powerpc64-linux-gnu-readelf NM=powerpc64-linux-gnu-nm
+export CBINDGEN=/usr/bin/cbindgen
+export PKG_CONFIG=/opt/w/pkg-config
+export RUSTFLAGS="-Ctarget-cpu=970"
+export MOZILLA_OFFICIAL=1 MOZ_APP_REMOTINGNAME=firefox
+mk_add_options MOZ_OBJDIR=/work/build/ff153/obj
+mk_add_options MOZ_PARALLEL_BUILD=9

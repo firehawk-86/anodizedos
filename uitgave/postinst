@@ -1,0 +1,24 @@
+#!/bin/sh
+# Bring this computer to the new version. Nothing here may stop the update halfway: every step reports and goes on.
+S=/var/lib/anodizedos; A=/usr/share/anodizedos; mkdir -p $S
+[ "$1" = configure ] || exit 0
+python3 -I $A/bijwerk-etc.py || echo "AnodizedOS: settings not brought up to date"
+grep -q anodizedos/bash.sh /etc/bash.bashrc || printf '\n[ -r /usr/share/anodizedos/bash.sh ] && . /usr/share/anodizedos/bash.sh   # AnodizedOS: prompt and greeting\n' >> /etc/bash.bashrc
+# services: switch on what is new; what the owner switched off stays off
+for u in $(cat $A/diensten); do grep -qx "$u" $S/diensten 2>/dev/null || systemctl --quiet enable "$u" >&2 || { echo "AnodizedOS: $u could not be switched on" >&2; continue; }; echo "$u"; done > $S/diensten.n; mv $S/diensten.n $S/diensten
+[ -d /run/systemd/system ] && systemctl daemon-reload
+# who made this system: programs that ask dpkg get AnodizedOS, with Debian as its parent
+[ -e /etc/dpkg/origins/anodizedos ] && [ "$(readlink /etc/dpkg/origins/default)" = debian ] && ln -sfn anodizedos /etc/dpkg/origins/default
+# up to version 19 every computer had the same test certificate, with its key, from the image: make this one's own, once
+[ "$ANODIZEDOS_IMAGE" ] || [ -e $S/snakeoil.eigen ] || ! command -v make-ssl-cert >/dev/null || { make-ssl-cert generate-default-snakeoil --force-overwrite >/dev/null 2>&1 && : > $S/snakeoil.eigen || echo "AnodizedOS: no new test certificate"; }
+# Back In Time stops at every start without its licence texts; on a system from before version 16 dpkg left them out with the other documents
+L=/usr/share/doc/backintime-common; [ ! -d /usr/share/backintime ] || [ -s $L/LICENSES/GPL-2.0-or-later.txt ] || { mkdir -p $L/LICENSES; cp $A/licenties/backintime/*.txt $L/LICENSES/ || echo "AnodizedOS: licence texts of Back In Time not put back"; }
+# the picture of our disk on the Option screen of the Mac (up to version 22 the GNU head of GRUB)
+[ "$ANODIZEDOS_IMAGE" ] || [ "$(cat /etc/anodizedos-disk 2>/dev/null)" = "" ] || python3 -I $A/opstartplaatje.py
+ldconfig; dconf update 2>/dev/null; update-desktop-database -q 2>/dev/null
+python3 -I $A/licht.py > $S/gi.stand.nieuw 2>/dev/null && [ "$(wc -w < $S/gi.stand.nieuw)" = 5 ] && install -m644 $S/gi.stand.nieuw $A/gi.stand; rm -f $S/gi.stand.nieuw
+# the start file only when something in it changed: it takes a G5 a while
+h=$(cat /etc/initramfs-tools/hooks/zz-anodizedos-klein /etc/initramfs-tools/conf.d/anodizedos /usr/lib/anodizedos/plymouth/script.so $(find /usr/share/plymouth/themes/anodizedos -type f | sort) 2>/dev/null | sha256sum)
+[ "$h" = "$(cat $S/initrd.stand 2>/dev/null)" ] || { [ -e $S/initrd.stand ] || [ "$ANODIZEDOS_IMAGE" ] || update-initramfs -u; [ -e $S/initrd.stand ] && update-initramfs -u; echo "$h" > $S/initrd.stand; }
+[ -e /boot/grub/grub.cfg ] && update-grub
+exit 0

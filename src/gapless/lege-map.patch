@@ -1,0 +1,23 @@
+--- a/src/ui/play-panel.vala	2026-12-26 13:48:06.428339268 +0100
++++ b/src/ui/play-panel.vala	2026-12-26 13:48:06.435973355 +0100
+@@ -76,6 +76,7 @@
+             make_right_clickable (music_box, show_popover_menu);
+ 
+             app.index_changed.connect (on_index_changed);
++            app.loader.loading_changed.connect (on_loading_changed);
+             app.music_changed.connect (on_music_changed);
+             app.music_cover_parsed.connect (on_music_cover_parsed);
+             app.player.state_changed.connect (on_player_state_changed);
+@@ -191,6 +192,12 @@
+             Window.get_default ()?.set_title (music?.get_artist_and_title () ?? _app.name);
+         }
+ 
++        // nothing found: no music changes then, so say here where it looked and how to choose another folder
++        private void on_loading_changed (bool loading) {
++            if (!loading && _app.current_music == null)
++                on_music_changed (null);
++        }
++
+         private bool on_music_folder_clicked (string uri) {
+             pick_music_folder (_app, root as Window,
+                 (dir) => update_initial_label (dir.get_uri ()));

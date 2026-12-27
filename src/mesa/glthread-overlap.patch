@@ -1,0 +1,68 @@
+diff -ru p/src/mesa/main/glthread_bufferobj.c q/src/mesa/main/glthread_bufferobj.c
+--- a/src/mesa/main/glthread_bufferobj.c	2026-12-26 12:27:44.292915093 +0100
++++ b/src/mesa/main/glthread_bufferobj.c	2026-12-26 12:43:45.265441388 +0100
+@@ -381,6 +381,11 @@
+ }
+ 
+ static void
++_mesa_marshal_BufferSubData_merged(GLuint target_or_name, GLintptr offset,
++                                   GLsizeiptr size, const GLvoid *data,
++                                   bool named, bool ext_dsa, const char *func);
++
++static void
+ _mesa_marshal_BufferData_merged(GLuint target_or_name, GLsizeiptr size,
+                                 const GLvoid *data, GLenum usage, bool named,
+                                 bool ext_dsa, const char *func)
+@@ -391,6 +396,18 @@
+    bool copy_data = data && !external_mem;
+    size_t cmd_size = sizeof(struct marshal_cmd_BufferData) + (copy_data ? size : 0);
+ 
++   /* AnodizedOS: a new buffer with more data than fits in one call: first the
++    * buffer, then its data in pieces, so that the application does not have to
++    * wait for everything before it (Doom 3 does this several times a frame). */
++   if (copy_data && cmd_size > MARSHAL_MAX_CMD_SIZE && size <= 256 * 1024 &&
++       !(named && target_or_name == 0)) {
++      _mesa_marshal_BufferData_merged(target_or_name, size, NULL, usage,
++                                      named, ext_dsa, func);
++      _mesa_marshal_BufferSubData_merged(target_or_name, 0, size, data,
++                                         named, ext_dsa, func);
++      return;
++   }
++
+    if (unlikely(size < 0 || size > INT_MAX || cmd_size > MARSHAL_MAX_CMD_SIZE ||
+                 (named && target_or_name == 0))) {
+       _mesa_glthread_finish_before(ctx, func);
+@@ -532,6 +549,19 @@
+       }
+    }
+ 
++   /* AnodizedOS: more than fits in one call goes in pieces, so that the
++    * application does not have to wait for everything before it. */
++   const GLsizeiptr piece = 4096;
++   if (cmd_size > MARSHAL_MAX_CMD_SIZE && size > 0 && size <= 256 * 1024 &&
++       offset >= 0 && data && !(named && target_or_name == 0)) {
++      for (GLsizeiptr done = 0; done < size; done += piece)
++         _mesa_marshal_BufferSubData_merged(target_or_name, offset + done,
++                                            MIN2(piece, size - done),
++                                            (const char *)data + done,
++                                            named, ext_dsa, func);
++      return;
++   }
++
+    if (unlikely(size < 0 || size > INT_MAX || cmd_size < 0 ||
+                 cmd_size > MARSHAL_MAX_CMD_SIZE || !data ||
+                 (named && target_or_name == 0))) {
+diff -ru p/src/mesa/main/glthread.h q/src/mesa/main/glthread.h
+--- a/src/mesa/main/glthread.h	2026-12-26 12:24:25.406011125 +0100
++++ b/src/mesa/main/glthread.h	2026-12-26 12:24:25.406228474 +0100
+@@ -46,7 +46,9 @@
+  * waiting batches. There must be at least 1 slot for a waiting batch,
+  * so the minimum number of batches is 3.
+  */
+-#define MARSHAL_MAX_BATCHES 8
++/* AnodizedOS: 8 on fast PCs. On two slow processors the application fills these in no
++ * time and would then wait for the driver: room for a whole frame of a game. */
++#define MARSHAL_MAX_BATCHES 64
+ 
+ /* Special value for glEnableClientState(GL_PRIMITIVE_RESTART_NV). */
+ #define VERT_ATTRIB_PRIMITIVE_RESTART_NV -1

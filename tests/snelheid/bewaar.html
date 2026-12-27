@@ -1,0 +1,11 @@
+<!DOCTYPE html><meta charset=utf-8><title>bezig</title><body><script>
+// bewaar.html: pictures that the browser makes itself (canvas -> PNG, JPEG, WebP and back) must keep their colours, opaque and half transparent
+(async()=>{let ok=0,n=0,bad=[];const C=[[200,80,160,1],[20,90,230,1],[240,200,30,1],[20,90,230,.5]];
+const load=u=>new Promise((r,j)=>{const i=new Image;i.onload=()=>r(i);i.onerror=()=>j('load');i.src=u});
+const px=i=>{const c=document.createElement('canvas');c.width=c.height=16;const x=c.getContext('2d');x.drawImage(i,0,0);return[...x.getImageData(8,8,1,1).data]};
+for(const t of['image/png','image/jpeg','image/webp'])for(const k of C)for(const w of['url','blob','off']){if(t=='image/jpeg'&&k[3]<1)continue;n++;
+try{let u;if(w=='off'){const o=new OffscreenCanvas(16,16),x=o.getContext('2d');x.fillStyle=`rgba(${k})`;x.fillRect(0,0,16,16);u=URL.createObjectURL(await o.convertToBlob({type:t,quality:1}))}
+else{const c=document.createElement('canvas');c.width=c.height=16;const x=c.getContext('2d');x.fillStyle=`rgba(${k})`;x.fillRect(0,0,16,16);u=w=='url'?c.toDataURL(t,1):URL.createObjectURL(await new Promise(r=>c.toBlob(r,t,1)))}
+const im=await load(u);document.body.append(im);const p=px(im),g=p.every((v,i)=>Math.abs(v-(i==3?Math.round(k[3]*255):k[i]))<=6);g?ok++:bad.push(t.slice(6)+' '+w+' '+k+' -> '+p)}catch(e){bad.push(t.slice(6)+' '+w+' '+e)}}
+document.title='KLAAR '+(bad.length?'FOUT ':'alles goed ')+'; ok: '+ok+' van '+n+(bad.length?' ; '+bad.slice(0,5).join(' ; '):'')})()
+</script>

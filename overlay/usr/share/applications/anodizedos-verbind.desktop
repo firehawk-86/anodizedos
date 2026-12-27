@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Connect to Server
+Name[nl]=Verbind met server
+Icon=network-server
+Exec=anodizedos-verbind
+Categories=Network;Utility;
+StartupWMClass=anodizedos-verbind

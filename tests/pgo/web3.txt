@@ -1,0 +1,3 @@
+https://github.com/mozilla-firefox/firefox 16 wm
+https://tweakers.net/ 14 wm
+https://www.openstreetmap.org/#map=13/51.35/6.05 14 wcm

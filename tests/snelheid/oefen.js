@@ -1,0 +1,18 @@
+// oefen.js: training work for the JavaScript engine (profile guided build): the kinds of code that web pages, uBlock and script checks really run
+load("js.js");
+function rep(n,f){for(var i=0;i<n;i++)f(i)}
+// a small virtual machine, like obfuscated page scripts use
+rep(3,()=>{var code=[],R=new Array(16).fill(0),k=0;for(var i=0;i<400;i++)code.push([i%7,i&15,(i*3)&15,i*31&255]);var ops=[(a,b,c)=>R[a]=R[b]+c|0,(a,b,c)=>R[a]^=R[b]<<(c&7),(a,b,c)=>R[a]=(R[a]>>>3)|(R[b]&c),(a,b,c)=>{R[a]=String.fromCharCode(c&127).charCodeAt(0)},(a,b,c)=>R[a]=Math.imul(R[b],c),(a,b,c)=>R[a]=[c,b,a][c%3],(a,b,c)=>{try{if(c>250)throw new Error("x");R[a]++}catch(e){R[a]=e.message.length}}];rep(60,()=>{for(var pc=0;pc<code.length;pc++){var o=code[pc];switch(o[0]){case 9:break;default:ops[o[0]](o[1],o[2],o[3])}k++}})});
+// classes, inheritance, getters, spread, destructuring, closures, generators
+class A{#p=1;constructor(x){this.x=x;this.kids=[]}get v(){return this.x+this.#p}add(k){this.kids.push(k);return this}*[Symbol.iterator](){yield this;for(const k of this.kids)yield*k}}class B extends A{constructor(x,y){super(x);this.y=y}get v(){return super.v*2}}
+rep(40,()=>{var r=new A(0);for(var i=0;i<60;i++){var b=new B(i,i+1);for(var j=0;j<5;j++)b.add(new A(j));r.add(b)}var s=0;for(const {x,y=3} of r)s+=x+y;var {x:q,...rest}=r;[...r.kids].map(k=>({...k,z:k.v})).filter(({z})=>z%3).reduce((a,{z})=>a+z,0)});
+// regular expressions, tokenising and tries, as in filter lists
+var words=[];rep(3000,i=>words.push("||"+(i*7919%99991).toString(36)+".example"+(i%97)+".com^$third-party,script,domain=site"+i%13+".org"));
+rep(3,()=>{var trie={},n=0;for(var w of words){var m=/^\|\|([a-z0-9.-]+)\^(?:\$(.*))?$/.exec(w);if(!m)continue;var o=m[2]?m[2].split(","):[],t=trie;for(var p of m[1].split(".").reverse()){t=t[p]||(t[p]={});n++}t.$=o.map(s=>s.trim().toLowerCase()).filter(s=>!s.startsWith("domain="))}for(w of words){var h=w.slice(2,w.indexOf("^"));/ads?[0-9]+/.test(h);h.replace(/[aeiou]/g,c=>c.toUpperCase());h.match(/\w+/g)}});
+var u32=new Uint32Array(1<<14),u8=new Uint8Array(u32.buffer);rep(6,()=>{for(var i=0;i<u32.length;i++)u32[i]=(u32[i]^i*2654435761)>>>0;var h=0;for(i=0;i<u8.length;i++)h=(h*33^u8[i])|0;var dv=new DataView(u32.buffer);for(i=0;i<8000;i+=4)h^=dv.getUint32(i,true);return h});
+// text work, base64-like, urls, numbers, dates, sorting objects, Map, Set, WeakMap, Proxy, symbols
+rep(4,()=>{var s="",T="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";for(var i=0;i<9000;i+=3){var v=(u8[i]<<16)|(u8[i+1]<<8)|u8[i+2];s+=T[v>>18]+T[v>>12&63]+T[v>>6&63]+T[v&63]}encodeURIComponent(s.slice(0,3000));decodeURIComponent("%41%20".repeat(500));for(i=0;i<3000;i++){(i/7).toFixed(3);parseInt("0x"+i.toString(16));parseFloat("1."+i);`${i}:${s[i]}`}});
+rep(4,()=>{var a=[];for(var i=0;i<3000;i++)a.push({n:"k"+(i*7919%3001),d:new Date(1e12+i*1e7),i});a.sort((x,y)=>x.n<y.n?-1:x.n>y.n?1:0);var S=new Set(a.map(o=>o.n)),W=new WeakMap;for(var o of a){W.set(o,o.i);S.delete("k"+o.i)}var P=new Proxy({},{get:(t,k)=>k.length,has:()=>true});for(i=0;i<3000;i++)P["a"+i%9];Object.entries(a[0]);JSON.parse(JSON.stringify(a),(k,v)=>v);a.slice().reverse().concat(a).indexOf(a[5]);a.some(o=>o.i==2999);a.find(o=>o.i==1500)});
+(async()=>{for(var i=0;i<6000;i++)await i;await Promise.all([...Array(2000).keys()].map(async i=>{await null;return i*2}))})();drainJobQueue();
+var src="";for(var i=0;i<1500;i++)src+="function f"+i+"(a,b){var c=a+"+i+";if(c>b){return c*2}for(var j=0;j<3;j++){c+=j}return {c:c,s:'x"+i+"'}}\n";rep(3,()=>{(0,eval)(src);for(var i=0;i<1500;i++)globalThis["f"+i](i,700)});
+rep(3,()=>{var g=[];for(var i=0;i<60000;i++)g[i%5000]={a:i,b:[i]};gc()});print("oefen klaar");

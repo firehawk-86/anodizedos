@@ -1,0 +1,12 @@
+[Xfce Panel]
+Type=X-XFCE-PanelPlugin
+Encoding=UTF-8
+Name=System meters
+Name[nl]=Systeemmeters
+Comment=Processor, memory, temperature, fans and network
+Comment[nl]=Processor, geheugen, temperatuur, ventilatoren en netwerk
+Icon=utilities-system-monitor
+X-XFCE-Module=anodmeters
+X-XFCE-Internal=true
+X-XFCE-API=2.0
+X-XFCE-Unique=TRUE

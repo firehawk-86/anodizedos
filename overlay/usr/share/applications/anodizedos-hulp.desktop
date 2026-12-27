@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Help
+Name[nl]=Hulp
+Comment=Keys, films, backup, and what to do when something goes wrong
+Comment[nl]=Toetsen, films, reservekopie en wat te doen als er iets misgaat
+Icon=help-browser
+Exec=anodizedos-hulp
+Categories=System;
+Keywords=handbook;manual;keys;shortcuts;handleiding;uitleg;toetsen;sneltoetsen;

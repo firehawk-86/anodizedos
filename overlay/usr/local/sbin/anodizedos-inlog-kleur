@@ -1,0 +1,10 @@
+#!/bin/sh
+# anodizedos-inlog-kleur: the login screen in light or dark, by the choice of the last user (or of the installer). LightDM runs it (as root) each time before the login screen comes.
+# The same rule as anodizedos-uiterlijk: licht, donker or auto (light from 7 to 19 hours), and auto when nothing was chosen.
+O=/etc/lightdm/lightdm-gtk-greeter.conf.d; u=$(sed -n 's/^last-user=//p' /var/lib/lightdm/.cache/lightdm-gtk-greeter/state 2>/dev/null | head -n1)
+h=$(getent passwd "${u:-1000}" | cut -d: -f6); m=$(head -c 20 "$h/.config/anodizedos/uiterlijk" 2>/dev/null | head -n1); H=$(date +%-H)
+case $m in licht|donker) ;; *) if [ "$H" -ge 7 ] && [ "$H" -lt 19 ]; then m=licht; else m=donker; fi;; esac
+if [ $m = donker ]; then t=Dark; i=AnodizedOS-dark; else t=Light; i=AnodizedOS-light; fi
+n=$(printf '[greeter]\nbackground=/usr/share/backgrounds/anodizedos-%s.jpg\ntheme-name=WhiteSur-%s\nicon-theme-name=%s' $m $t $i)
+[ "$n" = "$(cat $O/kleur.conf 2>/dev/null)" ] || { mkdir -p $O; printf '%s\n' "$n" > $O/kleur.conf; }
+exit 0

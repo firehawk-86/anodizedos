@@ -1,0 +1,822 @@
+--- a/arch/powerpc/kernel/io.c
++++ b/arch/powerpc/kernel/io.c
+@@ -195,6 +195,23 @@
+ 		vdest++;
+ 		n--;
+ 	}
++#ifdef CONFIG_PPC64
++	/* 64-bit stores, as arm64 and x86 do: 1533 instead of 419 MB/s to a write-combined framebuffer on a G5 */
++	while (n >= 4 && !IO_CHECK_ALIGN(vdest, 8)) {
++		*((volatile u32 *)vdest) = *((volatile u32 *)src);
++		src += 4;
++		vdest += 4;
++		n -= 4;
++	}
++	if (IO_CHECK_ALIGN(src, 8)) {
++		while (n >= 8) {
++			*((volatile u64 *)vdest) = *((volatile u64 *)src);
++			src += 8;
++			vdest += 8;
++			n -= 8;
++		}
++	}
++#endif
+ 	while(n >= 4) {
+ 		*((volatile u32 *)vdest) = *((volatile u32 *)src);
+ 		src += 4;
+--- a/drivers/gpu/drm/radeon/atombios_crtc.c
++++ b/drivers/gpu/drm/radeon/atombios_crtc.c
+@@ -1053,6 +1053,47 @@
+ 	return true;
+ }
+ 
++/*
++ * The SetPixelClock table of R5xx boards does nothing when the requested
++ * dividers are already in the PLL registers. That is still the case after
++ * the PLL was disabled by atombios_crtc_disable(): only the reset and power
++ * down bits are set then, and setting the same mode again leaves the crtc
++ * without a pixel clock. Make sure that the table sees a difference.
++ */
++static bool atombios_crtc_pll_is_down(struct radeon_device *rdev, int pll_id)
++{
++	if (!ASIC_IS_AVIVO(rdev) || ASIC_IS_DCE3(rdev))
++		return false;
++
++	switch (pll_id) {
++	case ATOM_PPLL1:
++		return RREG32(AVIVO_P1PLL_CNTL) & AVIVO_PPLL_RESET_PDN;
++	case ATOM_PPLL2:
++		return RREG32(AVIVO_P2PLL_CNTL) & AVIVO_PPLL_RESET_PDN;
++	default:
++		return false;
++	}
++}
++
++static void atombios_crtc_wake_pll(struct drm_crtc *crtc, int pll_id,
++				   u32 encoder_mode, u32 encoder_id, u32 clock,
++				   u32 ref_div, u32 fb_div, u32 frac_fb_div,
++				   u32 post_div, int bpc, struct radeon_atom_ss *ss)
++{
++	struct radeon_crtc *radeon_crtc = to_radeon_crtc(crtc);
++	struct radeon_device *rdev = crtc->dev->dev_private;
++
++	if (!atombios_crtc_pll_is_down(rdev, pll_id))
++		return;
++
++	atombios_crtc_program_pll(crtc, radeon_crtc->crtc_id, pll_id,
++				  encoder_mode, encoder_id, clock,
++				  ref_div, fb_div ^ 1, frac_fb_div, post_div,
++				  bpc, false, ss);
++	drm_dbg_kms(crtc->dev, "[CRTC:%d:%s] PPLL%d was down, started again\n",
++		    crtc->base.id, crtc->name, pll_id + 1);
++}
++
+ static void atombios_crtc_set_pll(struct drm_crtc *crtc, struct drm_display_mode *mode)
+ {
+ 	struct radeon_crtc *radeon_crtc = to_radeon_crtc(crtc);
+@@ -1105,6 +1146,10 @@
+ 	atombios_crtc_program_ss(rdev, ATOM_DISABLE, radeon_crtc->pll_id,
+ 				 radeon_crtc->crtc_id, &radeon_crtc->ss);
+ 
++	atombios_crtc_wake_pll(crtc, radeon_crtc->pll_id, encoder_mode,
++			       radeon_encoder->encoder_id, clock, ref_div,
++			       fb_div, frac_fb_div, post_div, radeon_crtc->bpc,
++			       &radeon_crtc->ss);
+ 	atombios_crtc_program_pll(crtc, radeon_crtc->crtc_id, radeon_crtc->pll_id,
+ 				  encoder_mode, radeon_encoder->encoder_id, clock,
+ 				  ref_div, fb_div, frac_fb_div, post_div,
+--- a/drivers/gpu/drm/radeon/r500_reg.h
++++ b/drivers/gpu/drm/radeon/r500_reg.h
+@@ -323,6 +323,7 @@
+ 
+ #define AVIVO_P1PLL_CNTL                                        0x450
+ #define AVIVO_P2PLL_CNTL                                        0x454
++#	define AVIVO_PPLL_RESET_PDN                             0x3
+ #define AVIVO_P1PLL_INT_SS_CNTL                                 0x458
+ #define AVIVO_P2PLL_INT_SS_CNTL                                 0x45c
+ #define AVIVO_P1PLL_TMDSA_CNTL                                  0x460
+--- a/drivers/gpu/drm/radeon/r520.c
++++ b/drivers/gpu/drm/radeon/r520.c
+@@ -26,6 +26,9 @@
+  *          Jerome Glisse
+  */
+ 
++#ifdef CONFIG_PPC_PMAC
++#include <asm/machdep.h>
++#endif
+ #include "radeon.h"
+ #include "radeon_asic.h"
+ #include "atom.h"
+@@ -49,6 +52,35 @@
+ 	return -1;
+ }
+ 
++#ifdef CONFIG_PPC_PMAC
++/* PowerOS 3D start: the Mac firmware leaves the 3D registers at random values */
++static void r580_pmac_3d_init(struct radeon_device *rdev)
++{
++	u32 tmp;
++
++	/* the ROM of the PC card: let the chip number its pipes itself */
++	WREG32(R400_GB_PIPE_SELECT, (RREG32(R400_GB_PIPE_SELECT) & 0x3ffff) | (1 << 18));
++	WREG32(R300_DST_PIPE_CONFIG, RREG32(R300_DST_PIPE_CONFIG) | R300_PIPE_AUTO_CONFIG);
++	r100_gui_wait_for_idle(rdev);
++	tmp = RREG32_PLL(0x000D) & ~0x1000f;
++	WREG32_PLL(0x000D, tmp | 1 << ((RREG32(R300_DST_PIPE_CONFIG) >> 2) & 3));
++	mdelay(1);
++	/* fifo sizes, then a soft reset of the 3D pipe */
++	WREG32(0x4024, 0xffffffff);
++	WREG32(0x429C, 0x400);
++	mdelay(1);
++	r100_gui_wait_for_idle(rdev);
++	WREG32(0x4614, 0x401);
++	WREG32(0x208C, 0);
++
++	if (r100_gui_wait_for_idle(rdev))
++		dev_warn(rdev->dev, "3D engine not idle after its first start\n");
++	else
++		dev_info(rdev->dev, "3D engine started for a Mac card, pipes %08x\n",
++			 RREG32(R400_GB_PIPE_SELECT));
++}
++#endif /* PowerOS 3D start */
++
+ static void r520_gpu_init(struct radeon_device *rdev)
+ {
+ 	unsigned pipe_select_current, gb_pipe_select, tmp;
+@@ -78,6 +110,10 @@
+ 	if (rdev->family == CHIP_RV530) {
+ 		WREG32(0x4128, 0xFF);
+ 	}
++#ifdef CONFIG_PPC_PMAC
++	if (rdev->family == CHIP_R580 && machine_is(powermac))
++		r580_pmac_3d_init(rdev);
++#endif
+ 	r420_pipes_init(rdev);
+ 	gb_pipe_select = RREG32(R400_GB_PIPE_SELECT);
+ 	tmp = RREG32(R300_DST_PIPE_CONFIG);
+--- a/drivers/gpu/drm/radeon/radeon_bios.c
++++ b/drivers/gpu/drm/radeon/radeon_bios.c
+@@ -27,11 +27,16 @@
+  */
+ 
+ #include <linux/acpi.h>
++#include <linux/firmware.h>
+ #include <linux/pci.h>
+ #include <linux/slab.h>
+ 
+ #include <drm/drm_device.h>
+ 
++#ifdef CONFIG_PPC_PMAC
++#include <asm/machdep.h>
++#endif
++
+ #include "atom.h"
+ #include "radeon.h"
+ #include "radeon_reg.h"
+@@ -693,12 +698,106 @@
+ }
+ #endif
+ 
++#ifdef CONFIG_PPC_PMAC
++/*
++ * Mac edition cards carry Open Firmware code instead of an ATOM BIOS, but
++ * the driver cannot do anything on R5xx and later without its tables. Allow
++ * to provide the image of the PC card with the same chip as a file:
++ * radeon/vbios-<vendor>-<device>.bin, or radeon/vbios.bin.
++ */
++static const struct firmware *radeon_pmac_request_bios(struct pci_dev *pdev)
++{
++	const struct firmware *fw;
++	char name[40];
++	u16 hdr;
++
++	snprintf(name, sizeof(name), "radeon/vbios-%04x-%04x.bin",
++		 pdev->vendor, pdev->device);
++	if (firmware_request_nowarn(&fw, name, &pdev->dev)) {
++		strscpy(name, "radeon/vbios.bin");
++		if (firmware_request_nowarn(&fw, name, &pdev->dev))
++			return NULL;
++	}
++
++	if (fw->size < 0x4000 || fw->data[0] != 0x55 || fw->data[1] != 0xaa)
++		goto invalid;
++	hdr = fw->data[0x48] | (fw->data[0x49] << 8);
++	if (hdr + 8 > fw->size || memcmp(fw->data + hdr + 4, "ATOM", 4))
++		goto invalid;
++
++	dev_info(&pdev->dev, "using ATOM BIOS from file %s (%zu bytes)\n", name, fw->size);
++	return fw;
++
++invalid:
++	dev_warn(&pdev->dev, "%s is not an ATOM BIOS image\n", name);
++	release_firmware(fw);
++	return NULL;
++}
++
++static bool radeon_pmac_read_bios(struct radeon_device *rdev)
++{
++	const struct firmware *fw;
++
++	rdev->bios = NULL;
++	if (!machine_is(powermac))
++		return false;
++	fw = radeon_pmac_request_bios(rdev->pdev);
++	if (!fw)
++		return false;
++	/* ATOM tables may be patched at run time, so keep a private copy */
++	rdev->bios = kmemdup(fw->data, fw->size, GFP_KERNEL);
++	release_firmware(fw);
++	return rdev->bios != NULL;
++}
++
++/* Tells before touching the hardware if the card can be driven at all */
++bool radeon_pmac_bios_available(struct pci_dev *pdev)
++{
++	const struct firmware *fw;
++	uint8_t __iomem *rom;
++	bool x86 = false;
++	size_t size;
++
++	if (!machine_is(powermac))
++		return true;
++
++	fw = radeon_pmac_request_bios(pdev);
++	if (fw) {
++		release_firmware(fw);
++		return true;
++	}
++
++	rom = pci_map_rom(pdev, &size);
++	if (rom) {
++		if (size > 0x4a && readb(rom) == 0x55 && readb(rom + 1) == 0xaa) {
++			u16 pcir = readw(rom + 0x18);
++
++			x86 = pcir + 0x15 < size && readb(rom + pcir + 0x14) == 0;
++		}
++		pci_unmap_rom(pdev, rom);
++	}
++	return x86;
++}
++#else
++static bool radeon_pmac_read_bios(struct radeon_device *rdev)
++{
++	return false;
++}
++
++bool radeon_pmac_bios_available(struct pci_dev *pdev)
++{
++	return true;
++}
++#endif
++
+ bool radeon_get_bios(struct radeon_device *rdev)
+ {
+ 	bool r;
+ 	uint16_t tmp;
+ 
+-	r = radeon_atrm_get_bios(rdev);
++	r = radeon_pmac_read_bios(rdev);
++	if (!r)
++		r = radeon_atrm_get_bios(rdev);
+ 	if (!r)
+ 		r = radeon_acpi_vfct_bios(rdev);
+ 	if (!r)
+--- a/drivers/gpu/drm/radeon/radeon_display.c
++++ b/drivers/gpu/drm/radeon/radeon_display.c
+@@ -251,6 +251,7 @@
+ 	struct radeon_crtc *radeon_crtc = to_radeon_crtc(crtc);
+ 
+ 	drm_crtc_cleanup(crtc);
++	cancel_delayed_work_sync(&radeon_crtc->flip_watchdog);
+ 	destroy_workqueue(radeon_crtc->flip_queue);
+ 	kfree(radeon_crtc);
+ }
+@@ -397,6 +398,41 @@
+ 	queue_work(radeon_crtc->flip_queue, &work->unpin_work);
+ }
+ 
++#define RADEON_FLIP_TIMEOUT	(HZ / 4)
++
++/*
++ * Page flips are reported as done from the vblank interrupt. When the crtc has
++ * no pixel clock that never happens, and userspace would wait for ever for the
++ * event. Finish the flip here in that case.
++ */
++static void radeon_flip_watchdog_func(struct work_struct *__work)
++{
++	struct radeon_crtc *radeon_crtc =
++		container_of(to_delayed_work(__work), struct radeon_crtc, flip_watchdog);
++	struct drm_device *dev = radeon_crtc->base.dev;
++	unsigned long flags;
++	bool stuck;
++
++	spin_lock_irqsave(&dev->event_lock, flags);
++	if (radeon_crtc->flip_status != RADEON_FLIP_SUBMITTED) {
++		spin_unlock_irqrestore(&dev->event_lock, flags);
++		return;
++	}
++	/* two looks with the crtc on, or twelve with it off: a mode set may be going on */
++	radeon_crtc->flip_strikes += radeon_crtc->enabled ? 6 : 1;
++	stuck = radeon_crtc->flip_strikes >= 12;
++	spin_unlock_irqrestore(&dev->event_lock, flags);
++	if (!stuck) {
++		queue_delayed_work(system_percpu_wq, &radeon_crtc->flip_watchdog,
++				   RADEON_FLIP_TIMEOUT);
++		return;
++	}
++
++	drm_warn_once(dev, "[CRTC:%d:%s] page flip without vblank, is the pixel clock running?\n",
++		      radeon_crtc->base.base.id, radeon_crtc->base.name);
++	radeon_crtc_handle_flip(dev->dev_private, radeon_crtc->crtc_id);
++}
++
+ /**
+  * radeon_flip_work_func - page flip framebuffer
+  *
+@@ -413,7 +449,7 @@
+ 	struct radeon_crtc *radeon_crtc = rdev->mode_info.crtcs[work->crtc_id];
+ 
+ 	struct drm_crtc *crtc = &radeon_crtc->base;
+-	unsigned long flags;
++	unsigned long flags, timeout;
+ 	int r;
+ 	int vpos, hpos;
+ 
+@@ -451,7 +487,8 @@
+ 	 * flip completion handling from vblank irq, as these old asics don't
+ 	 * have reliable pageflip completion interrupts.
+ 	 */
+-	while (radeon_crtc->enabled &&
++	timeout = jiffies + HZ / 10;
++	while (radeon_crtc->enabled && time_before(jiffies, timeout) &&
+ 		(radeon_get_crtc_scanoutpos(dev, work->crtc_id, 0,
+ 					    &vpos, &hpos, NULL, NULL,
+ 					    &crtc->hwmode)
+@@ -472,7 +509,9 @@
+ 	radeon_page_flip(rdev, radeon_crtc->crtc_id, work->base, work->async);
+ 
+ 	radeon_crtc->flip_status = RADEON_FLIP_SUBMITTED;
++	radeon_crtc->flip_strikes = 0;
+ 	spin_unlock_irqrestore(&crtc->dev->event_lock, flags);
++	mod_delayed_work(system_percpu_wq, &radeon_crtc->flip_watchdog, RADEON_FLIP_TIMEOUT);
+ 	up_read(&rdev->exclusive_lock);
+ }
+ 
+@@ -686,6 +725,7 @@
+ 	if (radeon_crtc == NULL)
+ 		return;
+ 
++	INIT_DELAYED_WORK(&radeon_crtc->flip_watchdog, radeon_flip_watchdog_func);
+ 	radeon_crtc->flip_queue = alloc_workqueue("radeon-crtc",
+ 						  WQ_HIGHPRI | WQ_PERCPU, 0);
+ 	if (!radeon_crtc->flip_queue) {
+--- a/drivers/gpu/drm/radeon/radeon_drv.c
++++ b/drivers/gpu/drm/radeon/radeon_drv.c
+@@ -323,6 +323,15 @@
+ 	if (vga_switcheroo_client_probe_defer(pdev))
+ 		return -EPROBE_DEFER;
+ 
++	/*
++	 * AVIVO and later need an ATOM BIOS. Find out before the firmware's
++	 * framebuffer is gone; otherwise the screen stays black.
++	 */
++	if ((flags & RADEON_FAMILY_MASK) >= CHIP_RS600 && !radeon_pmac_bios_available(pdev)) {
++		dev_info(dev, "no ATOM BIOS on this Mac card and none in /lib/firmware/radeon, keeping the firmware framebuffer\n");
++		return -ENODEV;
++	}
++
+ 	/* Get rid of things like offb */
+ 	ret = aperture_remove_conflicting_pci_devices(pdev, kms_driver.name);
+ 	if (ret)
+--- a/drivers/gpu/drm/radeon/radeon_gem.c
++++ b/drivers/gpu/drm/radeon/radeon_gem.c
+@@ -860,6 +860,16 @@
+ 	if (r)
+ 		return -ENOMEM;
+ 
++#ifdef __BIG_ENDIAN
++	if (rdev->family < CHIP_R600 && (args->bpp == 32 || args->bpp == 16)) {
++		u32 swap = args->bpp == 32 ? RADEON_TILING_SWAP_32BIT : RADEON_TILING_SWAP_16BIT;
++
++		if (radeon_bo_set_tiling_flags(gem_to_radeon_bo(gobj),
++					       swap | RADEON_TILING_SURFACE, args->pitch))
++			dev_warn(rdev->dev, "no byte swapping for dumb buffer\n");
++	}
++#endif
++
+ 	r = drm_gem_handle_create(file_priv, gobj, &handle);
+ 	/* drop reference from allocate - handle holds it now */
+ 	drm_gem_object_put(gobj);
+--- a/drivers/gpu/drm/radeon/radeon.h
++++ b/drivers/gpu/drm/radeon/radeon.h
+@@ -248,6 +248,7 @@
+  * BIOS.
+  */
+ bool radeon_get_bios(struct radeon_device *rdev);
++bool radeon_pmac_bios_available(struct pci_dev *pdev);
+ 
+ /*
+  * Dummy page
+--- a/drivers/gpu/drm/radeon/radeon_mode.h
++++ b/drivers/gpu/drm/radeon/radeon_mode.h
+@@ -348,6 +348,8 @@
+ 	struct workqueue_struct *flip_queue;
+ 	struct radeon_flip_work *flip_work;
+ 	enum radeon_flip_status flip_status;
++	struct delayed_work flip_watchdog;
++	unsigned int flip_strikes;
+ 	/* pll sharing */
+ 	struct radeon_atom_ss ss;
+ 	bool ss_enabled;
+--- a/drivers/gpu/drm/sysfb/ofdrm.c
++++ b/drivers/gpu/drm/sysfb/ofdrm.c
+@@ -64,6 +64,39 @@
+ #define AVIVO_DC_LUTB_WHITE_OFFSET_GREEN        0x6cd4
+ #define AVIVO_DC_LUTB_WHITE_OFFSET_RED          0x6cd8
+ 
++/* Definitions used to switch an AVIVO scanout buffer to true color */
++#define AVIVO_CONFIG_MEMSIZE                    0x00f8
++#define AVIVO_HDP_FB_LOCATION                   0x0134
++#define AVIVO_SURFACE_CNTL                      0x0b00
++#define AVIVO_SURFACE_LOWER_BOUND(i)            (0x0b04 + (i) * 16)
++#define AVIVO_SURFACE_UPPER_BOUND(i)            (0x0b08 + (i) * 16)
++#define AVIVO_SURFACE_INFO(i)                   (0x0b0c + (i) * 16)
++#define AVIVO_NUM_SURFACES                      8
++#define   AVIVO_NONSURF_AP0_SWP_32BPP           BIT(21)
++#define   AVIVO_NONSURF_AP1_SWP_32BPP           BIT(23)
++#define AVIVO_D1CRTC_CONTROL                    0x6080
++#define   AVIVO_CRTC_EN                         BIT(0)
++#define AVIVO_D1GRPH_ENABLE                     0x6100
++#define AVIVO_D1GRPH_CONTROL                    0x6104
++#define   AVIVO_D1GRPH_CONTROL_DEPTH_32BPP      2
++#define AVIVO_D1GRPH_LUT_SEL                    0x6108
++#define AVIVO_D1GRPH_PRIMARY_SURFACE_ADDRESS    0x6110
++#define AVIVO_D1GRPH_PITCH                      0x6120
++#define AVIVO_D1GRPH_X_END                      0x6134
++#define AVIVO_D1GRPH_Y_END                      0x6138
++#define AVIVO_D1GRPH_UPDATE                     0x6144
++#define   AVIVO_D1GRPH_UPDATE_LOCK              BIT(16)
++#define AVIVO_D1MODE_PRIORITY_A_CNT             0x6548
++#define AVIVO_D1MODE_PRIORITY_B_CNT             0x654c
++#define   AVIVO_MODE_PRIORITY_ALWAYS_ON         BIT(20)
++#define AVIVO_CRTC_OFFSET                       0x0800
++#define AVIVO_MMIO_SIZE                         0x10000
++
++static bool avivo_truecolor = true;
++module_param(avivo_truecolor, bool, 0400);
++MODULE_PARM_DESC(avivo_truecolor,
++		 "Switch Apple-firmware ATI R5xx displays to 32 bpp (default: true)");
++
+ enum ofdrm_model {
+ 	OFDRM_MODEL_UNKNOWN,
+ 	OFDRM_MODEL_MACH64, /* ATI Mach64 */
+@@ -242,6 +275,41 @@
+ 		(device >= PCI_VENDOR_ID_ATI_R600));
+ }
+ 
++/*
++ * Returns the PCI function's node if it is an AVIVO chip. Depending on the
++ * firmware, that is the display node itself or its parent; Apple's cards use
++ * "ATY,<name>Parent" with one display node per head below it.
++ */
++static struct device_node *display_get_avivo_node_of(struct device_node *of_node)
++{
++	struct device_node *np = of_node_get(of_node);
++	int i;
++
++	for (i = 0; np && i < 2; ++i) {
++		u32 vendor, device;
++
++		if (!of_property_read_u32(np, "vendor-id", &vendor) &&
++		    !of_property_read_u32(np, "device-id", &device)) {
++			if (is_avivo(vendor, device))
++				return np;
++			break;
++		}
++		np = of_get_next_parent(np);
++	}
++	of_node_put(np);
++
++	return NULL;
++}
++
++static bool display_is_avivo_of(struct device_node *of_node)
++{
++	struct device_node *np = display_get_avivo_node_of(of_node);
++
++	of_node_put(np);
++
++	return !!np;
++}
++
+ static enum ofdrm_model display_get_model_of(struct drm_device *dev, struct device_node *of_node)
+ {
+ 	enum ofdrm_model model = OFDRM_MODEL_UNKNOWN;
+@@ -255,6 +323,9 @@
+ 		model = OFDRM_MODEL_RAGE_M3B;
+ 	} else if (of_node_name_prefix(of_node, "ATY,Rage6")) {
+ 		model = OFDRM_MODEL_RADEON;
++	} else if (of_node_name_prefix(of_node, "ATY,") && display_is_avivo_of(of_node)) {
++		/* AVIVO initialized by Apple's Open Firmware */
++		model = OFDRM_MODEL_AVIVO;
+ 	} else if (of_node_name_prefix(of_node, "ATY,")) {
+ 		return OFDRM_MODEL_MACH64;
+ 	} else if (of_device_is_compatible(of_node, "pci1014,b7") ||
+@@ -587,8 +658,11 @@
+ 	struct device_node *of_parent;
+ 	void __iomem *cmap_base;
+ 
++	if (odev->cmap_base) /* already mapped while setting up the scanout */
++		return odev->cmap_base;
++
+ 	of_parent = of_get_parent(of_node);
+-	cmap_base = get_cmap_address_of(odev, of_parent, 0, 0, 0x10000);
++	cmap_base = get_cmap_address_of(odev, of_parent, 2, 0, AVIVO_MMIO_SIZE - 1);
+ 	of_node_put(of_parent);
+ 
+ 	return cmap_base;
+@@ -818,6 +892,231 @@
+ 	.cmap_write = ofdrm_qemu_cmap_write,
+ };
+ 
++#if defined(CONFIG_PCI) && defined(CONFIG_PPC_PMAC)
++static struct pci_dev *ofdrm_avivo_get_pci_dev(struct device_node *of_node)
++{
++	struct device_node *np = display_get_avivo_node_of(of_node);
++	struct pci_dev *pcidev = NULL;
++
++	if (!np)
++		return NULL;
++	for_each_pci_dev(pcidev) {
++		if (pci_device_to_OF_node(pcidev) == np)
++			break; /* keeps the reference */
++	}
++	of_node_put(np);
++
++	return pcidev;
++}
++
++/*
++ * Turn on the byte swap of the memory aperture, as big-endian userspace
++ * expects, and check that it works. The register window (MM_INDEX/MM_DATA)
++ * goes through the same swap, so compare the aperture with itself instead.
++ */
++static bool ofdrm_avivo_set_big_endian(void __iomem *mmio, void __iomem *fb)
++{
++	const u32 pattern = 0x11223344;
++	u32 saved, seen;
++
++	writel(0, mmio + AVIVO_SURFACE_CNTL);
++	(void)readl(mmio + AVIVO_SURFACE_CNTL);
++	saved = __raw_readl(fb);
++	__raw_writel(pattern, fb);
++	mb();
++	(void)__raw_readl(fb);
++	mb();
++	writel(AVIVO_NONSURF_AP0_SWP_32BPP | AVIVO_NONSURF_AP1_SWP_32BPP,
++	       mmio + AVIVO_SURFACE_CNTL);
++	(void)readl(mmio + AVIVO_SURFACE_CNTL);
++	mb();
++	seen = __raw_readl(fb);
++	__raw_writel(swab32(saved), fb);
++	mb();
++
++	return seen == swab32(pattern);
++}
++
++/*
++ * Apple's firmware leaves the R5xx in an 8-bit palette mode. Without the
++ * native driver there is no way to set a mode, but the running mode's pixel
++ * format can be changed on the fly. All decisions are based on the values in
++ * the hardware registers instead of the device tree.
++ */
++static int ofdrm_avivo_setup_scanout(struct ofdrm_device *odev, struct device_node *of_node,
++				     int width, int height, u64 of_address,
++				     resource_size_t *fb_base, int *linebytes,
++				     const struct drm_format_info **format)
++{
++	struct drm_device *dev = &odev->sysfb.dev;
++	resource_size_t vram_base, vram_len, regs_base, regs_len;
++	void __iomem *mmio, *fb;
++	struct pci_dev *pcidev;
++	u32 mc_base, memsize, surface, offset, pitch, new_size, tmp;
++	unsigned int crtc, c, reg;
++	bool found = false, big_endian;
++
++	pcidev = ofdrm_avivo_get_pci_dev(of_node);
++	if (!pcidev)
++		return -ENODEV;
++	vram_base = pci_resource_start(pcidev, 0);
++	vram_len = pci_resource_len(pcidev, 0);
++	regs_base = pci_resource_start(pcidev, 2);
++	regs_len = pci_resource_len(pcidev, 2);
++	pci_dev_put(pcidev);
++
++	if (!vram_base || !regs_base || regs_len < AVIVO_MMIO_SIZE)
++		return -ENODEV;
++
++	mmio = devm_ioremap(dev->dev, regs_base, AVIVO_MMIO_SIZE);
++	if (!mmio)
++		return -ENOMEM;
++
++	memsize = readl(mmio + AVIVO_CONFIG_MEMSIZE);
++	if (memsize == 0xffffffff || !memsize) {
++		drm_warn(dev, "ATI R5xx registers not accessible\n");
++		return -EIO;
++	}
++	mc_base = (readl(mmio + AVIVO_HDP_FB_LOCATION) & 0xffff) << 16;
++
++	for (c = 0; c < 2; ++c) {
++		u32 off = c * AVIVO_CRTC_OFFSET;
++
++		drm_info(dev, "R5xx head %u: crtc=%08x grph=%08x ctl=%08x surf=%08x pitch=%u end=%ux%u\n",
++			 c, readl(mmio + AVIVO_D1CRTC_CONTROL + off),
++			 readl(mmio + AVIVO_D1GRPH_ENABLE + off),
++			 readl(mmio + AVIVO_D1GRPH_CONTROL + off),
++			 readl(mmio + AVIVO_D1GRPH_PRIMARY_SURFACE_ADDRESS + off),
++			 readl(mmio + AVIVO_D1GRPH_PITCH + off),
++			 readl(mmio + AVIVO_D1GRPH_X_END + off),
++			 readl(mmio + AVIVO_D1GRPH_Y_END + off));
++	}
++	drm_info(dev, "R5xx vram=%pa+%uM mc=%08x surface_cntl=%08x of-address=%llx\n",
++		 &vram_base, memsize >> 20, mc_base,
++		 readl(mmio + AVIVO_SURFACE_CNTL), of_address);
++
++	/* Prefer the head that scans out from the firmware's address */
++	for (c = 0; c < 2 && !found; ++c) {
++		u32 off = c * AVIVO_CRTC_OFFSET;
++
++		if (!(readl(mmio + AVIVO_D1CRTC_CONTROL + off) & AVIVO_CRTC_EN))
++			continue;
++		surface = readl(mmio + AVIVO_D1GRPH_PRIMARY_SURFACE_ADDRESS + off);
++		if (of_address != OF_BAD_ADDR && of_address >= vram_base &&
++		    surface - mc_base == of_address - vram_base) {
++			crtc = c;
++			found = true;
++		}
++	}
++	/* Else take the first one that runs with the firmware's resolution */
++	for (c = 0; c < 2 && !found; ++c) {
++		u32 off = c * AVIVO_CRTC_OFFSET;
++
++		if ((readl(mmio + AVIVO_D1CRTC_CONTROL + off) & AVIVO_CRTC_EN) &&
++		    readl(mmio + AVIVO_D1GRPH_X_END + off) == width &&
++		    readl(mmio + AVIVO_D1GRPH_Y_END + off) == height) {
++			crtc = c;
++			found = true;
++		}
++	}
++	if (!found) {
++		drm_warn(dev, "no active R5xx head matches %dx%d\n", width, height);
++		return -ENODEV;
++	}
++
++	reg = crtc * AVIVO_CRTC_OFFSET;
++	surface = readl(mmio + AVIVO_D1GRPH_PRIMARY_SURFACE_ADDRESS + reg);
++	offset = surface - mc_base;
++	pitch = ALIGN(width, 64);
++	new_size = pitch * 4 * height;
++
++	if (offset >= memsize || new_size > memsize - offset ||
++	    offset >= vram_len || new_size > vram_len - offset) {
++		drm_warn(dev, "R5xx scanout at %08x does not fit into video memory\n", offset);
++		return -ENOSPC;
++	}
++
++	fb = ioremap(vram_base + offset, PAGE_SIZE);
++	if (!fb)
++		return -ENOMEM;
++
++	/*
++	 * Apple's firmware uses a macro-tiled framebuffer and hides that from the
++	 * CPU with a surface register. The scanout becomes linear below, so the
++	 * CPU's view has to be linear as well.
++	 */
++	for (c = 0; c < AVIVO_NUM_SURFACES; ++c) {
++		drm_info(dev, "R5xx surface %u: %08x-%08x info=%08x\n", c,
++			 readl(mmio + AVIVO_SURFACE_LOWER_BOUND(c)),
++			 readl(mmio + AVIVO_SURFACE_UPPER_BOUND(c)),
++			 readl(mmio + AVIVO_SURFACE_INFO(c)));
++		writel(0, mmio + AVIVO_SURFACE_INFO(c));
++		writel(0, mmio + AVIVO_SURFACE_LOWER_BOUND(c));
++		writel(0, mmio + AVIVO_SURFACE_UPPER_BOUND(c));
++	}
++
++	big_endian = ofdrm_avivo_set_big_endian(mmio, fb);
++	iounmap(fb);
++
++	/* The larger buffer may run into the other head's; blank that one */
++	c = (crtc ^ 1) * AVIVO_CRTC_OFFSET;
++	if (readl(mmio + AVIVO_D1CRTC_CONTROL + c) & AVIVO_CRTC_EN) {
++		u32 other = readl(mmio + AVIVO_D1GRPH_PRIMARY_SURFACE_ADDRESS + c);
++
++		if (other >= surface && other - surface < new_size)
++			writel(0, mmio + AVIVO_D1GRPH_ENABLE + c);
++	}
++
++	/* Scanout needs four times the bandwidth now */
++	tmp = readl(mmio + AVIVO_D1MODE_PRIORITY_A_CNT + reg);
++	writel(tmp | AVIVO_MODE_PRIORITY_ALWAYS_ON, mmio + AVIVO_D1MODE_PRIORITY_A_CNT + reg);
++	tmp = readl(mmio + AVIVO_D1MODE_PRIORITY_B_CNT + reg);
++	writel(tmp | AVIVO_MODE_PRIORITY_ALWAYS_ON, mmio + AVIVO_D1MODE_PRIORITY_B_CNT + reg);
++
++	tmp = readl(mmio + AVIVO_D1GRPH_UPDATE + reg);
++	writel(tmp | AVIVO_D1GRPH_UPDATE_LOCK, mmio + AVIVO_D1GRPH_UPDATE + reg);
++	writel(AVIVO_D1GRPH_CONTROL_DEPTH_32BPP, mmio + AVIVO_D1GRPH_CONTROL + reg);
++	writel(pitch, mmio + AVIVO_D1GRPH_PITCH + reg);
++	writel(tmp & ~AVIVO_D1GRPH_UPDATE_LOCK, mmio + AVIVO_D1GRPH_UPDATE + reg);
++
++	/* Palette acts as gamma ramp now; both LUTs get the same content */
++	for (c = 0; c < 2; ++c) {
++		u32 off = c * AVIVO_CRTC_OFFSET;
++
++		writel(0, mmio + AVIVO_DC_LUTA_CONTROL + off);
++		writel(0, mmio + AVIVO_DC_LUTA_BLACK_OFFSET_BLUE + off);
++		writel(0, mmio + AVIVO_DC_LUTA_BLACK_OFFSET_GREEN + off);
++		writel(0, mmio + AVIVO_DC_LUTA_BLACK_OFFSET_RED + off);
++		writel(0xffff, mmio + AVIVO_DC_LUTA_WHITE_OFFSET_BLUE + off);
++		writel(0xffff, mmio + AVIVO_DC_LUTA_WHITE_OFFSET_GREEN + off);
++		writel(0xffff, mmio + AVIVO_DC_LUTA_WHITE_OFFSET_RED + off);
++	}
++	writel(0, mmio + AVIVO_DC_LUT_RW_MODE);
++	writel(0x3f, mmio + AVIVO_DC_LUT_WRITE_EN_MASK);
++
++	odev->cmap_base = mmio;
++	for (c = 0; c < OFDRM_GAMMA_LUT_SIZE; ++c)
++		odev->funcs->cmap_write(odev, c, c, c, c);
++
++	*fb_base = vram_base + offset;
++	*linebytes = pitch * 4;
++	*format = drm_format_info(big_endian ? DRM_FORMAT_BGRX8888 : DRM_FORMAT_XRGB8888);
++
++	drm_info(dev, "R5xx head %u switched to 32 bpp, %s-endian aperture\n",
++		 crtc, big_endian ? "big" : "little");
++
++	return 0;
++}
++#else
++static int ofdrm_avivo_setup_scanout(struct ofdrm_device *odev, struct device_node *of_node,
++				     int width, int height, u64 of_address,
++				     resource_size_t *fb_base, int *linebytes,
++				     const struct drm_format_info **format)
++{
++	return -ENODEV;
++}
++#endif
++
+ static struct ofdrm_device *ofdrm_device_create(struct drm_driver *drv,
+ 						struct platform_device *pdev)
+ {
+@@ -826,7 +1125,7 @@
+ 	struct drm_sysfb_device *sysfb;
+ 	struct drm_device *dev;
+ 	enum ofdrm_model model;
+-	bool big_endian;
++	bool big_endian, have_fb_base = false;
+ 	int width, height, depth, linebytes;
+ 	const struct drm_format_info *format;
+ 	u64 address;
+@@ -914,6 +1213,18 @@
+ 			return ERR_PTR(-EINVAL);
+ 	}
+ 
++	address = display_get_address_of(dev, of_node);
++
++	if (model == OFDRM_MODEL_AVIVO && of_node_name_prefix(of_node, "ATY,") &&
++	    avivo_truecolor) {
++		ret = ofdrm_avivo_setup_scanout(odev, of_node, width, height, address,
++						&fb_base, &linebytes, &format);
++		if (!ret)
++			have_fb_base = true;
++		else
++			drm_warn(dev, "keeping firmware's %d bpp mode: error %d\n", depth, ret);
++	}
++
+ 	if (check_mul_overflow(linebytes, height, &fb_size)) {
+ 		drm_err(dev, "framebuffer size exceeds maximum\n");
+ 		return ERR_PTR(-EINVAL);
+@@ -929,8 +1240,9 @@
+ 	 * results is to go through the PCI ranges and pick one that encloses the
+ 	 * "address" property. If none match, we pick the largest.
+ 	 */
+-	address = display_get_address_of(dev, of_node);
+-	if (address != OF_BAD_ADDR) {
++	if (have_fb_base) {
++		res = NULL; /* fb_base has been read from the hardware */
++	} else if (address != OF_BAD_ADDR) {
+ 		struct resource fb_res = DEFINE_RES_MEM(address, fb_size);
+ 
+ 		res = ofdrm_find_fb_resource(odev, &fb_res);
+@@ -968,7 +1280,11 @@
+ 		return ERR_PTR(-ENOMEM);
+ 	}
+ 
+-	screen_base = devm_ioremap(&pdev->dev, mem->start, resource_size(mem));
++	/*
++	 * Write-combined: the shadow buffer is only ever copied to the screen,
++	 * and a plain mapping is guarded on ppc64 (83 instead of 1051 MB/s on a G5).
++	 */
++	screen_base = devm_ioremap_wc(&pdev->dev, mem->start, resource_size(mem));
+ 	if (!screen_base)
+ 		return ERR_PTR(-ENOMEM);
+ 

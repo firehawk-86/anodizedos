@@ -1,0 +1,104 @@
+{
+ "logo": {
+  "source": "/usr/share/anodizedos/logo.txt",
+  "type": "file-raw",
+  "padding": {
+   "top": 1,
+   "left": 2,
+   "right": 4
+  },
+  "width": 38,
+  "height": 16
+ },
+ "display": {
+  "separator": "  ",
+  "color": {
+   "keys": "blue",
+   "title": "blue"
+  },
+  "key": {
+   "width": 14
+  }
+ },
+ "modules": [
+  "break",
+  {
+   "type": "title",
+   "format": "{user-name-colored}@{host-name-colored}"
+  },
+  "break",
+  {
+   "type": "os",
+   "key": "System",
+   "format": "{pretty-name}"
+  },
+  {
+   "type": "host",
+   "key": "Mac"
+  },
+  {
+   "type": "cpu",
+   "key": "Processor",
+   "format": "{cores-logical} × {freq-max} PowerPC G5"
+  },
+  {
+   "type": "gpu",
+   "key": "Graphics"
+  },
+  {
+   "type": "memory",
+   "key": "Memory"
+  },
+  {
+   "type": "disk",
+   "key": "Disk",
+   "folders": "/"
+  },
+  "break",
+  {
+   "type": "kernel",
+   "key": "Kernel",
+   "format": "{sysname} {release}"
+  },
+  {
+   "type": "packages",
+   "key": "Packages"
+  },
+  {
+   "type": "display",
+   "key": "Display"
+  },
+  {
+   "type": "de",
+   "key": "Desktop"
+  },
+  {
+   "type": "uptime",
+   "key": "Uptime"
+  },
+  {
+   "type": "command",
+   "key": "OS age",
+   "shell": "/usr/share/anodizedos/weetje.sh",
+   "text": "leeftijd"
+  },
+  {
+   "type": "command",
+   "key": "Model year",
+   "shell": "/usr/share/anodizedos/weetje.sh",
+   "text": "mac"
+  },
+  {
+   "type": "command",
+   "key": "Cooling",
+   "shell": "/usr/share/anodizedos/weetje.sh",
+   "text": "koeling"
+  },
+  "break",
+  {
+   "type": "colors",
+   "symbol": "circle"
+  },
+  "break"
+ ]
+}

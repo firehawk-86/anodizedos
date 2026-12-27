@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Anodized: Clock
+Name[nl]=Anodized: Klok
+Comment=The time, large and quiet
+Comment[nl]=De tijd, groot en rustig
+Exec=/usr/libexec/xfce4-screensaver/anodizedos-saver klok
+TryExec=/usr/libexec/xfce4-screensaver/anodizedos-saver
+Categories=Screensaver;
+OnlyShowIn=XFCE;

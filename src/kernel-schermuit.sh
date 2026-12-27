@@ -1,0 +1,6 @@
+#!/bin/bash
+# kernel-schermuit.sh: the present kernel (build/linux-snel) + src/patch_schermuit.py, built in its own copy build/linux-schermuit -> build/kernel-schermuit (package + the one driver that differs). Run on the PC from anywhere.
+cd "$(dirname "$0")/.."; [ -d build/linux-schermuit ] || { cp -a --reflink=auto build/linux-snel build/linux-schermuit; python3 -I src/patch_schermuit.py build/linux-schermuit/drivers/gpu/drm/radeon; }
+nice -n 12 podman run --rm --cpus 6 --name pwr-rest-kern -v $PWD:/work localhost/poweros-build bash -c 'set -e; export ARCH=powerpc CROSS_COMPILE=powerpc64-linux-gnu- KBUILD_BUILD_USER=poweros KBUILD_BUILD_HOST=poweros DEB_BUILD_PROFILES=pkg.linux-upstream.nokernelheaders; cd /work/build/linux-schermuit; touch drivers/gpu/drm/radeon/{atombios_crtc.c,r500_reg.h,radeon_mode.h,radeon_display.c}
+make -j6 bindeb-pkg KDEB_PKGVERSION=7.3.10-1poweros1 KDEB_COMPRESS=zstd DPKG_FLAGS=-d; O=/work/build/kernel-schermuit; mkdir -p $O; mv -f /work/build/linux-image-7.3.10-poweros2+_*.deb $O/
+cd /tmp; dpkg-deb --fsys-tarfile $O/linux-image*.deb | tar xf - ./lib/modules/7.3.10-poweros2+/kernel/drivers/gpu/drm/radeon/radeon.ko.xz; cp lib/modules/*/kernel/drivers/gpu/drm/radeon/radeon.ko.xz $O/; md5sum $O/*'

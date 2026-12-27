@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Doom 3
+GenericName=Shooter
+GenericName[nl]=Schietspel
+Comment=id Software's horror shooter of 2004; the free demo is fetched the first time
+Comment[nl]=Het griezelige schietspel van id Software uit 2004; de gratis demo wordt de eerste keer opgehaald
+Exec=doom3
+Icon=anodizedos-doom3
+Categories=Game;ActionGame;
+Keywords=doom;shooter;dhewm3;id;schieten;
+StartupWMClass=dhewm3

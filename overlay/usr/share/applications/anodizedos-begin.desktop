@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=First Steps
+Name[nl]=Eerste stappen
+Comment=Look, bar, weather, screensaver
+Comment[nl]=Uiterlijk, balk, weer en schermbeveiliging
+Icon=anodizedos
+Exec=anodizedos-begin
+Categories=Settings;X-XFCE-SettingsDialog;X-XFCE-PersonalSettings;
+Keywords=welcome;welkom;weather;weer;meters;widgets;
+StartupWMClass=anodizedos-begin

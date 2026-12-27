@@ -1,0 +1,10 @@
+[Xfce Panel]
+Type=X-XFCE-PanelPlugin
+Name=AnodizedOS bar
+Name[nl]=AnodizedOS-balk
+Comment=Empty stretch of the bar: double-click it to change the background
+Comment[nl]=Leeg stuk van de balk: dubbelklik om de achtergrond te wisselen
+Icon=org.xfce.panel.separator
+X-XFCE-Module=posbalk
+X-XFCE-Internal=TRUE
+X-XFCE-API=2.0

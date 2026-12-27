@@ -1,0 +1,15 @@
+[Unit]
+Description=AnodizedOS graphics driver selection
+# not after the whole basic system: the driver may start as soon as the disk can be written, that is what the login screen waits for
+# and not after the search for devices either: for a card that is no ATI or NVIDIA the program itself waits for that
+DefaultDependencies=no
+After=systemd-remount-fs.service systemd-modules-load.service systemd-udevd-control.socket systemd-udevd-kernel.socket systemd-journald.socket
+Before=display-manager.service shutdown.target
+Conflicts=shutdown.target
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=60
+ExecStart=/usr/local/sbin/anodizedos-gpu
+[Install]
+WantedBy=graphical.target

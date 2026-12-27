@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Create Report
+Name[nl]=Rapport maken
+Icon=anodizedos-melding
+Exec=xfce4-terminal --title=Rapport -H -x sudo /usr/local/sbin/anodizedos-rapport
+Categories=System;
+Comment=Collects details to solve problems
+Comment[nl]=Verzamelt gegevens om problemen op te lossen

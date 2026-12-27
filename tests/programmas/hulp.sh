@@ -1,0 +1,2 @@
+P=/usr/local/sbin/anodizedos-pakket; w() { echo "== $*"; s=$SECONDS; sudo $P "$@" | awk '/^P/{n++;l=$0;next}{print}END{print n+0" steps, last "l}'; echo "$((SECONDS-s)) s"; }
+exec > /tmp/hulp.log 2>&1; $P lijst; w weg plank; w weg 'plank-'; w zet '../x'; w zet 'a;b'; w bijwerken; w weg bestaatniet; w lijst; w zet 'plank-'; w zet bestaatniet; w zet galculator; dpkg -l galculator | tail -1 | cut -c1-60; w weg galculator; dpkg -l galculator | tail -1 | cut -c1-60; dpkg -l plank | tail -1 | cut -c1-50; df -h / | tail -1; tail -5 /var/log/anodizedos-programmas.log; echo KLAAR

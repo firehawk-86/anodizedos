@@ -1,0 +1,34 @@
+#!/usr/bin/python3
+# Appearance window: Light / Dark / Auto and the wallpaper, like System Settings.
+import sys; sys.path.insert(0, "/usr/share/anodizedos"); import licht   # first: a quicker gi
+import gi, glob, os, subprocess
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gtk, GdkPixbuf, GLib
+import os as _o
+L = (_o.environ.get("LC_ALL") or _o.environ.get("LC_MESSAGES") or _o.environ.get("LANG") or "nl")[:2] != "nl"
+t = lambda nl, en: en if L else nl
+C = os.path.expanduser("~/.config/anodizedos/")
+def run(*a): subprocess.Popen(["anodizedos-uiterlijk", *a])
+def read(n, d):
+    try: return open(C + n).read().strip()
+    except OSError: return d
+from voorbeeld import preview
+win = Gtk.Window(title=t("Uiterlijk", "Appearance")); win.set_default_size(620, 520); win.set_icon_name("preferences-desktop-theme"); win.connect("destroy", Gtk.main_quit)
+box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, margin=20); win.add(box)
+row = Gtk.Box(spacing=18, halign=Gtk.Align.CENTER); box.pack_start(row, False, False, 0); grp = None; mode = read("uiterlijk", "auto")
+for k, label in (("licht", t("Licht", "Light")), ("donker", t("Donker", "Dark")), ("auto", t("Automatisch", "Auto"))):
+    v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6); r = Gtk.RadioButton.new_with_label_from_widget(grp, label); grp = grp or r; r.set_halign(Gtk.Align.CENTER)
+    e = Gtk.EventBox(); e.add(preview(k)); e.connect("button-press-event", lambda w, ev, r=r: r.set_active(True)); v.pack_start(e, False, False, 0); v.pack_start(r, False, False, 0); row.pack_start(v, False, False, 0)
+    if k == mode: r.set_active(True)
+    r.connect("toggled", lambda r, k=k: r.get_active() and run(k))
+l = Gtk.Label(xalign=0); l.set_markup(t("<b>Achtergrond</b>  <small>geldt voor de stand die nu actief is</small>", "<b>Wallpaper</b>  <small>for the appearance that is active now</small>")); box.pack_start(l, False, False, 0)
+sw = Gtk.ScrolledWindow(); fb = Gtk.FlowBox(max_children_per_line=4, selection_mode=Gtk.SelectionMode.NONE, column_spacing=8, row_spacing=8); sw.add(fb); box.pack_start(sw, True, True, 0)
+OWN = ("Folded", "Close-Up", "Samples", "Edge", "Lit", "Perforated"); rank = lambda f: next((i for i, n in enumerate(OWN) if os.path.basename(f).startswith(n + "-")), len(OWN))
+files = sorted(glob.glob("/usr/share/backgrounds/anodizedos/*.jpg") + glob.glob(os.path.join(GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_PICTURES) or "/nonexistent", "*", "*.[jp][pn]g")), key=lambda f: (rank(f), f))   # our own first
+def load():
+    for f in files:
+        try: p = GdkPixbuf.Pixbuf.new_from_file_at_scale(f, 128, 80, True)
+        except GLib.Error: continue
+        b = Gtk.Button(relief=Gtk.ReliefStyle.NONE, tooltip_text=os.path.basename(f)[:-4].replace("-", " ")); b.add(Gtk.Image.new_from_pixbuf(p)); b.connect("clicked", lambda b, f=f: run("achtergrond", f)); fb.add(b); b.show_all(); yield True
+    yield False
+g = load(); GLib.idle_add(lambda: next(g, False)); win.show_all(); Gtk.main()

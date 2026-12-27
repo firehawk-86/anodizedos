@@ -1,0 +1,47 @@
+From: PowerOS
+Subject: avcodec/ppc/h264chroma: all four taps of mc8 with one vec_msum
+
+Four chained vec_mladd per row become two independent vec_msum, and the bytes
+no longer have to be unpacked to 16 bits first.
+Power Mac G5 Dual-Core 2.0 GHz, 1080p25 High, 4 threads: 13.96 -> 13.81 s of
+processor time, pictures bit-identical.
+---
+--- a/libavcodec/ppc/h264chroma_template.c	2026-12-24 11:42:56.283630112 +0100
++++ b/libavcodec/ppc/h264chroma_template.c	2026-12-24 11:42:56.284630107 +0100
+@@ -219,10 +219,36 @@
+     /* D = x*y, C = (8-x)*y: with 0 <= x,y <= 7 those are non-zero exactly when
+      * (x && y) and when y is, so the tests need no ABCD array of their own. */
+     if (x && y) {
++#if HAVE_BIGENDIAN
++        /* One vec_msum per four pixels does all four taps at once. The four
++         * chained vec_mladd of the generic core each wait for the one before
++         * (8 cycles on a 970), and unpacking to 16 bits first needs two more
++         * permutes per row. A row is kept as pairs { s0,s1, s1,s2, .. s7,s8 };
++         * the second index counts on past 15 (not vec_lvsl(1, src), which wraps),
++         * so src % 16 == 15 needs no special case. */
++        const vec_u8  pairs = vec_mergeh(vsrcperm0, vec_add(vsrcperm0, vec_splat_u8(1)));
++        const vec_u8  coeff = vec_pack((vec_u16)vABCD, (vec_u16)vABCD);
++        const vec_u32 v32ui = vec_sl(vec_splat_u32(1), vec_splat_u32(5));
++        vec_u8 cur, nxt;
++
++        GET_VSRC1(cur, 0, 16, pairs, src);
++        for (i = 0 ; i < h ; i++) {
++            vec_u32 sumh, suml;
++            GET_VSRC1(nxt, stride, 16, pairs, src);
++            sumh = vec_msum((vec_u8)vec_mergeh((vec_u16)cur, (vec_u16)nxt), coeff, v32ui);
++            suml = vec_msum((vec_u8)vec_mergel((vec_u16)cur, (vec_u16)nxt), coeff, v32ui);
++            psum = (vec_s16)vec_sr(vec_pack(sumh, suml), v6us);
++            CHROMA_MC8_STORE(psum, dst, fperm);
++            cur  = nxt;
++            dst += stride;
++            src += stride;
++        }
++#else
+         for (i = 0 ; i < h ; i++) {
+             GET_VSRC(vsrc2uc, vsrc3uc, stride, 16, vsrcperm0, vsrcperm1, src);
+             CHROMA_MC8_ALTIVEC_CORE(v32ss, noop);
+         }
++#endif
+     } else {
+         const vec_s16 vE = vec_add(vB, vC);
+         if (y) { // x == 0 B == 0

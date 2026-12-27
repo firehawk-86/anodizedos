@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Apps
+Name[nl]=Programma's
+Icon=view-app-grid
+Exec=anodizedos-zoek alles
+Categories=Utility;

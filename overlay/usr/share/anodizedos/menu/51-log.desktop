@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Log Out…
+Name[nl]=Log uit…
+Icon=system-log-out-symbolic
+Exec=xfce4-session-logout --logout
+Categories=X-P;

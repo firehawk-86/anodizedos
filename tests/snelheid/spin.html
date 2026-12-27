@@ -1,0 +1,7 @@
+<!doctype html><meta charset=utf-8><title>spin</title><style>body{margin:60px;background:#fff;font:20px sans-serif}@keyframes d{to{transform:rotate(360deg)}}svg{animation:d 5s linear infinite}</style>
+<h1>Rekenen terwijl een wieltje draait</h1><svg width=30 height=30 viewBox="0 0 30 30"><g fill=#444><circle cx=15 cy=3 r=2 /><circle cx=27 cy=15 r=2 /><circle cx=15 cy=27 r=2 /><circle cx=3 cy=15 r=2 /></g></svg><script>
+// spin.html: how much JavaScript gets done in 8 s while a small wheel turns (the situation of a Cloudflare check)? #stil = without the wheel
+if(location.hash=='#stil') document.querySelector('svg').remove();
+const work=()=>{let h=0;const o={a:1,b:2,c:3};const s='abcdefghijklmnop';for(let i=0;i<3000;i++){h=(h*31+s.charCodeAt(i&15)+o.a)|0;o.a=h&255;}return h;};
+setTimeout(async()=>{fetch('/meet?spin'+location.hash.slice(1));const t=performance.now();let n=0;while(performance.now()-t<7000){for(let i=0;i<10;i++)work();n+=10;await new Promise(r=>setTimeout(r,0));}fetch('/uit',{method:'POST',body:'work done in 7 s: '+n+'\n'});},3000);
+</script>

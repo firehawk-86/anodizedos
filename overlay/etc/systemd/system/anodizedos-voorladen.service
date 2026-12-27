@@ -1,0 +1,10 @@
+[Unit]
+Description=AnodizedOS: read the live system into memory
+ConditionKernelCommandLine=boot=live
+[Service]
+Type=exec
+ExecStart=/usr/local/sbin/anodizedos-voorladen
+Nice=19
+CPUSchedulingPolicy=idle
+[Install]
+WantedBy=graphical.target

@@ -1,0 +1,3 @@
+#!/bin/bash
+# eigen-pakketten.sh CONTAINER [USER]: would the first update from Debian put a slower package over one of ours? Prints only what is wrong
+cd "$(dirname "$0")/.."; export VM=$1 VU=${2:-power}; timeout 55 tests/vssh 'H=" $(apt-mark showhold | xargs) "; S=$(apt-get -s --with-new-pkgs upgrade 2>/dev/null | grep ^Inst); for p in firefox mpv xserver-xorg-core libglib2.0-0t64 libgtk-3-0t64 libplank1 plank; do v=$(dpkg-query -W -f "\${Version}" $p); case "$H" in *" $p "*) continue;; esac; echo "$S" | grep "^Inst $p " && echo "!! $p $v would be replaced"; done; echo "own packages checked"'

@@ -1,0 +1,759 @@
+--- a/lib/DockRenderer.vala	2019-07-11 14:14:53.000000000 +0200
++++ b/lib/DockRenderer.vala	2026-12-24 23:09:55.583934740 +0100
+@@ -54,12 +54,20 @@
+ 
+ 		Surface? main_buffer = null;
+ 		Surface? fade_buffer = null;
+-		Surface? item_buffer = null;
+-		Surface? shadow_buffer = null;
+ 		
+ 		Surface? background_buffer = null;
+ 		Gdk.Rectangle background_rect;
+ 		Surface? indicator_buffer = null;
++		Surface? active_indicator_buffer = null;
++		
++		/**
++		 * The part of the window which holds something since the last frame, and the part for the coming frame.
++		 */
++		Gdk.Rectangle drawn_rect;
++		Gdk.Rectangle frame_rect;
++		bool everything_dirty = true;
++		
++		uint prepare_icons_timer_id = 0U;
+ 		Surface? urgent_indicator_buffer = null;
+ 		Surface? urgent_glow_buffer = null;
+ 		
+@@ -121,6 +129,11 @@
+ 		
+ 		~DockRenderer ()
+ 		{
++			if (prepare_icons_timer_id > 0U) {
++				Source.remove (prepare_icons_timer_id);
++				prepare_icons_timer_id = 0U;
++			}
++			
+ 			controller.prefs.notify.disconnect (prefs_changed);
+ 			theme.notify.disconnect (theme_changed);
+ 			
+@@ -205,11 +218,11 @@
+ 			
+ 			main_buffer = null;
+ 			fade_buffer = null;
+-			item_buffer = null;
+-			shadow_buffer = null;
+ 			
+ 			background_buffer = null;
++			everything_dirty = true;
+ 			indicator_buffer = null;
++			active_indicator_buffer = null;
+ 			urgent_indicator_buffer = null;
+ 			urgent_glow_buffer = null;
+ 			
+@@ -331,6 +344,95 @@
+ 				(DrawValuesFunc) post_process_draw_values);
+ 			
+ 			background_rect = position_manager.get_background_region ();
++			
++			update_frame_rect ();
++		}
++		
++		/**
++		 * Find out which part of the window the coming frame needs.
++		 */
++		void update_frame_rect ()
++		{
++			unowned PositionManager position_manager = controller.position_manager;
++			
++			// The dock is completely hidden, nothing to see
++			if (hide_progress == 1.0 && opacity == 1.0) {
++				frame_rect = {};
++				return;
++			}
++			
++			var margin = position_manager.IconShadowSize + 2;
++			var rect = background_rect;
++			
++			foreach (unowned DockItem item in current_items) {
++				var region = position_manager.get_draw_value_for_item (item).draw_region;
++				if (region.width <= 0 || region.height <= 0)
++					continue;
++				Gdk.Rectangle item_rect = { region.x - margin, region.y - margin, region.width + 2 * margin, region.height + 2 * margin };
++				rect.union (item_rect, out rect);
++			}
++			
++			// From the top of the highest icon to the edge of the screen: background and icons slide at different speeds, the indicators sit at the edge
++			var win_rect = position_manager.get_dock_window_region ();
++			rect.height = win_rect.height - rect.y;
++			
++			Gdk.Rectangle window_rect = { 0, 0, win_rect.width, win_rect.height };
++			if (!rect.intersect (window_rect, out frame_rect))
++				frame_rect = {};
++		}
++		
++		/**
++		 * {@inheritDoc}
++		 */
++		protected override bool get_dirty_region (out Gdk.Rectangle rect)
++		{
++			unowned PositionManager position_manager = controller.position_manager;
++			var win_rect = position_manager.get_dock_window_region ();
++			rect = {};
++			
++			if (everything_dirty || is_first_frame || !screen_is_composited || position_manager.Position != Gtk.PositionType.BOTTOM)
++				return false;
++			
++			// the glow of a hidden dock may be anywhere
++			if (show_notifications && hide_progress == 1.0)
++				foreach (unowned DockItem item in current_items)
++					if ((item.State & ItemState.URGENT) != 0)
++						return false;
++			
++			if (drawn_rect.width <= 0)
++				rect = frame_rect;
++			else if (frame_rect.width <= 0)
++				rect = drawn_rect;
++			else
++				drawn_rect.union (frame_rect, out rect);
++			
++			// always draw something, the input-region of the window gets updated while drawing
++			if (rect.width <= 0 || rect.height <= 0)
++				rect = { 0, win_rect.height - 1, 1, 1 };
++			
++			return true;
++		}
++		
++		/**
++		 * Read the icons in the large size while nothing happens, so the first zoom doesn't have to wait for them.
++		 */
++		void prepare_icons_later ()
++		{
++			if (prepare_icons_timer_id > 0U)
++				return;
++			
++			prepare_icons_timer_id = Gdk.threads_add_timeout_full (GLib.Priority.LOW, 400, () => {
++				// the user is there already, stay out of the way
++				if (controller.hide_manager.Hovered)
++					return true;
++				
++				foreach (unowned DockItem item in controller.VisibleItems)
++					if (item.prepare_master ())
++						return true;
++				
++				prepare_icons_timer_id = 0U;
++				return false;
++			});
+ 		}
+ 		
+ 		/**
+@@ -358,16 +460,6 @@
+ 				main_buffer.Internal.set_device_scale (window_scale_factor, window_scale_factor);
+ 			}
+ 			
+-			if (item_buffer == null) {
+-				item_buffer = new Surface.with_cairo_surface (win_rect.width, win_rect.height, cr.get_target ());
+-				item_buffer.Internal.set_device_scale (window_scale_factor, window_scale_factor);
+-			}
+-			
+-			if (shadow_buffer == null) {
+-				shadow_buffer = new Surface.with_cairo_surface (win_rect.width, win_rect.height, cr.get_target ());
+-				shadow_buffer.Internal.set_device_scale (window_scale_factor, window_scale_factor);
+-			}
+-			
+ 			// if the dock is completely hidden and not transparently drawn
+ 			// only draw ugent-glow indicators and bail since there is no need
+ 			// for further things
+@@ -382,6 +474,8 @@
+ 					foreach (unowned DockItem item in current_items)
+ 						draw_urgent_glow (item, cr, frame_time);
+ 				
++				drawn_rect = {};
++				everything_dirty = false;
+ 				return;
+ 			}
+ 
+@@ -396,20 +490,22 @@
+ 			start = new DateTime.now_local ();
+ #endif
+ 			
+-			main_buffer.clear ();
+-			item_buffer.clear ();
+-			shadow_buffer.clear ();
+-			unowned Cairo.Context item_cr = item_buffer.Context;
+-			unowned Cairo.Context shadow_cr = shadow_buffer.Context;
+-			
+ 			// calculate drawing offset
+ 			var x_offset = 0, y_offset = 0;
+ 			if (opacity == 1.0)
+ 				position_manager.get_dock_draw_position (out x_offset, out y_offset);
+ 			
+-			// composite dock layers and make sure to draw onto the window's context with one operation
+-			main_buffer.clear ();
++			// composite dock layers and make sure to draw onto the window's context with one operation,
++			// all of it only for the part of the window which gets redrawn
+ 			unowned Cairo.Context main_cr = main_buffer.Context;
++			main_cr.save ();
++			Gdk.Rectangle clip_rect;
++			if (Gdk.cairo_get_clip_rectangle (cr, out clip_rect)) {
++				main_cr.rectangle (clip_rect.x, clip_rect.y, clip_rect.width, clip_rect.height);
++				main_cr.clip ();
++			}
++			main_cr.set_operator (Cairo.Operator.CLEAR);
++			main_cr.paint ();
+ 			main_cr.set_operator (Cairo.Operator.OVER);
+ 			
+ #if BENCHMARK
+@@ -422,6 +518,15 @@
+ 			benchmark.add ("background render time - %f ms".printf (end2.difference (start2) / 1000.0));
+ #endif
+ 			
++			// the items may slide at another speed than the background
++			main_cr.translate (x_offset, y_offset);
++			
++			// draw the shadows of all items below the items
++			if (position_manager.IconShadowSize > 0)
++				foreach (unowned DockItem item in current_items)
++					if (item.IsVisible && dragged_item != item)
++						draw_item_shadow (main_cr, item, position_manager.get_draw_value_for_item (item));
++			
+ 			// draw each item onto the dock buffer
+ 			foreach (unowned DockItem item in current_items) {
+ #if BENCHMARK
+@@ -430,8 +535,7 @@
+ 				// Do not draw the currently dragged item
+ 				if (item.IsVisible && dragged_item != item) {
+ 					var draw_value = position_manager.get_draw_value_for_item (item);
+-					draw_item (item_cr, item, draw_value, frame_time);
+-					draw_item_shadow (shadow_cr, item, draw_value);
++					draw_item (main_cr, item, draw_value, frame_time);
+ 				}
+ #if BENCHMARK
+ 				end2 = new DateTime.now_local ();
+@@ -439,13 +543,7 @@
+ #endif
+ 			}
+ 			
+-			// draw items-shadow-layer
+-			main_cr.set_source_surface (shadow_buffer.Internal, x_offset, y_offset);
+-			main_cr.paint ();
+-			
+-			// draw items-layer
+-			main_cr.set_source_surface (item_buffer.Internal, x_offset, y_offset);
+-			main_cr.paint ();
++			main_cr.restore ();
+ 			
+ 			// draw the dock on the window and fade it if need be
+ 			cr.set_operator (Cairo.Operator.SOURCE);
+@@ -462,6 +560,9 @@
+ 			}
+ 			cr.paint ();
+ 			
++			drawn_rect = frame_rect;
++			everything_dirty = false;
++			
+ 			// draw urgent-glow if dock is completely hidden
+ 			if (show_notifications && hide_progress == 1.0) {
+ 				foreach (unowned DockItem item in current_items)
+@@ -502,6 +603,7 @@
+ 				});
+ 				
+ 				is_first_frame = false;
++				prepare_icons_later ();
+ 			}
+ 		}
+ 		
+@@ -514,10 +616,15 @@
+ 				return;
+ 			}
+ 			
+-			if (background_buffer == null || background_buffer.Width != background_rect.width
+-				|| background_buffer.Height != background_rect.height)
+-				background_buffer = theme.create_background (background_rect.width, background_rect.height,
+-					position_manager.Position, main_buffer);
++			// A horizontal dock is the same everywhere between its rounded ends. So draw it once, a good deal wider than needed,
++			// and take the left and the right half from the two ends of that picture: the zoom changes the width with every frame.
++			var in_two_parts = (position_manager.is_horizontal_dock ()
++				&& background_rect.width / 2 > int.max (theme.TopRoundness, theme.BottomRoundness) + 2 * theme.LineWidth + 1);
++			
++			if (background_buffer == null || background_buffer.Height != background_rect.height
++				|| (in_two_parts ? background_buffer.Width < background_rect.width : background_buffer.Width != background_rect.width))
++				background_buffer = theme.create_background (background_rect.width + (in_two_parts ? 8 * position_manager.ZoomIconSize : 0),
++					background_rect.height, position_manager.Position, main_buffer);
+ 			
+ 			if (hide_progress > 0.0 && theme.CascadeHide) {
+ 				int x, y;
+@@ -526,8 +633,19 @@
+ 				y_offset -= (int) (y * hide_progress);
+ 			}
+ 			
++			if (!in_two_parts || background_buffer.Width == background_rect.width) {
++				cr.set_source_surface (background_buffer.Internal, background_rect.x + x_offset, background_rect.y + y_offset);
++				cr.paint ();
++				return;
++			}
++			
++			var left = background_rect.width / 2;
+ 			cr.set_source_surface (background_buffer.Internal, background_rect.x + x_offset, background_rect.y + y_offset);
+-			cr.paint ();
++			cr.rectangle (background_rect.x + x_offset, background_rect.y + y_offset, left, background_rect.height);
++			cr.fill ();
++			cr.set_source_surface (background_buffer.Internal, background_rect.x + x_offset + background_rect.width - background_buffer.Width, background_rect.y + y_offset);
++			cr.rectangle (background_rect.x + x_offset + left, background_rect.y + y_offset, background_rect.width - left, background_rect.height);
++			cr.fill ();
+ 		}
+ 		
+ 		[CCode (instance_pos = -1)]
+@@ -742,7 +860,7 @@
+ 		
+ 		inline Surface get_item_surface (DockItem item, int icon_size)
+ 		{
+-			var private_icon_surface = item.get_surface (icon_size, icon_size, item_buffer);
++			var private_icon_surface = item.get_surface (icon_size, icon_size, main_buffer);
+ 			if (!screen_is_composited)
+ 				return private_icon_surface;
+ 			
+@@ -755,7 +873,7 @@
+ 			if (icon_size < max_icon_size
+ 				&& ((drawing_status = private_icon_surface.steal_qdata<string> (quark_surface_stats)) != null
+ 				&& drawing_status == SURFACE_STATS_DRAWING_TIME_EXCEEDED))
+-				item.get_surface (max_icon_size, max_icon_size, item_buffer);
++				item.get_surface (max_icon_size, max_icon_size, main_buffer);
+ 			
+ 			return private_icon_surface;
+ 		}
+@@ -770,12 +888,16 @@
+ #if BENCHMARK
+ 			var start = new DateTime.now_local ();
+ #endif
+-			var icon_surface = get_item_surface (item, icon_size).copy ();
++			var icon_surface = get_item_surface (item, icon_size);
++			
++			// only an icon which gets changed needs a copy of its own
++			if (item.CountVisible || item.ProgressVisible || draw_value.lighten > 0 || draw_value.darken > 0)
++				icon_surface = icon_surface.copy ();
+ 			unowned Cairo.Context icon_cr = icon_surface.Context;
+ 			
+ 			Surface? icon_overlay_surface = null;
+ 			if (item.CountVisible || item.ProgressVisible)
+-				icon_overlay_surface = item.get_foreground_surface (icon_size, icon_size, item_buffer, (DrawDataFunc<DockItem>) draw_item_foreground);
++				icon_overlay_surface = item.get_foreground_surface (icon_size, icon_size, main_buffer, (DrawDataFunc<DockItem>) draw_item_foreground);
+ 			
+ 			if (icon_overlay_surface != null) {
+ 				icon_cr.set_source_surface (icon_overlay_surface.Internal, 0, 0);
+@@ -803,15 +925,6 @@
+ 				icon_cr.set_operator (Cairo.Operator.OVER);
+ 			}
+ 			
+-			// draw active glow
+-			var active_time = int64.max (0LL, frame_time - item.LastActive);
+-			var opacity = double.min (1, active_time / (double) (theme.ActiveTime * 1000));
+-			if ((item.State & ItemState.ACTIVE) == 0)
+-				opacity = 1 - opacity;
+-			if (opacity > 0) {
+-				theme.draw_active_glow (item_buffer, background_rect, draw_value.background_region, item.AverageIconColor, opacity, position);
+-			}
+-			
+ 			// draw the icon
+ 			if (window_scale_factor > 1) {
+ 				cr.save ();
+@@ -841,7 +954,7 @@
+ 			// load and draw the icon shadow
+ 			Surface? icon_shadow_surface = null;
+ 			if (shadow_size > 0)
+-				icon_shadow_surface = item.get_background_surface (icon_size, icon_size, item_buffer, (DrawDataFunc<DockItem>) draw_item_background);
++				icon_shadow_surface = item.get_background_surface (icon_size, icon_size, main_buffer, (DrawDataFunc<DockItem>) draw_item_background);
+ 			
+ 			if (icon_shadow_surface != null) {
+ 				if (window_scale_factor > 1) {
+@@ -923,58 +1036,74 @@
+ 			return surface;
+ 		}
+ 		
++		/**
++		 * A flat sign with round ends for a program that runs. Drawn once and kept.
++		 */
++		Surface create_sign (double width, double height, double red, double green, double blue)
++		{
++			var surface = new Surface.with_surface ((int) Math.ceil (width) + 2, (int) Math.ceil (height) + 2, main_buffer);
++			surface.clear ();
++			unowned Cairo.Context sign_cr = surface.Context;
++			var x = (surface.Width - width) / 2.0, y = surface.Height / 2.0, r = height / 2.0;
++			sign_cr.arc (x + r, y, r, Math.PI / 2.0, Math.PI * 1.5);
++			sign_cr.arc (x + width - r, y, r, Math.PI * 1.5, Math.PI / 2.0);
++			sign_cr.close_path ();
++			sign_cr.set_source_rgba (red, green, blue, 1);
++			sign_cr.fill ();
++			return surface;
++		}
++		
++		/**
++		 * Under the icon, in the space between icon and edge: a grey dot for a program that runs (two for more windows),
++		 * a blue bar for the one in front, red when it asks for attention. In place of plank's block in the colour of the icon.
++		 */
+ 		void draw_indicator_state (Cairo.Context cr, Gdk.Rectangle item_rect, IndicatorState indicator, ItemState item_state)
+ 		{
+ 			unowned PositionManager position_manager = controller.position_manager;
++			var size = Math.round (double.max (4.0, position_manager.IconSize / 10.0));
++			var dark = theme.FillStartColor.red < 0.5;
+ 			
+-			if (indicator_buffer == null) {
+-				var indicator_color = get_styled_color ();
+-				indicator_color.set_min_sat (0.4);
+-				indicator_buffer = theme.create_indicator (position_manager.IndicatorSize, indicator_color, item_buffer);
+-			}
+-			if (urgent_indicator_buffer == null) {
+-				var urgent_indicator_color = get_styled_color ();
+-				urgent_indicator_color.add_hue (theme.UrgentHueShift);
+-				urgent_indicator_color.set_sat (1.0);
+-				urgent_indicator_buffer = theme.create_indicator (position_manager.IndicatorSize, urgent_indicator_color, item_buffer);
+-			}
+-			
+-			unowned Surface indicator_surface = (item_state & ItemState.URGENT) != 0 ? urgent_indicator_buffer : indicator_buffer;
++			if (indicator_buffer == null)
++				indicator_buffer = dark ? create_sign (size, size, 0.72, 0.74, 0.78) : create_sign (size, size, 0.31, 0.33, 0.37);
++			if (active_indicator_buffer == null)
++				active_indicator_buffer = dark ? create_sign (size * 3.2, size, 0.36, 0.62, 0.92) : create_sign (size * 3.2, size, 0.17, 0.41, 0.69);
++			if (urgent_indicator_buffer == null)
++				urgent_indicator_buffer = create_sign (size * 3.2, size, 0.85, 0.24, 0.28);
++			
++			var single = true;
++			unowned Surface sign = indicator_buffer;
++			if ((item_state & ItemState.URGENT) != 0)
++				sign = urgent_indicator_buffer;
++			else if ((item_state & ItemState.ACTIVE) != 0)
++				sign = active_indicator_buffer;
++			else
++				single = indicator == IndicatorState.SINGLE;
+ 			
+-			var x = 0.0, y = 0.0;
++			// the middle of the sign lies this far from the edge of the screen
++			var edge = Math.round (position_manager.IconSize / 10.0) + 0.5;
++			var x = item_rect.x + item_rect.width / 2.0, y = item_rect.y + item_rect.height / 2.0;
+ 			switch (position_manager.Position) {
+ 			default:
+ 			case Gtk.PositionType.BOTTOM:
+-				x = item_rect.x + item_rect.width / 2.0 - indicator_surface.Width / 2.0;
+-				y = item_buffer.Height - indicator_surface.Height / 2.0 - 2.0 * theme.get_bottom_offset () - indicator_surface.Height / 24.0;
++				y = main_buffer.Height - edge;
+ 				break;
+ 			case Gtk.PositionType.TOP:
+-				x = item_rect.x + item_rect.width / 2.0 - indicator_surface.Width / 2.0;
+-				y = - indicator_surface.Height / 2.0 + 2.0 * theme.get_bottom_offset () + indicator_surface.Height / 24.0;
++				y = edge;
+ 				break;
+ 			case Gtk.PositionType.LEFT:
+-				x = - indicator_surface.Width / 2.0 + 2.0 * theme.get_bottom_offset () + indicator_surface.Width / 24.0;
+-				y = item_rect.y + item_rect.height / 2.0 - indicator_surface.Height / 2.0;
++				x = edge;
+ 				break;
+ 			case Gtk.PositionType.RIGHT:
+-				x = item_buffer.Width - indicator_surface.Width / 2.0 - 2.0 * theme.get_bottom_offset () - indicator_surface.Width / 24.0;
+-				y = item_rect.y + item_rect.height / 2.0 - indicator_surface.Height / 2.0;
++				x = main_buffer.Width - edge;
+ 				break;
+ 			}
+ 			
+-			if (indicator == IndicatorState.SINGLE) {
+-				cr.set_source_surface (indicator_surface.Internal, x, y);
+-				cr.paint ();
+-			} else {
+-				var x_offset = 0.0, y_offset = 0.0;
+-				if (position_manager.is_horizontal_dock ())
+-					x_offset = position_manager.IconSize / 16.0;
+-				else
+-					y_offset = position_manager.IconSize / 16.0;
+-				
+-				cr.set_source_surface (indicator_surface.Internal, x - x_offset, y - y_offset);
+-				cr.paint ();
+-				cr.set_source_surface (indicator_surface.Internal, x + x_offset, y + y_offset);
++			var apart = single ? 0.0 : size * 0.9;
++			var x_offset = position_manager.is_horizontal_dock () ? apart : 0.0, y_offset = apart - x_offset;
++			cr.set_source_surface (sign.Internal, Math.round (x - sign.Width / 2.0 - x_offset), Math.round (y - sign.Height / 2.0 - y_offset));
++			cr.paint ();
++			if (!single) {
++				cr.set_source_surface (sign.Internal, Math.round (x - sign.Width / 2.0 + x_offset), Math.round (y - sign.Height / 2.0 + y_offset));
+ 				cr.paint ();
+ 			}
+ 		}
+--- a/lib/Drawing/DockTheme.vala	2019-07-11 14:14:53.000000000 +0200
++++ b/lib/Drawing/DockTheme.vala	2026-12-24 14:06:10.741507111 +0100
+@@ -333,6 +333,8 @@
+ 			}
+ 			
+ 			cr.save ();
++			
++			cr.save ();
+ 			cr.rotate (rotate);
+ 			cr.translate (xoffset, yoffset);
+ 			if (pos == Gtk.PositionType.BOTTOM || pos == Gtk.PositionType.TOP)
+@@ -351,7 +353,7 @@
+ 			cr.set_source (gradient);
+ 			cr.fill ();
+ 			
+-			cr.reset_clip ();
++			cr.restore ();
+ 		}
+ 		
+ 		/**
+--- a/lib/Drawing/Renderer.vala	2019-07-11 14:14:53.000000000 +0200
++++ b/lib/Drawing/Renderer.vala	2026-12-24 14:06:10.740095446 +0100
+@@ -99,6 +99,27 @@
+ 		}
+ 		
+ 		/**
++		 * The part of the widget which has to be drawn again for this frame.
++		 *
++		 * @param rect the part in widget-coordinates
++		 * @return false if everything has to be drawn
++		 */
++		protected virtual bool get_dirty_region (out Gdk.Rectangle rect)
++		{
++			rect = {};
++			return false;
++		}
++		
++		void queue_dirty_region ()
++		{
++			Gdk.Rectangle rect;
++			if (get_dirty_region (out rect))
++				widget.queue_draw_area (rect.x, rect.y, rect.width, rect.height);
++			else
++				widget.queue_draw ();
++		}
++		
++		/**
+ 		 * Request re-drawing.
+ 		 */
+ 		public void animated_draw ()
+@@ -109,7 +130,7 @@
+ 			force_frame_time_update ();
+ 			initialize_frame (frame_time);
+ 			
+-			widget.queue_draw ();
++			queue_dirty_region ();
+ 			
+ 			if (animation_needed (frame_time)) {
+ 				unowned Gdk.FrameClock? frame_clock = widget.get_frame_clock ();
+@@ -123,7 +144,7 @@
+ 		{
+ 			frame_time = GLib.get_monotonic_time ();
+ 			initialize_frame (frame_time);
+-			widget.queue_draw ();
++			queue_dirty_region ();
+ 			
+ 			if (animation_needed (frame_time))
+ 				return true;
+--- a/lib/Drawing/SurfaceCache.vala	2017-06-04 12:27:58.000000000 +0200
++++ b/lib/Drawing/SurfaceCache.vala	2026-12-24 14:30:51.260574982 +0100
+@@ -65,6 +65,10 @@
+ 		 * Allow scaling if the drawing-time is significatly high
+ 		 */
+ 		ADAPTIVE_SCALE = 1 << 2,
++		/**
++		 * Always give the exact size, also if drawing takes long
++		 */
++		NEVER_SCALE = 1 << 3,
+ 	}
+ 	
+ 	/**
+@@ -123,7 +127,9 @@
+ 		unowned SurfaceInfo? last_info;
+ 		Mutex cache_mutex;
+ 		
+-		uint clean_up_timer_id = 0U;
++		// A timer per cache (two for every item) makes every round of the main loop slower, so look at the age of
++		// the entries when a new one gets added: a cache which doesn't grow has nothing to clean up
++		int64 last_clean_up = GLib.get_monotonic_time ();
+ 		
+ 		public SurfaceCache (SurfaceCacheFlags flags = SurfaceCacheFlags.NONE)
+ 		{
+@@ -135,21 +141,10 @@
+ 			infos = new Gee.TreeSet<unowned SurfaceInfo> ((CompareDataFunc) SurfaceInfo.compare);
+ 			cache_map = new Gee.HashMap<SurfaceInfo, Surface> ((Gee.HashDataFunc<SurfaceInfo>) SurfaceInfo.hash);
+ 			last_info = null;
+-			
+-			//TODO Adaptive delay depending on the access rate
+-			clean_up_timer_id = Gdk.threads_add_timeout (5 * 60 * 1000, () => {
+-				clean_up ();
+-				return true;
+-			});
+ 		}
+ 		
+ 		~SurfaceCache ()
+ 		{
+-			if (clean_up_timer_id > 0U) {
+-				GLib.Source.remove (clean_up_timer_id);
+-				clean_up_timer_id = 0U;
+-			}
+-			
+ 			cache_map.clear ();
+ 			infos.clear ();
+ 			last_info = null;
+@@ -184,6 +179,11 @@
+ 					return surface;
+ 			}
+ 			
++			if (access_time - last_clean_up > MAX_CACHE_AGE) {
++				last_clean_up = access_time;
++				remove_old_entries ();
++			}
++			
+ 			surface = draw_func (width, height, model, draw_data_func);
+ 			
+ 			var finish_time = GLib.get_monotonic_time ();
+@@ -296,14 +296,10 @@
+ 			cache_mutex.unlock ();
+ 		}
+ 		
+-		void clean_up ()
++		void remove_old_entries ()
+ 		{
+-			cache_mutex.lock ();
+-			
+-			if (cache_map.size <= 1) {
+-				cache_mutex.unlock ();
++			if (cache_map.size <= 1)
+ 				return;
+-			}
+ 			
+ 			var now = GLib.get_monotonic_time ();
+ 			var size_before = cache_map.size;
+@@ -329,9 +325,7 @@
+ 			
+ 			last_info = null;
+ 			
+-			Logger.verbose ("SurfaceCache.clean_up (%i -> %i) ", size_before, cache_map.size);
+-			
+-			cache_mutex.unlock ();
++			Logger.verbose ("SurfaceCache.remove_old_entries (%i -> %i) ", size_before, cache_map.size);
+ 		}
+ 	}
+ }
+--- a/lib/Items/DockItem.vala	2026-12-24 14:00:48.000000000 +0100
++++ b/lib/Items/DockItem.vala	2026-12-24 14:06:10.741038086 +0100
+@@ -124,6 +124,19 @@
+ 		SurfaceCache<DockItem> background_buffer;
+ 		Surface? foreground_surface = null;
+ 		
++		/**
++		 * The icon in a large size in our own memory. All sizes the zoom goes through are made
++		 * from it, that takes far less time than reading and drawing the icon file for each of them.
++		 */
++		Surface? master_surface = null;
++		bool average_color_known = false;
++		
++		/**
++		 * The size of the large picture and the size of an icon at rest. The latter is always drawn from the file.
++		 */
++		internal static int MasterSize = 0;
++		internal static int RestSize = 0;
++		
+ 		FileMonitor? launcher_file_monitor = null;
+ 		FileMonitor? icon_file_monitor = null;
+ 		
+@@ -140,7 +153,7 @@
+ 		
+ 		construct
+ 		{
+-			buffer = new SurfaceCache<DockItem> (SurfaceCacheFlags.NONE);
++			buffer = new SurfaceCache<DockItem> (SurfaceCacheFlags.NEVER_SCALE);
+ 			background_buffer = new SurfaceCache<DockItem> (SurfaceCacheFlags.ALLOW_SCALE);
+ 			
+ 			Prefs.deleted.connect (handle_deleted);
+@@ -225,6 +238,8 @@
+ 		protected void reset_icon_buffer ()
+ 		{
+ 			buffer.clear ();
++			master_surface = null;
++			average_color_known = false;
+ 			background_buffer.clear ();
+ 			foreground_surface = null;
+ 			
+@@ -463,15 +478,58 @@
+ 		{
+ 			var surface = new Surface.with_surface (width, height, model);
+ 			
++			double x_scale = 1.0, y_scale = 1.0;
++			surface.Internal.get_device_scale (out x_scale, out y_scale);
++			
++			if (width == height && width != RestSize && width < MasterSize && x_scale == 1.0 && y_scale == 1.0) {
++				prepare_master ();
++				
++				var small = new Surface (width, height);
++				unowned Cairo.Context small_cr = small.Context;
++				small_cr.scale (width / (double) master_surface.Width, height / (double) master_surface.Height);
++				small_cr.set_source_surface (master_surface.Internal, 0, 0);
++				small_cr.set_operator (Cairo.Operator.SOURCE);
++				small_cr.paint ();
++				
++				unowned Cairo.Context cr = surface.Context;
++				cr.save ();
++				cr.set_source_surface (small.Internal, 0, 0);
++				cr.set_operator (Cairo.Operator.SOURCE);
++				cr.paint ();
++				cr.restore ();
++				
++				return surface;
++			}
++			
+ 			Logger.verbose ("DockItem.draw_icon (width = %i, height = %i)", width, height);
+ 			draw_icon (surface);
+ 			
+-			AverageIconColor = surface.average_color ();
++			// this asks the picture back from the X server, so only once per icon
++			if (!average_color_known) {
++				average_color_known = true;
++				AverageIconColor = surface.average_color ();
++			}
+ 			
+ 			return surface;
+ 		}
+ 		
+ 		/**
++		 * Makes the large picture of the icon if there is none yet.
++		 *
++		 * @return true if there was something to do
++		 */
++		internal bool prepare_master ()
++		{
++			if (MasterSize <= 0 || (master_surface != null && master_surface.Width == MasterSize))
++				return false;
++			
++			master_surface = new Surface (MasterSize, MasterSize);
++			draw_icon (master_surface);
++			
++			return true;
++		}
++		
++		/**
+ 		 * Returns the background surface for this item.
+ 		 *
+ 		 * The draw_func may pass through the given previously computed surface
+--- a/lib/PositionManager.vala	2026-12-24 14:00:48.000000000 +0100
++++ b/lib/PositionManager.vala	2026-12-24 14:06:10.742305683 +0100
+@@ -134,7 +134,7 @@
+ 		{
+ 			var old_monitor_geo = monitor_geo;
+ 			
+-			var monitor_geo = screen.get_monitor_workarea (find_monitor_number (screen, controller.prefs.Monitor));
++			monitor_geo = screen.get_monitor_workarea (find_monitor_number (screen, controller.prefs.Monitor));
+ 			
+ 			// No need to do anything if nothing has actually changed
+ 			if (old_monitor_geo.x == monitor_geo.x
+@@ -353,6 +353,8 @@
+ 			IconSize = int.min (MaxIconSize, prefs.IconSize);
+ 			ZoomPercent = (screen_is_composited ? prefs.ZoomPercent / 100.0 : 1.0);
+ 			ZoomIconSize = (screen_is_composited && prefs.ZoomEnabled ? (int) Math.round (IconSize * ZoomPercent) : IconSize);
++			DockItem.RestSize = IconSize;
++			DockItem.MasterSize = (ZoomIconSize > IconSize ? 2 * ZoomIconSize : 0);
+ 			
+ 			var scaled_icon_size = IconSize / 10.0;
+ 			
+@@ -393,6 +395,8 @@
+ 			
+ 			ZoomPercent = (screen_is_composited ? prefs.ZoomPercent / 100.0 : 1.0);
+ 			ZoomIconSize = (screen_is_composited && prefs.ZoomEnabled ? (int) Math.round (IconSize * ZoomPercent) : IconSize);
++			DockItem.RestSize = IconSize;
++			DockItem.MasterSize = (ZoomIconSize > IconSize ? 2 * ZoomIconSize : 0);
+ 		}
+ 		
+ 		/**

@@ -1,0 +1,6 @@
+#!/bin/bash
+# bouw.sh (in poweros-build): build/balk/libposbalk.so, the empty stretch of the bar
+set -e; Y=/work/build/ffsrc/sysroot; L=/tmp/bl; rm -rf $L; mkdir -p $L /work/build/balk; for l in gtk-3 gdk-3 glib-2.0 gobject-2.0 gio-2.0 gmodule-2.0 xfce4panel-2.0; do f=$(ls $Y/usr/lib/powerpc64-linux-gnu/lib$l.so.? $Y/usr/lib/powerpc64-linux-gnu/lib$l.so.?? 2>/dev/null | head -1); cp -L $f $L/$(basename $f); ln -sf $(basename $f) $L/lib$l.so; done
+I=$Y/usr/include; A=$Y/usr/lib/powerpc64-linux-gnu; C="-I/work/build/xpanel/include/xfce4/libxfce4panel-2.0"; for d in $I/gtk-3.0 $I/glib-2.0 $A/glib-2.0/include $I/pango-1.0 $I/cairo $I/gdk-pixbuf-2.0 $I/atk-1.0 $I/at-spi2-atk/2.0 $I/harfbuzz $I/freetype2 $I/fribidi $I/gio-unix-2.0 $I/pixman-1 $I/libpng16; do [ -d $d ] && C="$C -isystem $d"; done
+powerpc64-linux-gnu-gcc -O2 -mcpu=970 -shared -fPIC -Wall -Wno-deprecated-declarations $C -idirafter $I -o /work/build/balk/libposbalk.so /work/src/balk/balk.c -L$L -Wl,-rpath-link,$L -Wl,--allow-shlib-undefined -lgtk-3 -lgdk-3 -lgio-2.0 -lgobject-2.0 -lglib-2.0 -lxfce4panel-2.0
+powerpc64-linux-gnu-strip /work/build/balk/libposbalk.so; powerpc64-linux-gnu-nm -D /work/build/balk/libposbalk.so | grep -E ' T |GLIBC' ; ls -l /work/build/balk

@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN" "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+ <action id="org.anodizedos.installeer">
+  <description>Install AnodizedOS</description><description xml:lang="nl">AnodizedOS installeren</description>
+  <message>AnodizedOS wants to set up a disk</message><message xml:lang="nl">AnodizedOS wil een schijf inrichten</message>
+  <defaults><allow_any>auth_admin</allow_any><allow_inactive>auth_admin</allow_inactive><allow_active>auth_admin_keep</allow_active></defaults>
+  <annotate key="org.freedesktop.policykit.exec.path">/usr/local/sbin/anodizedos-install-venster</annotate><annotate key="org.freedesktop.policykit.exec.allow_gui">true</annotate>
+ </action>
+ <action id="org.anodizedos.koppel">
+  <description>Connect a network folder</description><description xml:lang="nl">Een netwerkmap verbinden</description>
+  <message>Your password is needed to connect a network folder</message><message xml:lang="nl">Voor het verbinden van een netwerkmap is je wachtwoord nodig</message>
+  <defaults><allow_any>auth_admin</allow_any><allow_inactive>auth_admin</allow_inactive><allow_active>auth_admin_keep</allow_active></defaults>
+  <annotate key="org.freedesktop.policykit.exec.path">/usr/local/sbin/anodizedos-koppel</annotate>
+ </action>
+ <action id="org.anodizedos.taal">
+  <description>Change the language</description><description xml:lang="nl">De taal wijzigen</description>
+  <message>Your password is needed to change the language</message><message xml:lang="nl">Voor het wijzigen van de taal is je wachtwoord nodig</message>
+  <defaults><allow_any>auth_admin</allow_any><allow_inactive>auth_admin</allow_inactive><allow_active>auth_admin_keep</allow_active></defaults>
+  <annotate key="org.freedesktop.policykit.exec.path">/usr/local/sbin/anodizedos-zet-taal</annotate>
+ </action>
+ <action id="org.anodizedos.pakket">
+  <description>Install and update programs</description><description xml:lang="nl">Programma's installeren en bijwerken</description>
+  <message>Your password is needed to change the programs on this Mac</message><message xml:lang="nl">Voor het wijzigen van de programma's op deze Mac is je wachtwoord nodig</message>
+  <defaults><allow_any>auth_admin</allow_any><allow_inactive>auth_admin</allow_inactive><allow_active>auth_admin_keep</allow_active></defaults>
+  <annotate key="org.freedesktop.policykit.exec.path">/usr/local/sbin/anodizedos-pakket</annotate>
+ </action>
+ <action id="org.anodizedos.videobios">
+  <description>Set up the graphics card</description><description xml:lang="nl">De videokaart instellen</description>
+  <message>Your password is needed to set up the graphics card</message><message xml:lang="nl">Voor het instellen van de videokaart is je wachtwoord nodig</message>
+  <defaults><allow_any>auth_admin</allow_any><allow_inactive>auth_admin</allow_inactive><allow_active>auth_admin_keep</allow_active></defaults>
+  <annotate key="org.freedesktop.policykit.exec.path">/usr/local/sbin/anodizedos-videobios</annotate>
+ </action>
+ <action id="org.anodizedos.toegang">
+  <description>Let other computers log in</description><description xml:lang="nl">Inloggen vanaf andere computers toestaan</description>
+  <message>Your password is needed to change who can log in on this Mac</message><message xml:lang="nl">Je wachtwoord is nodig om te wijzigen wie op deze Mac kan inloggen</message>
+  <defaults><allow_any>auth_admin</allow_any><allow_inactive>auth_admin</allow_inactive><allow_active>auth_admin</allow_active></defaults>
+  <annotate key="org.freedesktop.policykit.exec.path">/usr/local/sbin/anodizedos-toegang</annotate>
+ </action>
+</policyconfig>

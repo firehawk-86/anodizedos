@@ -1,0 +1,48 @@
+--- a/lib/HideManager.vala	2026-12-26 18:04:31.424558391 +0100
++++ b/lib/HideManager.vala	2026-12-26 18:04:31.443224160 +0100
+@@ -461,7 +461,7 @@
+ 					if (pid == plank_pid)
+ 						continue;
+ 					
+-					if (window_geometry (w).intersect (dock_rect, null)) {
++					if (window_geometry (w).intersect (dock_rect, null) && visible_geometry (w).intersect (dock_rect, null)) {
+ 						intersect = true;
+ 						
+ 						if (pid != active_pid)
+@@ -569,6 +569,36 @@
+ 			return win_rect;
+ 		}
+ 		
++		/**
++		 * The part of a window one can see. Windows that draw their own title bar are larger than they look:
++		 * the see-through border for their shadow is named in _GTK_FRAME_EXTENTS (left, right, top, bottom).
++		 */
++		static Gdk.Rectangle visible_geometry (Wnck.Window window)
++		{
++			var win_rect = window_geometry (window);
++			unowned Gdk.X11.Display gdk_display = (Gdk.X11.Display) Gdk.Display.get_default ();
++			unowned X.Display display = gdk_display.get_xdisplay ();
++			X.Atom type;
++			int format;
++			ulong count, rest;
++			void* data = null;
++			
++			gdk_display.error_trap_push ();
++			var result = display.get_window_property (window.get_xid (), display.intern_atom ("_GTK_FRAME_EXTENTS", false),
++				0, 4, false, X.XA_CARDINAL, out type, out format, out count, out rest, out data);
++			if (gdk_display.error_trap_pop () == X.Success && result == X.Success && data != null && format == 32 && count == 4) {
++				unowned ulong[] extents = (ulong[]) data;
++				var width = win_rect.width - (int) (extents[0] + extents[1]);
++				var height = win_rect.height - (int) (extents[2] + extents[3]);
++				if (width > 0 && height > 0)
++					win_rect = { win_rect.x + (int) extents[0], win_rect.y + (int) extents[2], width, height };
++			}
++			if (data != null)
++				X.free (data);
++			
++			return win_rect;
++		}
++		
+ 		void stop_timers ()
+ 		{
+ 			if (geometry_timer_id > 0U) {

@@ -1,0 +1,11 @@
+# ElstarOS design
+One idea: the drilled aluminium front of the Power Mac G5. Things you open are aluminium, things that run or measure are graphite, and colour comes from what sits in or behind the holes. No Apple shapes.
+- Mark: an apple cut across. The core is a five-pointed star (El-star), with the ten small dots a real apple has around it. One-colour version for menu bar and boot screen. Never draw an apple outline. First mark, a dotted E, still available: `iconen.py OUTDIR warm licht e`.
+- Files: a face, half yellow and half red like the apple; eyes and mouth drilled. Not Finder: no profile line, not blue and white.
+- Light: aluminium #FCFCFD > #E3E4E9 > #C6C8D0, signs #33353C. Dark: anodised #646772 > #494C55 > #34363D, signs #ECEDF1.
+- Elstar: #FFC63A, #FF7B2E, #E3263F (on light metal #FFAE1C > #FB6424 > #D81B3A, for contrast). Blue stays the colour for buttons, selection and folders.
+- Menu bar: same bar as before, mark in one colour = five seeds in a ring (a plain star in a ring looked like a favourites badge). The wallpapers have a solid top edge, so no holes behind the bar's text.
+- File types (`bestanden.py`, letter shapes in `letters.json` from Inter, OFL): a light metal sheet with a folded corner; video, disc images and scripts are graphite. Video is a film strip with a play sign, never the QuickTime Q; image is not Apple's Preview, PDF is not Adobe's sign. `maak-thema.py` maps every WhiteSur file type to one of the 18 by its rules (`MIME`); what fits no rule keeps WhiteSur's icon, linked on purpose, because GTK would otherwise take our general icon first. 16 and 22 px stay WhiteSur's line icons (a type without one gets that of its kind), PDF has its own.
+- Boot screen: the slice in colour on black, its five seeds light up while the Mac starts (`opstart.py OUTDIR`). Terminal: `ascii.py FONT OUTDIR` (JetBrains Mono), plain ASCII, colours that work on white and black.
+- Files: `iconen.py` draws everything, `maak-thema.py` makes the icon themes (light and dark), `achtergrond.py OUTDIR` the wallpapers (final quality needs about 2 GB of free memory), `thema.css` theme additions, `proef.py` previews on real screenshots, `HERNOEMEN.md` the rename list.
+- Own work, CC0. Icon themes fall back to WhiteSur (GPL-3).

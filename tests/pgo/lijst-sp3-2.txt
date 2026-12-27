@@ -1,0 +1,6 @@
+http://localhost:8000/index.html?startAutomatically=true&iterationCount=1&suite=TodoMVC-JavaScript-ES5 150 K
+http://localhost:8000/index.html?startAutomatically=true&iterationCount=1&suite=NewsSite-Nuxt 150 K
+http://localhost:8000/index.html?startAutomatically=true&iterationCount=1&suite=Editor-CodeMirror 150 K
+http://localhost:8000/index.html?startAutomatically=true&iterationCount=1&suite=Charts-observable-plot 150 K
+http://localhost:8000/index.html?startAutomatically=true&iterationCount=1&suite=TodoMVC-Lit-Complex-DOM 150 K
+http://localhost:8000/index.html?startAutomatically=true&iterationCount=1&suite=React-Stockcharts-SVG 150 K

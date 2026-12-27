@@ -1,0 +1,7 @@
+#!/bin/bash
+# begin-pc.sh [Light|Dark]: (in pwr-proef) the First Steps window in the test bar's screen; picture tests/run/begin-*.png
+[ -d /work/src ] || { echo "only in the container: podman exec pwr-proef bash /work/$0"; exit 1; }
+M=${1:-Light}; m=${M,,}; pkill Xvfb; pkill xfconfd; sleep .3; export HOME=/tmp/h LANG=${L:-en_US.UTF-8} LC_ALL=${L:-en_US.UTF-8} DISPLAY=:7 XDG_CONFIG_HOME=/tmp/h/.config; ln -sfn /work/overlay/usr/share/anodizedos /usr/share/anodizedos; X=/tmp/h/.config/xfce4/xfconf/xfce-perchannel-xml; mkdir -p $X; cp /work/overlay/etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xfce4-screensaver.xml $X/; mkdir -p /usr/lib/anodizedos; cp /tmp/saver /usr/lib/anodizedos/anodizedos-saver; cp /work/overlay/usr/lib/anodizedos/voorproef /usr/lib/anodizedos/
+Xvfb :7 -screen 0 1280x800x24 >/dev/null 2>&1 & sleep .8; export DBUS_SESSION_BUS_ADDRESS=$(dbus-daemon --session --fork --print-address); mkdir -p $XDG_CONFIG_HOME/gtk-3.0
+printf "[Settings]\ngtk-theme-name=WhiteSur-$M\ngtk-icon-theme-name=AnodizedOS-$m\ngtk-font-name=Inter 10\ngtk-application-prefer-dark-theme=$([ $M = Dark ] && echo 1 || echo 0)\n" > $XDG_CONFIG_HOME/gtk-3.0/settings.ini
+python3 /work/overlay/usr/local/bin/anodizedos-begin > /tmp/begin.log 2>&1 & sleep 4; import -window root /work/tests/run/begin-$m.png; cat /tmp/begin.log | grep -v atspi | tail -5; xdotool search --name "First Steps|Eerste stappen" getwindowgeometry | tail -2

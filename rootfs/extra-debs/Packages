@@ -1,0 +1,23 @@
+Package: libvpx11
+Source: libvpx (1.15.2-2)
+Version: 1.15.2-2+b1
+Architecture: ppc64
+Maintainer: Debian Multimedia Maintainers <debian-multimedia@lists.debian.org>
+Installed-Size: 2602
+Depends: libc6 (>= 2.34)
+Filename: ./libvpx11_1.15.2-2+b1_ppc64.deb
+Size: 870152
+MD5sum: 753ed14902118815008e12f9bfb384f4
+SHA1: 6596bbde44aa8324ec5840de182e852f5c5f1c42
+SHA256: 2a467ffb465136c04f88aff77b3fd19de29e0da8c9b9909e22b5e3564d391ba1
+Section: libs
+Priority: optional
+Multi-Arch: same
+Homepage: https://www.webmproject.org
+Description: VP8 and VP9 video codec (shared library)
+ VP8 and VP9 are open video codecs, originally developed by On2 and released
+ as open source by Google Inc. They are the successor of the VP3 codec,
+ on which the Theora codec was based.
+ .
+ This package contains the shared libraries.
+

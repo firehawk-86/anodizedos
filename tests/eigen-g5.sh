@@ -1,0 +1,4 @@
+#!/bin/bash
+# eigen-g5.sh OLDDIR NEWDIR: (on the G5) ms from start to window of our own programs, in turns, and what they write to their log
+export DISPLAY=:0 LC_ALL=C.UTF-8 LANG=nl_NL.UTF-8; t() { wmctrl -l | awk '{print $1}' | sort > /tmp/ev.a; local a=$(date +%s%N) w=; (setsid python3 "$1" >/dev/null 2>/tmp/ev.log &); for i in $(seq 200); do w=$(wmctrl -l 2>/dev/null | awk '{print $1}' | sort | comm -13 /tmp/ev.a - | head -1); [ -n "$w" ] && break; sleep .02; done; T=$((($(date +%s%N)-a)/1000000)); sleep ${NA:-.6}; pkill -f "^python3 $1"; sleep .4; [ ! -s /tmp/ev.log ] || head -3 /tmp/ev.log; }
+for p in ${P:-over uiterlijk-venster welkom taal verbind programmas}; do o= n=; for r in 1 2 3; do t $1/anodizedos-$p; o="$o $T"; t $2/anodizedos-$p; n="$n $T"; done; printf '%-18s old%s   new%s\n' $p "$o" "$n"; done

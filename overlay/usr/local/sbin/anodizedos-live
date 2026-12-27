@@ -1,0 +1,17 @@
+#!/bin/sh
+[ -e /run/anodizedos-welkom ] || /usr/local/sbin/anodizedos-zet-taal en_US.UTF-8; . /etc/default/locale; export LANG
+# The home folder is ready in the live system (rootfs/start-klaar.sh): copying 70 MB from the stick cost 6 s. When an added layer has a newer /etc/skel, copy it after all.
+M=-M; H=/home/power; if [ ! -e $H/.klaar ] || [ -n "$(find /etc/skel -newer $H/.klaar -print -quit)" ]; then rm -rf $H; M=-m; fi
+id power >/dev/null 2>&1 || useradd $M -u 1000 -s /bin/bash -c "AnodizedOS" -G sudo,audio,video,render,plugdev,netdev,cdrom,lpadmin,bluetooth,input power
+rm -f $H/.klaar
+passwd -d power >/dev/null
+echo 'power ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/live; chmod 440 /etc/sudoers.d/live
+mkdir -p /etc/lightdm/lightdm.conf.d /etc/polkit-1/rules.d
+printf '[Seat:*]\nautologin-user=power\nautologin-user-timeout=0\nautologin-session=xfce\n' > /etc/lightdm/lightdm.conf.d/90-live.conf
+echo 'polkit.addRule(function(a, s) { if (s.user == "power") return polkit.Result.YES; });' > /etc/polkit-1/rules.d/90-live.rules
+install -d -m700 -o power -g power /home/power/.ssh
+[ -f /usr/share/anodizedos/authorized_keys ] && install -m600 -o power -g power /usr/share/anodizedos/authorized_keys /home/power/.ssh/authorized_keys
+case $LANG in nl*) D=Bureaublad;; *) D=Desktop;; esac; install -d -o power -g power /home/power/$D; install -m755 -o power -g power /usr/share/applications/anodizedos-install.desktop /home/power/$D/
+mkdir -p /run/anodizedos   # the ssh keys and the Firefox policy: anodizedos-live-rest.service, nobody has to wait for those before the login screen
+[ -f /usr/share/anodizedos/authorized_keys ] || systemctl --no-block stop ssh.service ssh.socket 2>/dev/null
+exit 0

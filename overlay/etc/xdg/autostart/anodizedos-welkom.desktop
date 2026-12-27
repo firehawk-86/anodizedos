@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=AnodizedOS
+Exec=anodizedos-welkom
+OnlyShowIn=XFCE;
+NoDisplay=true
+StartupWMClass=anodizedos-welkom

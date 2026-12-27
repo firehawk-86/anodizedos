@@ -1,0 +1,19 @@
+#!/bin/bash
+# Runs once at login. First what you see (wallpaper, theme, dock), then the slow graphics test for the compositor.
+anodizedos-uiterlijk bijwerken start & U=$!
+[ -e "${XDG_CONFIG_HOME:-$HOME/.config}/anodizedos/actief" ] || wait $U   # the very first time: the dock comes in the right colour at once
+pgrep -u "$USER" -x plank >/dev/null || (exec plank) &
+wait $U
+xdg-user-dirs-update
+R=$(timeout 30 nice glxinfo -B 2>/dev/null | sed -n 's/.*OpenGL renderer string: //p'); echo "$R" > "${XDG_RUNTIME_DIR:-/tmp}/anodizedos-renderer"
+case $R in *llvmpipe*|*softpipe*|"") V=off S=false;; *) V=glx S=true;; esac
+# The radeon driver already shows only whole pictures (TearFree); a second wait in the compositor costs the G5 a third of the pictures while a window moves.
+grep -qs 'TearFree" "on' /etc/X11/xorg.conf.d/20-anodizedos-gpu.conf && V=off
+# nouveau: no 3D program that draws the whole desktop, on big-endian that is where it hung (see src/nvidia/LEESMIJ.md). XPresent waits for the screen without 3D.
+[ "$(cat /run/anodizedos-gpu 2>/dev/null)" = nouveau ] && { V=off; grep -qs '"exa"' /etc/X11/xorg.conf.d/20-anodizedos-gpu.conf && V=xpresent; }
+xfconf-query -c xfwm4 -p /general/vblank_mode -n -t string -s $V; xfconf-query -c xfwm4 -p /general/show_frame_shadow -n -t bool -s $S
+# Quietly, once the desktop is there: small pictures for the window with the wallpapers (made in advance, 11 s of work on a G5), and the files of the other look in memory for the first change
+( sleep 15; C=${XDG_CACHE_HOME:-$HOME/.cache}/thumbnails; mkdir -p -m 700 "$C" "$C/large"; cp -n /usr/share/anodizedos/miniaturen/*.png "$C/large/"
+case $(cat "${XDG_CONFIG_HOME:-$HOME/.config}/anodizedos/actief") in donker) A=Light B=light;; *) A=Dark B=dark;; esac
+nice cat /usr/share/themes/WhiteSur-$A/{gtk-3.0,xfwm4}/* /usr/share/icons/{AnodizedOS,WhiteSur}-$B/icon-theme.cache > /dev/null ) 2>/dev/null &
+while sleep 300; do anodizedos-uiterlijk bijwerken; done

@@ -1,0 +1,12 @@
+[Xfce Panel]
+Type=X-XFCE-PanelPlugin
+Encoding=UTF-8
+Name=Updates ready
+Name[nl]=Updates klaar
+Comment=Shows when updates are waiting
+Comment[nl]=Verschijnt als er updates klaarstaan
+Icon=system-software-install
+X-XFCE-Module=anodupdates
+X-XFCE-Internal=true
+X-XFCE-API=2.0
+X-XFCE-Unique=TRUE

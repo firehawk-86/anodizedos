@@ -1,0 +1,18 @@
+#!/bin/sh
+# anodizedos-opstart BOOTPARTITION ROOT-UUID: (re)write the partition Open Firmware starts from. Erases BOOTPARTITION.
+# HFS with a blessed folder and a "tbxi" file, the same recipe as the installation stick.
+set -e; B=$1; U=$2; [ -b "$B" ] && [ -n "$U" ] || { echo "usage: anodizedos-opstart /dev/sdX2 ROOT-UUID"; exit 1; }
+S=/usr/share/anodizedos/boot; M=/usr/lib/grub/powerpc-ieee1275; T=$(mktemp -d); export HOME=$T; trap 'rm -rf $T' EXIT; C=:System:Library:CoreServices
+# look first on the disk this GRUB came from: without the hint it opens every bay and drive, and the firmware of the G5 waits minutes for a disk that does not answer (2026-12-25)
+N=$(cat /sys/class/block/$(basename "$(readlink -f /dev/disk/by-uuid/$U 2>/dev/null || blkid -U $U)")/partition 2>/dev/null || echo 4)
+cat > $T/early.cfg <<E
+regexp --set=1:d '^(.*),[a-z]*[0-9]+\$' "\$root"
+search --no-floppy --fs-uuid --set=root --hint="\$d,apple$N" $U
+set prefix=(\$root)/boot/grub
+configfile (\$root)/boot/grub/grub.cfg
+E
+mkdir -p /boot/grub/powerpc-ieee1275; cp $M/*.mod $M/*.lst /boot/grub/powerpc-ieee1275/
+anodizedos-grubkern $M $T/early.cfg /boot/grub $T/grub.elf   # GRUB with the graphical menu inside
+hformat -f -l AnodizedOS "$B" >/dev/null; hmount "$B" >/dev/null; hmkdir :System; hmkdir :System:Library; hmkdir $C
+hcopy -r $T/grub.elf $C:grub.elf; for f in BootX SystemVersion.plist .disk_label; do hcopy -r $S/$f $C:$f; done; hcopy -r $S/BootX :ofboot.b; hcopy -r $T/grub.elf :grub.elf
+hattrib -t tbxi -c chrp $C:BootX; hattrib -t tbxi -c chrp :ofboot.b; hattrib -b $C; hls -la $C; humount; sync

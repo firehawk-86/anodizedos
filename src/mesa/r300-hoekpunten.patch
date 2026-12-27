@@ -1,0 +1,40 @@
+diff -ru r1/src/gallium/drivers/r300/r300_state_inlines.h r2/src/gallium/drivers/r300/r300_state_inlines.h
+--- a/src/gallium/drivers/r300/r300_state_inlines.h	2026-12-26 12:49:34.782686111 +0100
++++ b/src/gallium/drivers/r300/r300_state_inlines.h	2026-12-26 12:49:34.790157229 +0100
+@@ -334,13 +334,11 @@
+         return R300_INVALID_FORMAT;
+     }
+ 
+-#if UTIL_ARCH_BIG_ENDIAN
+-    /* On big-endian, the VAP has only a global swap mode, not per-attribute
+-     * endian control. Keep TCL vertex attributes at 32-bit.
++    /* On big-endian, the VAP has only a global swap mode (32-bit), not
++     * per-attribute endian control. Smaller channels arrive in the opposite
++     * order within each dword: r300_translate_vertex_data_swizzle puts them
++     * back, so the CPU does not have to convert the vertices.
+      */
+-    if (desc->channel[i].size < 32)
+-        return R300_INVALID_FORMAT;
+-#endif
+ 
+     switch (desc->channel[i].type) {
+         /* Half-floats, floats, doubles */
+@@ -414,8 +412,16 @@
+     }
+ 
+     for (i = 0; i < desc->nr_channels; i++) {
+-        swizzle |=
+-            MIN2(desc->swizzle[i], R300_SWIZZLE_SELECT_FP_ONE) << (3*i);
++        unsigned select = MIN2(desc->swizzle[i], R300_SWIZZLE_SELECT_FP_ONE);
++#if UTIL_ARCH_BIG_ENDIAN
++        if (select <= PIPE_SWIZZLE_W) {
++            if (desc->channel[select].size == 8)
++                select ^= 3;
++            else if (desc->channel[select].size == 16)
++                select ^= 1;
++        }
++#endif
++        swizzle |= select << (3*i);
+     }
+     /* Set (0,0,0,1) in unused components. */
+     for (; i < 3; i++) {

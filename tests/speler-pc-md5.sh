@@ -1,0 +1,3 @@
+#!/bin/bash
+# speler-pc-md5.sh "PROGRAMS" "FILES" [SECONDS]: check on the PC (emulator, AltiVec on) that test decoders give exactly the same pictures; same number = the same. Speed says nothing here.
+cd "$(dirname "$0")/../build/speler"; for f in $2; do for p in $1; do while [ $(jobs -rp | wc -l) -ge 6 ]; do sleep .2; done; (F=clips/$f; [ -e $F ] || F=../clips/$f; o=$(nice -n 12 timeout ${MAX:-50} qemu-ppc64-static -cpu power7 bin/$p -nostdin -v error -threads 1 -t ${3:-2} -i $F -map 0:v -f framemd5 - 2>&1 | grep -v '^#'); echo "$f $p $(md5sum <<<"$o" | cut -c1-32) $(grep -c , <<<"$o") pictures$(grep -m1 -i "signal\|error" <<<"$o")") & done; done | sort; wait

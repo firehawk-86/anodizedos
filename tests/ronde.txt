@@ -1,0 +1,10 @@
+zoek|7|anodizedos-zoek
+launchpad|8|anodizedos-zoek alles
+over|7|anodizedos-over
+uiterlijk|7|anodizedos-uiterlijk-venster
+taal|7|anodizedos-taal
+verbind|7|anodizedos-verbind
+bestanden|9|thunar
+instellingen|9|xfce4-settings-manager
+terminal|9|xfce4-terminal --geometry=110x32 -e 'bash -c "fastfetch; exec bash"'
+btop|9|xfce4-terminal --geometry=140x40 -e btop

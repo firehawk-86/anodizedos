@@ -1,0 +1,12 @@
+[Unit]
+Description=AnodizedOS live user, the part that can wait
+ConditionKernelCommandLine=boot=live
+After=anodizedos-live.service
+Before=ssh.service
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/anodizedos-live-rest
+Nice=5
+[Install]
+WantedBy=multi-user.target

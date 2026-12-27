@@ -1,0 +1,23 @@
+Subject: menus made from a model: obey gtk-menu-images
+
+Without this only some items of a menu carry an icon, and their labels do not
+line up with the others. An item that has nothing but an icon keeps it.
+
+--- a/gtk/gtkmodelmenuitem.c
++++ b/gtk/gtkmodelmenuitem.c
+@@ -135,6 +135,15 @@
+   g_return_if_fail (GTK_IS_MODEL_MENU_ITEM (item));
+   g_return_if_fail (icon == NULL || G_IS_ICON (icon));
+ 
++  if (icon != NULL)
++    {
++      gboolean images = TRUE;
++      const gchar *label = gtk_menu_item_get_label (GTK_MENU_ITEM (item));
++      g_object_get (gtk_widget_get_settings (GTK_WIDGET (item)), "gtk-menu-images", &images, NULL);
++      if (!images && label != NULL && label[0] != '\0')
++        icon = NULL;
++    }
++
+   child = gtk_bin_get_child (GTK_BIN (item));
+ 
+   /* There are only three possibilities here:

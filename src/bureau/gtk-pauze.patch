@@ -1,0 +1,13 @@
+--- a/gdk/x11/gdkeventsource.c	2026-03-23 03:24:49.000000000 +0100
++++ b/gdk/x11/gdkeventsource.c	2026-12-24 14:54:14.389783361 +0100
+@@ -280,6 +280,10 @@
+ 
+   *timeout = -1;
+ 
++  /* PowerOS: while the events are paused (from the flush of the motion events until the frame is painted) nobody
++   * reads from the connection, so an event waiting there let poll() return at once, again and again. */
++  ((GdkEventSource*) source)->event_poll_fd.events = display->event_pause_count > 0 ? 0 : G_IO_IN;
++
+   if (display->event_pause_count > 0)
+     retval = _gdk_event_queue_find_first (display) != NULL;
+   else

@@ -1,0 +1,4 @@
+#!/bin/bash
+# ytrap.sh NAME...: read recordings of ytprof-g5.sh on the PC with the function names of our Firefox
+cd "$(dirname "$0")/../build/meting"; podman run --rm -v $PWD/../..:/work -w /work/build/meting localhost/poweros-perf bash -c 'for n in '"$*"'; do (R="perf report -f -i $n.data --stdio --symfs /work/build/meting/sym --kallsyms /work/build/meting/kallsyms"; { echo "=== $n: threads"; $R -s comm --percent-limit 1 2>/dev/null | grep -vE "^#|^$" | head -22 | tr -s " " | paste -sd";"; echo "--- files"; $R -s dso --percent-limit .7 2>/dev/null | grep -vE "^#|^$" | head -16 | tr -s " " | paste -sd";"; echo "--- page thread, files"; $R --comm "Isolated Web Co" -s dso --percent-limit .5 2>/dev/null | grep -vE "^#|^$" | head -10 | tr -s " " | paste -sd";"; echo "--- functions"; $R -s comm,dso,sym --percent-limit .35 2>/dev/null | grep -vE "^#|^$" | head -70 | cut -c1-170; } > rap-$n.txt) & done; wait'
+for n in "$@"; do cat rap-$n.txt; done

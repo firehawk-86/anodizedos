@@ -1,0 +1,39 @@
+From Mesa merge request 47779 (MIT, opened 2026-12-25, not merged yet), unchanged.
+Fixes the crash that was reported for exactly this Mac and card (Mesa issue 15610).
+
+From 9091df9a89eaa8b515aa39755f9c4dbb173105c0 Mon Sep 17 00:00:00 2001
+From: Arkadi Shishlov <arkadi.shishlov@gmail.com>
+Date: Fri, 25 Dec 2026 03:02:33 +0200
+Subject: [PATCH] nv30: reserve pushbuf space at context creation
+
+nv30_screen_fence_emit() writes to the pushbuf without reserving space, but a
+new context has no buffer until the first PUSH_SPACE. A flush requesting a
+fence before that, e.g. from util_throttle_memory_usage() during a texture
+upload, dereferences a NULL push->cur.
+
+Generated-by: LLM
+---
+ src/gallium/drivers/nouveau/nv30/nv30_context.c | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/src/gallium/drivers/nouveau/nv30/nv30_context.c b/src/gallium/drivers/nouveau/nv30/nv30_context.c
+index 2a340fcf1d8b..6659206b567c 100644
+--- a/src/gallium/drivers/nouveau/nv30/nv30_context.c
++++ b/src/gallium/drivers/nouveau/nv30/nv30_context.c
+@@ -213,6 +213,13 @@ nv30_context_create(struct pipe_screen *pscreen, void *priv, unsigned ctxflags)
+    }
+    nv30->base.pushbuf->kick_notify = nv30_context_kick_notify;
+ 
++   // A flush can emit a fence before anything else was pushed, and fence
++   // emission expects the pushbuf to already have a buffer.
++   if (!PUSH_SPACE(nv30->base.pushbuf, 8)) {
++      nv30_context_destroy(pipe);
++      return NULL;
++   }
++
+    nv30->base.pipe.stream_uploader = u_upload_create_default(&nv30->base.pipe);
+    if (!nv30->base.pipe.stream_uploader) {
+       nv30_context_destroy(pipe);
+-- 
+GitLab
+

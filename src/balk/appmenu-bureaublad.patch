@@ -1,0 +1,39 @@
+vala-panel-appmenu: show the desktop's own menu when the desktop is the active window
+
+xfdesktop is a GtkApplication since version 4.20, so its window carries _GTK_UNIQUE_BUS_NAME
+and the bar took it for a program with a menu: after closing the last window it said "Files"
+with nothing behind it (AnodizedOS, 2026-12-27).
+
+--- a/lib/appmenu-wnck.vala
++++ b/lib/appmenu-wnck.vala
+@@ -185,6 +185,13 @@
+             {
+                 xid = window.get_xid();
+                 unowned Wnck.Application app = window.get_application();
++                /* The desktop first: xfdesktop is a GtkApplication since 4.20 and would pass for a program with a menu of its own */
++                if (window.get_window_type() == Wnck.WindowType.DESKTOP)
++                {
++                    this.active_window = win;
++                    this.type = ModelType.DESKTOP;
++                    break;
++                }
+                 if (type == ModelType.NONE)
+                 {
+                     string name;
+
+The names of the menus were underlined for some seconds after logging in: GtkWindow hides those lines
+when it is shown, but the bar puts its plugins in a GtkPlug, which skips that step (2026-12-27).
+
+--- a/lib/menu-widget.vala
++++ b/lib/menu-widget.vala
+@@ -165,6 +165,10 @@
+             unowned Gtk.Settings gtksettings = this.get_settings();
+             gtksettings.gtk_shell_shows_app_menu = false;
+             gtksettings.gtk_shell_shows_menubar = false;
++            /* A GtkPlug does not hide the underlines of the menus when it is shown, an ordinary window does */
++            var top = this.get_toplevel() as Gtk.Window;
++            if (top != null)
++                top.mnemonics_visible = false;
+         }
+         protected override void get_preferred_height(out int minimum_height, out int natural_height)
+         {

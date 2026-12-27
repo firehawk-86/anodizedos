@@ -1,0 +1,6 @@
+[Unit]
+Description=Mark the graphics start as good once the desktop runs
+[Timer]
+OnActiveSec=20
+[Install]
+WantedBy=graphical.target

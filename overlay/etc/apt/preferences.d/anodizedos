@@ -1,0 +1,14 @@
+# Debian's own kernel has no working screen on the X1900
+Package: linux-image-powerpc64*
+Pin: release *
+Pin-Priority: -1
+
+# What AnodizedOS builds itself never comes from Debian: that version would be slower, or show wrong colours
+Package: firefox mpv xserver-xorg-core libglib2.0-0t64 libgtk-3-0t64 plank libplank1 xfwm4 atril libatrilview3t64 libatrildocument3t64 gapless
+Pin: release o=Debian Ports
+Pin-Priority: -1
+
+# AnodizedOS's own packages go before everything else
+Package: *
+Pin: release o=AnodizedOS
+Pin-Priority: 1001

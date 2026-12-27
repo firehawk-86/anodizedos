@@ -1,0 +1,1172 @@
+--- a/gfx/webrender_bindings/RenderCompositorSWGL.cpp
++++ b/gfx/webrender_bindings/RenderCompositorSWGL.cpp
+@@ -7,6 +7,7 @@
+ #include "RenderCompositorSWGL.h"
+ 
+ #include "mozilla/gfx/Logging.h"
++#include "mozilla/gfx/Swizzle.h"
+ #include "mozilla/widget/CompositorWidget.h"
+ 
+ #ifdef MOZ_WIDGET_GTK
+@@ -202,6 +203,29 @@
+   }
+ }
+ 
++#if MOZ_BIG_ENDIAN()
++static void SwapRow(uint32_t* aPixels, int aCount) {
++#  ifdef __ALTIVEC__
++  while (aCount > 0 && (reinterpret_cast<uintptr_t>(aPixels) & 15)) {
++    *aPixels = __builtin_bswap32(*aPixels);
++    aPixels++;
++    aCount--;
++  }
++  const __vector unsigned char order = {3,  2,  1, 0, 7,  6,  5,  4,
++                                        11, 10, 9, 8, 15, 14, 13, 12};
++  for (; aCount >= 4; aCount -= 4, aPixels += 4) {
++    __vector unsigned char v =
++        __builtin_vec_ld(0, reinterpret_cast<unsigned char*>(aPixels));
++    __builtin_vec_st(__builtin_vec_perm(v, v, order), 0,
++                     reinterpret_cast<unsigned char*>(aPixels));
++  }
++#  endif
++  for (; aCount > 0; aCount--, aPixels++) {
++    *aPixels = __builtin_bswap32(*aPixels);
++  }
++}
++#endif
++
+ void RenderCompositorSWGL::CommitMappedBuffer(bool aDirty) {
+   if (!mDT) {
+     mDirtyRegion.SetEmpty();
+@@ -216,6 +240,25 @@
+   wr_swgl_init_default_framebuffer(mContext, 0, 0, 0, 0, 0, nullptr);
+   // If we have a draw target at this point, mapping must have succeeded.
+   MOZ_ASSERT(mMappedData != nullptr);
++#if MOZ_BIG_ENDIAN()
++  if (aDirty) {
++    // SWGL leaves B, G, R, A in memory; the X server wants native ARGB words.
++    LayoutDeviceIntRect all = mDirtyRegion.GetBounds();
++    gfx::IntSize size = mSurface ? mSurface->GetSize() : mDT->GetSize();
++    gfx::IntPoint origin = size == all.Size().ToUnknownSize()
++                               ? all.TopLeft().ToUnknownPoint()
++                               : gfx::IntPoint(0, 0);
++    for (auto iter = mDirtyRegion.RectIter(); !iter.Done(); iter.Next()) {
++      gfx::IntRect r = (iter.Get().ToUnknownRect() - origin)
++                           .Intersect(gfx::IntRect(gfx::IntPoint(), size));
++      for (int y = r.y; y < r.YMost(); y++) {
++        SwapRow(reinterpret_cast<uint32_t*>(mMappedData + y * mMappedStride) +
++                    r.x,
++                r.width);
++      }
++    }
++  }
++#endif
+   if (mSurface) {
+     // If we're using a data surface, unmap it and draw it to the DT if there
+     // are any supplied dirty rects.
+--- a/gfx/wr/swgl/src/composite.h
++++ b/gfx/wr/swgl/src/composite.h
+@@ -762,7 +762,11 @@
+     // First calc [gu*U, gv*V, ...]:
+     auto gg = gg_uvCoeffs * uv;
+     // Then cross the streams to get `gu*U + gv*V`:
++#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
++    gg = addsat(gg, bit_cast<V8<int16_t>>(bit_cast<V4<uint32_t>>(gg) << 16));
++#else
+     gg = addsat(gg, bit_cast<V8<int16_t>>(bit_cast<V4<uint32_t>>(gg) >> 16));
++#endif
+     // Add the other parts:
+     gg = addsat(yy, gg);  // This is the part that needs the most headroom
+                           // usually. In particular, ycbcr(255,255,255) hugely
+--- a/gfx/wr/swgl/build.rs
++++ b/gfx/wr/swgl/build.rs
+@@ -176,6 +176,17 @@
+     println!("cargo:rerun-if-changed=src/gl.cc");
+     let mut build = cc::Build::new();
+     build.cpp(true);
++    if let Ok(cxx) = std::env::var("SWGL_CLANG") {
++        build.compiler(cxx).no_default_flags(true);
++        for f in std::env::var("SWGL_CLANG_FLAGS").unwrap_or_default().split_whitespace() {
++            build.flag(f);
++        }
++        for v in ["CXXFLAGS", "TARGET_CXXFLAGS", "CXXFLAGS_powerpc64_unknown_linux_gnu", "CXXFLAGS_powerpc64-unknown-linux-gnu"] {
++            std::env::remove_var(v);
++        }
++        println!("cargo:rerun-if-env-changed=SWGL_CLANG_FLAGS");
++    }
++    println!("cargo:rerun-if-env-changed=SWGL_CLANG");
+ 
+     let _suppressed_cflags_env_vars = cflags_env_vars()
+         .filter_map(|(key, value)| {
+--- a/gfx/skia/skia/modules/skcms/src/skcms_internals.h
++++ b/gfx/skia/skia/modules/skcms/src/skcms_internals.h
+@@ -53,13 +53,14 @@
+                                                  && !defined(__riscv) \
+                                                  && !defined(__powerpc__) \
+                                                  && !defined(__loongarch__) \
++                                                 && !defined(__sparc__) \
+                                                  && !defined(_WIN32) && !defined(__SYMBIAN32__)
+             #define SKCMS_HAS_MUSTTAIL 1
+         #endif
+     #elif defined(__GNUC__) && !defined(SKCMS_HAS_MUSTTAIL)
+         // GCC on riscv64 does not support our tail call functions
+         // cf. https://gcc.gnu.org/bugzilla/show_bug.cgi?id=121784
+-        #if __has_cpp_attribute(clang::musttail) && !defined(__riscv)
++        #if __has_cpp_attribute(clang::musttail) && !defined(__riscv) && !defined(__sparc__)
+             #define SKCMS_HAS_MUSTTAIL 1
+         #else
+             #define SKCMS_HAS_MUSTTAIL 0
+--- a/gfx/skia/skia/include/config/SkUserConfig.h
++++ b/gfx/skia/skia/include/config/SkUserConfig.h
+@@ -132,11 +132,18 @@
+ 
+ #define MOZ_SKIA
+ 
+-// On all platforms we have this byte order
++// On all platforms we have this byte order: B, G, R, A in memory
++#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
++#define SK_A32_SHIFT 0
++#define SK_R32_SHIFT 8
++#define SK_G32_SHIFT 16
++#define SK_B32_SHIFT 24
++#else
+ #define SK_A32_SHIFT 24
+ #define SK_R32_SHIFT 16
+ #define SK_G32_SHIFT 8
+ #define SK_B32_SHIFT 0
++#endif
+ 
+ #define SK_ALLOW_STATIC_GLOBAL_INITIALIZERS 0
+ 
+--- a/gfx/skia/skia/include/core/SkTypes.h
++++ b/gfx/skia/skia/include/core/SkTypes.h
+@@ -35,6 +35,7 @@
+ 
+ // If SK_R32_SHIFT is set, we'll use that to choose RGBA or BGRA.
+ // If not, we'll default to RGBA everywhere except BGRA on Windows.
++#ifndef SK_CPU_BENDIAN
+ #if defined(SK_R32_SHIFT)
+     static_assert(SK_R32_SHIFT == 0 || SK_R32_SHIFT == 16, "");
+ #elif defined(SK_BUILD_FOR_WIN)
+@@ -51,6 +52,7 @@
+ 
+ #define SK_G32_SHIFT 8
+ #define SK_A32_SHIFT 24
++#endif
+ 
+ /**
+  * SK_PMCOLOR_BYTE_ORDER can be used to query the byte order of SkPMColor at compile time.
+--- a/gfx/skia/skia/src/opts/SkRasterPipeline_opts.h
++++ b/gfx/skia/skia/src/opts/SkRasterPipeline_opts.h
+@@ -1798,7 +1798,13 @@
+     *b = cast(wide & (15<< 4)) * (1.0f / (15<< 4));
+     *a = cast(wide & (15<< 0)) * (1.0f / (15<< 0));
+ }
++#ifdef SK_CPU_BENDIAN
++SI U32 le_8888(U32 v) { return (v << 24) | ((v & 0xff00) << 8) | ((v >> 8) & 0xff00) | (v >> 24); }
++#else
++SI U32 le_8888(U32 v) { return v; }
++#endif
+ SI void from_8888(U32 _8888, F* r, F* g, F* b, F* a) {
++    _8888 = le_8888(_8888);
+     *r = cast((_8888      ) & 0xff) * (1/255.0f);
+     *g = cast((_8888 >>  8) & 0xff) * (1/255.0f);
+     *b = cast((_8888 >> 16) & 0xff) * (1/255.0f);
+@@ -2388,7 +2394,7 @@
+ HIGHP_STAGE(srcover_rgba_8888, const SkRasterPipelineContexts::MemoryCtx* ctx) {
+     auto ptr = ptr_at_xy<uint32_t>(ctx, dx,dy);
+ 
+-    U32 dst = load<U32>(ptr);
++    U32 dst = le_8888(load<U32>(ptr));
+     dr = cast((dst      ) & 0xff);
+     dg = cast((dst >>  8) & 0xff);
+     db = cast((dst >> 16) & 0xff);
+@@ -2407,7 +2413,7 @@
+         | to_unorm(g, /*scale=*/1, /*bias=*/0.f, /*maxI=*/255) <<  8
+         | to_unorm(b, /*scale=*/1, /*bias=*/0.f, /*maxI=*/255) << 16
+         | to_unorm(a, /*scale=*/1, /*bias=*/0.f, /*maxI=*/255) << 24;
+-    store(ptr, dst);
++    store(ptr, le_8888(dst));
+ }
+ 
+ SI F clamp_01_(F v) { return min(max(0.0f, v), 1.0f); }
+@@ -2963,7 +2969,7 @@
+            | to_unorm(g, 255) <<  8
+            | to_unorm(b, 255) << 16
+            | to_unorm(a, 255) << 24;
+-    store(ptr, px);
++    store(ptr, le_8888(px));
+ }
+ 
+ HIGHP_STAGE(load_rg88, const SkRasterPipelineContexts::MemoryCtx* ctx) {
+--- a/gfx/skia/skia/src/core/SkRasterPipelineBlitter.cpp
++++ b/gfx/skia/skia/src/core/SkRasterPipelineBlitter.cpp
+@@ -447,6 +447,9 @@
+         blitter->fDstPtr = SkRasterPipelineContexts::MemoryCtx{&blitter->fMemsetColor, 0};
+         blitter->appendStore(&p);
+         p.run(0,0,1,1);
++#ifdef SK_CPU_BENDIAN
++        blitter->fMemsetColor >>= 64 - 8 * dst.info().bytesPerPixel();
++#endif
+ 
+         switch (blitter->fDst.shiftPerPixel()) {
+             case 0: blitter->fMemset2D = [](SkPixmap* dst, int x,int y, int w,int h, uint64_t c) {
+--- a/gfx/skia/skia/src/core/SkConvertPixels.cpp
++++ b/gfx/skia/skia/src/core/SkConvertPixels.cpp
+@@ -148,7 +148,7 @@
+             auto src32 = (const uint32_t*) src;
+             for (int y = 0; y < srcInfo.height(); y++) {
+                 for (int x = 0; x < srcInfo.width(); x++) {
+-                    dst[x] = src32[x] >> 24;
++                    dst[x] = SkGetPackedA32(src32[x]);
+                 }
+                 dst = SkTAddOffset<uint8_t>(dst, dstRB);
+                 src32 = SkTAddOffset<const uint32_t>(src32, srcRB);
+--- a/gfx/skia/skia/src/core/SkColorPriv.h
++++ b/gfx/skia/skia/src/core/SkColorPriv.h
+@@ -63,6 +63,16 @@
+  *  Here we enforce this constraint.
+  */
+ 
++#ifdef SK_CPU_BENDIAN
++#define SK_RGBA_R32_SHIFT   24
++#define SK_RGBA_G32_SHIFT   16
++#define SK_RGBA_B32_SHIFT   8
++#define SK_RGBA_A32_SHIFT   0
++#define SK_BGRA_B32_SHIFT   24
++#define SK_BGRA_G32_SHIFT   16
++#define SK_BGRA_R32_SHIFT   8
++#define SK_BGRA_A32_SHIFT   0
++#else
+ #define SK_RGBA_R32_SHIFT   0
+ #define SK_RGBA_G32_SHIFT   8
+ #define SK_RGBA_B32_SHIFT   16
+@@ -72,6 +82,7 @@
+ #define SK_BGRA_G32_SHIFT   8
+ #define SK_BGRA_R32_SHIFT   16
+ #define SK_BGRA_A32_SHIFT   24
++#endif
+ 
+ #if defined(SK_PMCOLOR_IS_RGBA) || defined(SK_PMCOLOR_IS_BGRA)
+     #error "Configure PMCOLOR by setting SK_R32_SHIFT."
+--- a/gfx/skia/skia/src/core/Sk4px.h
++++ b/gfx/skia/skia/src/core/Sk4px.h
+@@ -27,7 +27,7 @@
+ 
+     // RGBA rgba XYZW xyzw -> AAAA aaaa WWWW wwww
+     Sk4px alphas() const {
+-        static_assert(SK_A32_SHIFT == 24, "This method assumes little-endian.");
++        static_assert(SK_A32_SHIFT == 24 || SK_A32_SHIFT == 0, "This method assumes little-endian.");
+         return Sk4px(skvx::shuffle<3,3,3,3, 7,7,7,7, 11,11,11,11, 15,15,15,15>(fV));
+     }
+     Sk4px inv() const { return Sk4px(skvx::byte16(255) - fV); }
+--- a/gfx/skia/skia/src/core/SkBlitRow_D32.cpp
++++ b/gfx/skia/skia/src/core/SkBlitRow_D32.cpp
+@@ -554,7 +554,7 @@
+ void SkBlitRow::Color32(SkPMColor dst[], int count, SkPMColor color) {
+     switch (SkGetPackedA32(color)) {
+         case   0: /* Nothing to do */                  return;
+-        case 255: SkOpts::memset32(dst, color, count); return;
++        case 255: SkOpts::memset32(dst, BE_CONVERT(color), count); return;
+     }
+-    return SkOpts::blit_row_color32(dst, count, color);
++    return SkOpts::blit_row_color32(dst, count, BE_CONVERT(color));
+ }
+--- a/gfx/skia/skia/src/core/SkBlitter_ARGB32.cpp
++++ b/gfx/skia/skia/src/core/SkBlitter_ARGB32.cpp
+@@ -1497,17 +1497,17 @@
+     uint32_t* device = fDevice.writable_addr32(x, y);
+     SkDEBUGCODE((void)fDevice.writable_addr32(x + 1, y);)
+ 
+-    device[0] = SkBlendARGB32(fPMColor, device[0], a0);
+-    device[1] = SkBlendARGB32(fPMColor, device[1], a1);
++    device[0] = BE_CONVERT(SkBlendARGB32(fPMColor, BE_CONVERT(device[0]), a0));
++    device[1] = BE_CONVERT(SkBlendARGB32(fPMColor, BE_CONVERT(device[1]), a1));
+ }
+ 
+ void SkARGB32_Blitter::blitAntiV2(int x, int y, U8CPU a0, U8CPU a1) {
+     uint32_t* device = fDevice.writable_addr32(x, y);
+     SkDEBUGCODE((void)fDevice.writable_addr32(x, y + 1);)
+ 
+-    device[0] = SkBlendARGB32(fPMColor, device[0], a0);
++    device[0] = BE_CONVERT(SkBlendARGB32(fPMColor, BE_CONVERT(device[0]), a0));
+     device = (uint32_t*)((char*)device + fDevice.rowBytes());
+-    device[0] = SkBlendARGB32(fPMColor, device[0], a1);
++    device[0] = BE_CONVERT(SkBlendARGB32(fPMColor, BE_CONVERT(device[0]), a1));
+ }
+ 
+ //////////////////////////////////////////////////////////////////////////////////////
+@@ -1610,7 +1610,7 @@
+         }
+         SkAlpha aa = antialias[0];
+         if (aa == 255) {
+-            SkOpts::memset32(device, fPMColor, count);
++            SkOpts::memset32(device, BE_CONVERT(fPMColor), count);
+         } else if (aa > 0) {
+             SkPMColor sc = SkAlphaMulQ(fPMColor, SkAlpha255To256(aa));
+             SkBlitRow::Color32(device, count, sc);
+@@ -1625,17 +1625,17 @@
+     uint32_t* device = fDevice.writable_addr32(x, y);
+     SkDEBUGCODE((void)fDevice.writable_addr32(x + 1, y);)
+ 
+-    device[0] = SkFastFourByteInterp(fPMColor, device[0], a0);
+-    device[1] = SkFastFourByteInterp(fPMColor, device[1], a1);
++    device[0] = BE_CONVERT(SkFastFourByteInterp(fPMColor, BE_CONVERT(device[0]), a0));
++    device[1] = BE_CONVERT(SkFastFourByteInterp(fPMColor, BE_CONVERT(device[1]), a1));
+ }
+ 
+ void SkARGB32_Opaque_Blitter::blitAntiV2(int x, int y, U8CPU a0, U8CPU a1) {
+     uint32_t* device = fDevice.writable_addr32(x, y);
+     SkDEBUGCODE((void)fDevice.writable_addr32(x, y + 1);)
+ 
+-    device[0] = SkFastFourByteInterp(fPMColor, device[0], a0);
++    device[0] = BE_CONVERT(SkFastFourByteInterp(fPMColor, BE_CONVERT(device[0]), a0));
+     device = (uint32_t*)((char*)device + fDevice.rowBytes());
+-    device[0] = SkFastFourByteInterp(fPMColor, device[0], a1);
++    device[0] = BE_CONVERT(SkFastFourByteInterp(fPMColor, BE_CONVERT(device[0]), a1));
+ }
+ 
+ std::optional<SkBlitter::DirectBlit> SkARGB32_Opaque_Blitter::canDirectBlit() {
+@@ -1659,7 +1659,7 @@
+     const unsigned dst_scale = SkAlpha255To256(255 - SkGetPackedA32(color));
+     const size_t rowBytes = fDevice.rowBytes();
+     while (--height >= 0) {
+-        device[0] = color + SkAlphaMulQ(device[0], dst_scale);
++        device[0] = BE_CONVERT(color + SkAlphaMulQ(BE_CONVERT(device[0]), dst_scale));
+         device = (uint32_t*)((char*)device + rowBytes);
+     }
+ }
+@@ -1675,7 +1675,7 @@
+     const size_t rowBytes = fDevice.rowBytes();
+ 
+     if (SkGetPackedA32(fPMColor) == 0xFF) {
+-        SkOpts::rect_memset32(device, fPMColor, width, rowBytes, height);
++        SkOpts::rect_memset32(device, BE_CONVERT(fPMColor), width, rowBytes, height);
+     } else {
+         while (height --> 0) {
+             SkBlitRow::Color32(device, width, fPMColor);
+@@ -1704,7 +1704,7 @@
+         unsigned aa = antialias[0];
+         if (aa) {
+             if (aa == 255) {
+-                SkOpts::memset32(device, kBlack, count);
++                SkOpts::memset32(device, BE_CONVERT(kBlack), count);
+             } else {
+                 const SkPMColor src = aa << SK_A32_SHIFT;
+                 const unsigned dst_scale = SkAlpha255To256(255 - aa);
+--- a/gfx/skia/skia/src/core/SkColorData.h
++++ b/gfx/skia/skia/src/core/SkColorData.h
+@@ -18,6 +18,9 @@
+ 
+ #include <cstdint>
+ 
++/* Pixels keep their memory order, see SkUserConfig.h: nothing to convert. */
++#define BE_CONVERT(c) (c)
++
+ ////////////////////////////////////////////////////////////////////////////////////////////
+ // Convert a 16bit pixel to a 32bit pixel
+ 
+--- a/gfx/skia/moz.build
++++ b/gfx/skia/moz.build
+@@ -384,7 +384,15 @@
+     'skia/src/sksl/SkSLConstantFolder.cpp',
+     'skia/src/sksl/SkSLContext.cpp',
+     'skia/src/sksl/SkSLErrorReporter.cpp',
+-    'skia/src/sksl/SkSLInliner.cpp',
++]
++
++# Work around https://gcc.gnu.org/bugzilla/show_bug.cgi?id=110606
++if CONFIG['CC_TYPE'] == 'gcc' and CONFIG['TARGET_CPU'] == 'ppc64':
++    SOURCES += ['skia/src/sksl/SkSLInliner.cpp']
++else:
++    UNIFIED_SOURCES += ['skia/src/sksl/SkSLInliner.cpp']
++
++UNIFIED_SOURCES += [
+     'skia/src/sksl/SkSLIntrinsicList.cpp',
+     'skia/src/sksl/SkSLMangler.cpp',
+     'skia/src/sksl/SkSLModule.cpp',
+--- a/gfx/thebes/gfxColor.h
++++ b/gfx/thebes/gfxColor.h
+@@ -9,6 +9,19 @@
+ #include "mozilla/Attributes.h"  // for MOZ_ALWAYS_INLINE
+ #include "mozilla/gfx/Types.h"   // for mozilla::gfx::SurfaceFormatBit
+ 
++// Pixels are B, G, R, A in memory on every machine (OS_RGBA), so the shifts in a 32-bit word depend on the byte order.
++#if MOZ_BIG_ENDIAN()
++#  define GFX_PACK_A 0
++#  define GFX_PACK_R 8
++#  define GFX_PACK_G 16
++#  define GFX_PACK_B 24
++#else
++#  define GFX_PACK_A 24
++#  define GFX_PACK_R 16
++#  define GFX_PACK_G 8
++#  define GFX_PACK_B 0
++#endif
++
+ /**
+  * Fast approximate division by 255. It has the property that
+  * for all 0 <= n <= 255*255, GFX_DIVIDE_BY_255(n) == n/255.
+@@ -35,10 +48,10 @@
+  */
+ uint32_t MOZ_ALWAYS_INLINE gfxPackedPixelNoPreMultiply(uint8_t a, uint8_t r,
+                                                        uint8_t g, uint8_t b) {
+-  return (((a) << mozilla::gfx::SurfaceFormatBit::OS_A) |
+-          ((r) << mozilla::gfx::SurfaceFormatBit::OS_R) |
+-          ((g) << mozilla::gfx::SurfaceFormatBit::OS_G) |
+-          ((b) << mozilla::gfx::SurfaceFormatBit::OS_B));
++  return (((a) << GFX_PACK_A) |
++          ((r) << GFX_PACK_R) |
++          ((g) << GFX_PACK_G) |
++          ((b) << GFX_PACK_B));
+ }
+ 
+ /**
+@@ -52,10 +65,10 @@
+   else if (a == 0xFF) {
+     return gfxPackedPixelNoPreMultiply(a, r, g, b);
+   } else {
+-    return ((a) << mozilla::gfx::SurfaceFormatBit::OS_A) |
+-           (gfxPreMultiply(r, a) << mozilla::gfx::SurfaceFormatBit::OS_R) |
+-           (gfxPreMultiply(g, a) << mozilla::gfx::SurfaceFormatBit::OS_G) |
+-           (gfxPreMultiply(b, a) << mozilla::gfx::SurfaceFormatBit::OS_B);
++    return ((a) << GFX_PACK_A) |
++           (gfxPreMultiply(r, a) << GFX_PACK_R) |
++           (gfxPreMultiply(g, a) << GFX_PACK_G) |
++           (gfxPreMultiply(b, a) << GFX_PACK_B);
+   }
+ }
+ 
+--- a/gfx/2d/Types.h
++++ b/gfx/2d/Types.h
+@@ -102,15 +102,8 @@
+ // The following values are endian-independent synonyms. The _UINT32 suffix
+ // indicates that the name reflects the layout when viewed as a uint32_t
+ // value.
+-#if MOZ_LITTLE_ENDIAN()
+   A8R8G8B8_UINT32 = B8G8R8A8,  // 0xAARRGGBB
+   X8R8G8B8_UINT32 = B8G8R8X8,  // 0x00RRGGBB
+-#elif MOZ_BIG_ENDIAN()
+-  A8R8G8B8_UINT32 = A8R8G8B8,  // 0xAARRGGBB
+-  X8R8G8B8_UINT32 = X8R8G8B8,  // 0x00RRGGBB
+-#else
+-#  error "bad endianness"
+-#endif
+ 
+   // The following values are OS and endian-independent synonyms.
+   //
+--- a/dom/media/webaudio/blink/DenormalDisabler.h
++++ b/dom/media/webaudio/blink/DenormalDisabler.h
+@@ -46,7 +46,7 @@
+ #  define HAVE_DENORMAL 1
+ #endif
+ 
+-#if defined(__arm__) || defined(__aarch64__)
++#if (defined(__arm__) && !defined(__SOFTFP__)) || defined(__aarch64__)
+ #  define HAVE_DENORMAL 1
+ #endif
+ 
+--- a/intl/icu/source/io/unicode/ustream.h
++++ b/intl/icu/source/io/unicode/ustream.h
+@@ -34,10 +34,6 @@
+  * C++ I/O stream API.
+  */
+ 
+-#if defined(__GLIBCXX__)
+-namespace std { class type_info; } // WORKAROUND: http://llvm.org/bugs/show_bug.cgi?id=13364
+-#endif
+-
+ #include <iostream>
+ 
+ U_NAMESPACE_BEGIN
+--- a/intl/icu/source/common/unicode/std_string.h
++++ b/intl/icu/source/common/unicode/std_string.h
+@@ -29,11 +29,6 @@
+ 
+ #if U_SHOW_CPLUSPLUS_API
+ 
+-// Workaround for a libstdc++ bug before libstdc++4.6 (2011).
+-// https://bugs.llvm.org/show_bug.cgi?id=13364
+-#if defined(__GLIBCXX__)
+-namespace std { class type_info; }
+-#endif
+ #include <string>
+ 
+ #endif /* U_SHOW_CPLUSPLUS_API */
+--- a/intl/icu/source/common/utypeinfo.h
++++ b/intl/icu/source/common/utypeinfo.h
+@@ -24,9 +24,6 @@
+ #include <exception>
+ using std::exception;
+ #endif
+-#if defined(__GLIBCXX__)
+-namespace std { class type_info; } // WORKAROUND: http://llvm.org/bugs/show_bug.cgi?id=13364
+-#endif
+ #include <typeinfo>  // for 'typeid' to work
+ 
+ #endif
+--- a/media/ffvpx/config_unix64.h
++++ b/media/ffvpx/config_unix64.h
+@@ -204,7 +204,11 @@
+ #define HAVE_SYNC_VAL_COMPARE_AND_SWAP 1
+ #define HAVE_CABS 0
+ #define HAVE_CEXP 0
++#ifdef FFMPEG_DISABLE_INLINE_ASM
++#define HAVE_INLINE_ASM 0
++#else
+ #define HAVE_INLINE_ASM 1
++#endif
+ #define HAVE_SYMVER 1
+ #define HAVE_X86ASM 1
+ #define HAVE_BIGENDIAN 0
+--- a/third_party/rust/glslopt/glsl-optimizer/include/c11/threads_posix.h
++++ b/third_party/rust/glslopt/glsl-optimizer/include/c11/threads_posix.h
+@@ -49,6 +49,8 @@
+ 
+ 
+ #include <pthread.h>
++#define once_flag mesa_once_flag
++#define call_once mesa_call_once
+ 
+ /*---------------------------- macros ----------------------------*/
+ #define ONCE_FLAG_INIT PTHREAD_ONCE_INIT
+--- a/modules/libpref/init/all.js
++++ b/modules/libpref/init/all.js
+@@ -3095,7 +3095,12 @@
+ 
+ // All the Geolocation preferences are here.
+ //
+-pref("geo.provider.network.url", "https://www.googleapis.com/geolocation/v1/geolocate?key=%GOOGLE_LOCATION_SERVICE_API_KEY%");
++#if defined(GOOGLE_LOCATION_SERVICE_API_KEY)
++  pref("geo.provider.network.url", "https://www.googleapis.com/geolocation/v1/geolocate?key=%GOOGLE_LOCATION_SERVICE_API_KEY%");
++#else
++  // Use MLS on Nightly and early Beta.
++  pref("geo.provider.network.url", "https://location.services.mozilla.com/v1/geolocate?key=%MOZILLA_API_KEY%");
++#endif
+ 
+ // Timeout to wait before sending the location request.
+ pref("geo.provider.network.timeToWaitBeforeSending", 5000);
+--- a/modules/libpref/init/StaticPrefList.yaml
++++ b/modules/libpref/init/StaticPrefList.yaml
+@@ -9840,7 +9840,7 @@
+ # interpretation of physical units such as "pt".
+ - name: layout.css.dpi
+   type: int32_t
+-  value: -1
++  value: 0
+   mirror: always
+ 
+ # Whether to always underline links.
+--- a/modules/libpref/parser/src/lib.rs
++++ b/modules/libpref/parser/src/lib.rs
+@@ -11,8 +11,9 @@
+ //! ```text
+ //! <pref-file>   = <pref>*
+ //! <pref>        = <pref-spec> "(" <pref-name> "," <pref-value> <pref-attrs> ")" ";"
+-//! <pref-spec>   = "user_pref" | "pref" | "sticky_pref" // in default pref files
++//! <pref-spec>   = "user_pref" | "pref" | "sticky_pref" | "lockPref" // in default pref files
+ //! <pref-spec>   = "user_pref"                          // in user pref files
++//! <pref-spec>   = "user_pref" | "pref" | "sticky_pref | lockPref"
+ //! <pref-name>   = <string-literal>
+ //! <pref-value>  = <string-literal> | "true" | "false" | <int-value>
+ //! <int-value>   = <sign>? <int-literal>
+@@ -169,6 +170,7 @@
+     // Keywords
+     Pref,       // pref
+     StickyPref, // sticky_pref
++    LockPref,   // lockPref
+     UserPref,   // user_pref
+     True,       // true
+     False,      // false
+@@ -291,7 +293,7 @@
+     token: Token,
+ }
+ 
+-const KEYWORD_INFOS: [KeywordInfo; 7] = [
++const KEYWORD_INFOS: [KeywordInfo; 8] = [
+     // These are ordered by frequency.
+     KeywordInfo {
+         string: b"pref",
+@@ -321,6 +323,10 @@
+         string: b"sticky_pref",
+         token: Token::StickyPref,
+     },
++    KeywordInfo {
++        string: b"lockPref",
++        token: Token::LockPref,
++    },
+ ];
+ 
+ struct Parser<'t> {
+@@ -373,14 +379,15 @@
+         // this will be either the first token of a new pref, or EOF.
+         loop {
+             // <pref-spec>
+-            let (pref_value_kind, mut is_sticky) = match token {
++            let (pref_value_kind, mut is_sticky, mut is_locked) = match token {
+                 Token::Pref if self.kind == PrefValueKind::Default => {
+-                    (PrefValueKind::Default, false)
++                    (PrefValueKind::Default, false, false)
+                 }
+                 Token::StickyPref if self.kind == PrefValueKind::Default => {
+-                    (PrefValueKind::Default, true)
++                    (PrefValueKind::Default, true, false)
+                 }
+-                Token::UserPref => (PrefValueKind::User, false),
++                Token::LockPref => (PrefValueKind::Default, false, true),
++                Token::UserPref => (PrefValueKind::User, false, false),
+                 Token::SingleChar(EOF) => return !self.has_errors,
+                 _ => {
+                     token = self.error_and_recover(
+@@ -490,7 +497,6 @@
+             };
+ 
+             // ("," <pref-attr>)*   // default pref files only
+-            let mut is_locked = false;
+             let mut has_attrs = false;
+             if self.kind == PrefValueKind::Default {
+                 let ok = loop {
+--- a/modules/fdlibm/src/math_private.h
++++ b/modules/fdlibm/src/math_private.h
+@@ -30,7 +30,11 @@
+  * Adapted from https://github.com/freebsd/freebsd-src/search?q=__double_t
+  */
+ 
++#if defined __FLT_EVAL_METHOD__ && (__FLT_EVAL_METHOD__ == 2)
++typedef long double      __double_t;
++#else
+ typedef double      __double_t;
++#endif
+ typedef __double_t  double_t;
+ typedef float       __float_t;
+ 
+--- a/toolkit/xre/nsXREDirProvider.cpp
++++ b/toolkit/xre/nsXREDirProvider.cpp
+@@ -502,6 +502,7 @@
+ static const char* const kAppendBackgroundTasksPrefDir[] = {
+     "defaults", "backgroundtasks", nullptr};
+ #endif
++static const char *const kAppendSysPrefDir[] = { "defaults", "syspref", nullptr };
+ 
+ NS_IMETHODIMP
+ nsXREDirProvider::GetFiles(const char* aProperty,
+@@ -519,6 +520,7 @@
+       LoadDirIntoArray(mXULAppDir, kAppendBackgroundTasksPrefDir, directories);
+     }
+ #endif
++    LoadDirIntoArray(mXULAppDir, kAppendSysPrefDir, directories);
+ 
+     rv = NS_NewArrayEnumerator(aResult, directories, NS_GET_IID(nsIFile));
+   } else if (!strcmp(aProperty, NS_APP_CHROME_DIR_LIST)) {
+--- a/js/src/xsum/moz.build
++++ b/js/src/xsum/moz.build
+@@ -17,4 +17,4 @@
+ ]
+ 
+ # Suppress warnings in third-party code.
+-SOURCES['xsum.cpp'].flags += ['-Wno-implicit-fallthrough', '-Wno-format', '-Wno-unused-value']
++SOURCES['xsum.cpp'].flags += ['-Wno-implicit-fallthrough', '-Wno-format', '-Wno-format-security', '-Wno-unused-value']
+--- a/js/src/gc/Marking.cpp
++++ b/js/src/gc/Marking.cpp
+@@ -886,7 +886,8 @@
+       type * *thingp, const char* name);                              \
+   template void                                                       \
+   MarkingTracerT<MarkingOptions::MarkRootCompartments>::onEdge<type>( \
+-      type * *thingp, const char* name);
++      type * *thingp, const char* name);                              \
++  template void MarkingTracerT<2>::onEdge<type>(type * *thingp, const char* name);
+ JS_FOR_EACH_TRACEKIND(INSTANTIATE_ONEDGE_METHOD)
+ #undef INSTANTIATE_ONEDGE_METHOD
+ 
+--- a/js/src/jit/CacheIRCompiler.h
++++ b/js/src/jit/CacheIRCompiler.h
+@@ -1411,7 +1411,7 @@
+ 
+   int32_t getStubRawInt32(const uint8_t* stubData, uint32_t offset) const {
+     MOZ_ASSERT(uintptr_t(stubData + offset) % sizeof(int32_t) == 0);
+-    return *reinterpret_cast<const int32_t*>(stubData + offset);
++    return int32_t(*reinterpret_cast<const uintptr_t*>(stubData + offset));
+   }
+ 
+   int32_t getStubRawInt32(ICCacheIRStub* stub, uint32_t offset) const {
+--- a/js/src/js-cxxflags.mozbuild
++++ b/js/src/js-cxxflags.mozbuild
+@@ -16,3 +16,6 @@
+ # https://gcc.gnu.org/bugzilla/show_bug.cgi?id=50044
+ if CONFIG["CC_TYPE"] == "gcc":
+     CXXFLAGS += ["-Wno-attributes"]
++
++if TOPOBJDIR.endswith("/ffsrc/obj"):
++    CXXFLAGS += ["-fprofile-use=/work/build/ffsrc/pgo-js", "-fprofile-partial-training", "-fprofile-correction", "-Wno-missing-profile", "-Wno-coverage-mismatch"]
+--- a/memory/build/Chunk.cpp
++++ b/memory/build/Chunk.cpp
+@@ -270,7 +270,7 @@
+   for (hint = start; region == MAP_FAILED && hint + aSize <= end;
+        hint += kChunkSize) {
+     region =
+-        mmap((void*)hint, aSize, committed ? PROT_READ | PROT_WRITE : PROT_NONE,
++        mmap((void*)hint, aSize, should_commit ? PROT_READ | PROT_WRITE : PROT_NONE,
+              MAP_PRIVATE | MAP_ANON, -1, 0);
+     if (region != MAP_FAILED) {
+       if (((size_t)region + (aSize - 1)) & 0xffff800000000000) {
+--- a/devtools/client/shared/build/build.js
++++ b/devtools/client/shared/build/build.js
+@@ -10,6 +10,143 @@
+ 
+ "use strict";
+ 
++const isQuickJS = typeof require === 'undefined';
++if (isQuickJS) {
++
++
++    globalThis.__filename = scriptArgs[0];
++    globalThis.__dirname = __filename.substring(0, __filename.lastIndexOf('/'));
++
++    globalThis.process = {
++        argv: ['quickjs', __filename, ...scriptArgs],
++    };
++
++    const moduleCache = {};
++    // Custom fs and path implementations for QuickJS
++    const builtinModules = {
++        fs: {
++            readFileSync: function(filePath) {
++                const content = std.loadFile(filePath);
++                if (content === null) {
++                    throw new Error(`Failed to read file: ${filePath}`);
++                }
++                return content;
++            },
++            writeFileSync: function(filePath, data) {
++                const fd = os.open(filePath, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o666);
++                const errorObj = {};
++                const f = std.fdopen(fd, 'w', errorObj);
++                if (!f) {
++                    throw new Error(`Failed to open file for writing: ${errorObj.errno}`);
++                }
++
++                try {
++                    // Use puts to write the string directly
++                    f.puts(data);
++                    f.close();
++                } catch (e) {
++                    os.close(fd);
++                    throw new Error(`Failed to write to file: ${filePath}`);
++                }
++
++                // Close the file
++                os.close(fd);
++            },
++            existsSync: function(filePath) {
++                const [realPath, err] = os.realpath(filePath);
++                return err === 0; // If err is 0, the path exists
++            },
++            mkdirSync: function(filePath) {
++                const [realPath, err] = os.realpath(filePath);
++                if (err === 0) {
++                    const e = new Error("exists");
++                    e["code"] = "EEXIST";
++                    throw e;
++                }
++                const result = os.mkdir(filePath, 0o777);
++                if (result < 0) {
++                    throw new Error(`Failed to create directory: ${filePath}`);
++                }
++            },
++        },
++        path: {
++            join: (...args) => args.join('/').replace(/\/+/g, '/'),
++            dirname: (filePath) => filePath.substring(0, filePath.lastIndexOf('/')),
++            basename: (filePath) => filePath.split('/').pop(),
++            resolve: function(...segments) {
++                let resolvedPath = '';
++
++                for (let i = 0; i < segments.length; i++) {
++                    const segment = segments[i];
++
++                    if (segment === '') {
++                        continue;
++                    }
++
++                    // If the segment is an absolute path, reset resolvedPath
++                    if (segment.charAt(0) === '/') {
++                        resolvedPath = segment;
++                    } else {
++                        // Join the segment to the resolvedPath
++                        resolvedPath = this.join(resolvedPath, segment);
++                    }
++                }
++
++                return resolvedPath || '/';
++            }
++        }
++    };
++
++    // Simple require function for QuickJS
++    globalThis.require = function(path) {
++
++        // Handle built-in modules (fs, path)
++        if (builtinModules[path]) {
++            return builtinModules[path];
++        }
++
++        // Resolve the full path (handle relative paths)
++        if (!path.endsWith(".js")) {
++            path += ".js";
++        }
++        const fullPath = path.startsWith('.')
++            ? __dirname + '/' + path.substring(2)
++            : path;
++
++
++
++        // Return cached module if available
++        if (moduleCache[fullPath]) {
++            return moduleCache[fullPath];
++        }
++
++        // Read the file
++        const code = std.loadFile(fullPath, "utf8");
++
++        // Wrap the code to capture exports
++        const wrappedCode = `
++            (function() {
++                const exports = {};
++                const module = {exports};
++                ${code}
++                return module.exports;
++            })()
++        `;
++
++        // Evaluate the wrapped code
++        try {
++            const moduleFn = std.evalScript(wrappedCode);
++
++            // Cache and return the module
++            moduleCache[fullPath] = moduleFn;
++            return moduleFn;
++        } catch(ex) {
++            throw new Error("require failed with " + ex.message + " stack: " + ex.stack);
++        }
++
++    }
++}
++
+ // eslint-disable-next-line mozilla/reject-relative-requires
+ const Babel = require("./babel");
+ const fs = require("fs");
+--- a/python/mozbuild/mozbuild/action/node.py
++++ b/python/mozbuild/mozbuild/action/node.py
+@@ -131,7 +131,8 @@
+         print(ALLOWLIST_ERROR % (node_script), file=sys.stderr)
+         sys.exit(1)
+ 
+-    node_cmd_list = [node_interpreter, node_script]
++    # node_cmd_list = [node_interpreter, node_script]
++    node_cmd_list = ["qjs", "--std", node_script]
+     node_cmd_list.extend(files)
+ 
+     return execute_node_cmd(node_cmd_list)
+--- a/python/mozbuild/mozbuild/nodeutil.py
++++ b/python/mozbuild/mozbuild/nodeutil.py
+@@ -10,7 +10,7 @@
+ from mozfile import which
+ from packaging.version import Version
+ 
+-NODE_MIN_VERSION = Version("12.22.12")
++NODE_MIN_VERSION = Version("12.22")
+ NPM_MIN_VERSION = Version("6.14.16")
+ 
+ 
+--- a/widget/gtk/nsNativeThemeGTK.cpp
++++ b/widget/gtk/nsNativeThemeGTK.cpp
+@@ -211,7 +211,8 @@
+   int32_t stride;
+   SurfaceFormat format;
+   IntPoint origin;
+-  if (aDrawTarget->LockBits(&data, &size, &stride, &format, &origin)) {
++  if (MOZ_LITTLE_ENDIAN() &&
++      aDrawTarget->LockBits(&data, &size, &stride, &format, &origin)) {
+     // Create a Cairo image surface context the device rectangle.
+     cairo_surface_t* surf = cairo_image_surface_create_for_data(
+         data, GfxFormatToCairoFormat(format), size.width, size.height, stride);
+@@ -272,6 +273,18 @@
+         }
+       }
+ 
++#if MOZ_BIG_ENDIAN()
++      if (cr) {
++        cairo_surface_flush(surf);
++        for (int y = 0; y < aDrawSize.height; y++) {
++          uint32_t* row = reinterpret_cast<uint32_t*>(map.mData + y * map.mStride);
++          for (int x = 0; x < aDrawSize.width; x++) {
++            row[x] = __builtin_bswap32(row[x]);
++          }
++        }
++      }
++#endif
++
+       // Unmap the surface before using it as a source
+       dataSurface->Unmap();
+ 
+--- a/image/encoders/png/nsPNGEncoder.cpp
++++ b/image/encoders/png/nsPNGEncoder.cpp
+@@ -10,6 +10,7 @@
+ #include "nsString.h"
+ #include "prprf.h"
+ #include "mozilla/CheckedInt.h"
++#include "mozilla/EndianUtils.h"
+ #include "mozilla/UniquePtrExtensions.h"
+ 
+ using namespace mozilla;
+@@ -727,7 +728,7 @@
+                                       bool aUseTransparency) {
+   uint32_t pixelStride = aUseTransparency ? 4 : 3;
+   for (uint32_t x = 0; x < aPixelWidth; x++) {
+-    const uint32_t& pixelIn = ((const uint32_t*)(aSrc))[x];
++    const uint32_t pixelIn = mozilla::LittleEndian::readUint32(aSrc + x * 4);
+     uint8_t* pixelOut = &aDest[x * pixelStride];
+ 
+     uint8_t alpha = (pixelIn & 0xff000000) >> 24;
+--- a/image/encoders/bmp/nsBMPEncoder.cpp
++++ b/image/encoders/bmp/nsBMPEncoder.cpp
+@@ -423,7 +423,7 @@
+ 
+   if (mBMPInfoHeader.bpp == 32) {
+     for (uint32_t x = 0; x < aPixelWidth; x++) {
+-      const uint32_t& pixelIn = ((const uint32_t*)(aSrc))[x];
++      const uint32_t pixelIn = mozilla::LittleEndian::readUint32(aSrc + x * 4);
+       uint8_t* pixelOut = &aDest[x * bytes];
+ 
+       pixelOut[0] = (pixelIn & 0x00ff0000) >> 16;
+@@ -433,7 +433,7 @@
+     }
+   } else {
+     for (uint32_t x = 0; x < aPixelWidth; x++) {
+-      const uint32_t& pixelIn = ((const uint32_t*)(aSrc))[x];
++      const uint32_t pixelIn = mozilla::LittleEndian::readUint32(aSrc + x * 4);
+       uint8_t* pixelOut = &aDest[x * bytes];
+ 
+       pixelOut[0] = (pixelIn & 0xff0000) >> 16;
+--- a/image/encoders/jpeg/nsJPEGEncoder.cpp
++++ b/image/encoders/jpeg/nsJPEGEncoder.cpp
+@@ -9,6 +9,7 @@
+ #include "nsStreamUtils.h"
+ #include "gfxColor.h"
+ #include "mozilla/CheckedInt.h"
++#include "mozilla/EndianUtils.h"
+ #include "mozilla/UniquePtrExtensions.h"
+ 
+ extern "C" {
+@@ -379,7 +380,7 @@
+ void nsJPEGEncoder::ConvertHostARGBRow(const uint8_t* aSrc, uint8_t* aDest,
+                                        uint32_t aPixelWidth) {
+   for (uint32_t x = 0; x < aPixelWidth; x++) {
+-    const uint32_t& pixelIn = ((const uint32_t*)(aSrc))[x];
++    const uint32_t pixelIn = mozilla::LittleEndian::readUint32(aSrc + x * 4);
+     uint8_t* pixelOut = &aDest[x * 3];
+ 
+     pixelOut[0] = (pixelIn & 0xff0000) >> 16;
+--- a/image/encoders/webp/nsWebPEncoder.cpp
++++ b/image/encoders/webp/nsWebPEncoder.cpp
+@@ -10,6 +10,7 @@
+ #include "nsString.h"
+ #include "prprf.h"
+ #include "mozilla/CheckedInt.h"
++#include "mozilla/EndianUtils.h"
+ #include "mozilla/UniquePtrExtensions.h"
+ 
+ using namespace mozilla;
+@@ -134,8 +135,8 @@
+ 
+     for (uint32_t y = 0; y < aHeight; y++) {
+       for (uint32_t x = 0; x < aWidth; x++) {
+-        const uint32_t& pixelIn =
+-            ((const uint32_t*)(aData))[y * aStride / 4 + x];
++        const uint32_t pixelIn =
++            mozilla::LittleEndian::readUint32(aData + y * aStride + x * 4);
+         uint8_t* pixelOut = &aDest[y * aStride + x * 4];
+ 
+         uint8_t alpha = (pixelIn & 0xff000000) >> 24;
+--- a/image/decoders/nsAVIFDecoder.cpp
++++ b/image/decoders/nsAVIFDecoder.cpp
+@@ -17,6 +17,7 @@
+ 
+ #include "SurfacePipeFactory.h"
+ 
++#include "mozilla/gfx/Swizzle.h"
+ #include "mozilla/glean/ImageDecodersMetrics.h"
+ #include "mozilla/UniquePtrExtensions.h"
+ 
+@@ -1864,6 +1865,19 @@
+     return AsVariant(NonDecoderResult::ConvertYCbCrFailure);
+   }
+ 
++#if MOZ_BIG_ENDIAN()
++  // ConvertYCbCrToRGB32 leaves BGRA bytes, the image frame expects native ARGB.
++  if (!gfx::SwizzleData(rgbBuf.get(), rgbStride.value(), SurfaceFormat::B8G8R8X8,
++                        rgbBuf.get(), rgbStride.value(), SurfaceFormat::X8R8G8B8,
++                        rgbSize)) {
++    return AsVariant(NonDecoderResult::ConvertYCbCrFailure);
++  }
++  format = decodedData->mAlpha ? SurfaceFormat::OS_RGBA : SurfaceFormat::OS_RGBX;
++  const int32_t kGreen = 2, kAlpha = 0;
++#else
++  const int32_t kGreen = 1, kAlpha = 3;
++#endif
++
+   MOZ_LOG(sAVIFLog, LogLevel::Debug,
+           ("[this=%p] calling SurfacePipeFactory::CreateSurfacePipe", this));
+ 
+@@ -1921,9 +1935,9 @@
+     if (mTransform && !mUsePipeTransform) {
+       // format is B8G8R8A8 or B8G8R8X8, so 1 offset picks G
+       for (int32_t i = 0; i < rgbSize.width; i++) {
+-        grayLine[multiplier * i] = rowPtr[i * bytesPerPixel + 1];
++        grayLine[multiplier * i] = rowPtr[i * bytesPerPixel + kGreen];
+         if (mHasAlpha) {
+-          grayLine[multiplier * i + 1] = rowPtr[i * bytesPerPixel + 3];
++          grayLine[multiplier * i + 1] = rowPtr[i * bytesPerPixel + kAlpha];
+         }
+       }
+       qcms_transform_data(mTransform, grayLine, rowPtr, rgbSize.width);
+--- a/image/moz.build
++++ b/image/moz.build
+@@ -5,7 +5,6 @@
+ # file, You can obtain one at http://mozilla.org/MPL/2.0/.
+ 
+ DIRS += ["build", "decoders", "encoders"]
+-TEST_DIRS += ["test/gtest"]
+ 
+ if CONFIG["FUZZING_INTERFACES"]:
+     TEST_DIRS += ["test/fuzzing"]
+--- a/testing/xpcshell/runxpcshelltests.py
++++ b/testing/xpcshell/runxpcshelltests.py
+@@ -10,6 +10,7 @@
+ import platform
+ import random
+ import re
++import select
+ import shlex
+ import shutil
+ import signal
+@@ -995,9 +996,23 @@
+             if self.interactive:
+                 self.log.info("%s | Process ID: %d" % (name, self.proc_ident))
+ 
+-            # Communicate returns a tuple of (stdout, stderr), however we always
+-            # redirect stderr to stdout, so the second element is ignored.
+-            process_output, _ = self.communicate(proc)
++            if self.pStdout == PIPE:
++                process_stdout = ""
++                while True:
++                    (r, w, e) = select.select([proc.stdout], [], [], 120)
++                    if len(r) == 0:
++                        process_stdout += "TEST-UNEXPECTED-FAIL | %s | application timed out after 120 seconds with no output" % (test)
++                        proc.kill()
++                        break
++                    line = proc.stdout.read(1)
++                    if line == "":
++                        break
++                    process_stdout += line
++                proc.wait()
++            else:
++                # Communicate returns a tuple of (stdout, stderr), however we always
++                # redirect stderr to stdout, so the second element is ignored.
++                process_output, _ = self.communicate(proc)
+ 
+             if self.interactive:
+                 # Not sure what else to do here...
+--- a/browser/app/profile/firefox.js
++++ b/browser/app/profile/firefox.js
+@@ -58,7 +58,7 @@
+ 
+ // Disable add-ons that are not installed by the user in all scopes by default.
+ // See the SCOPE constants in AddonManager.sys.mjs for values to use here.
+-pref("extensions.autoDisableScopes", 15);
++pref("extensions.autoDisableScopes", 3);
+ // Scopes to scan for changes at startup.
+ pref("extensions.startupScanScopes", 0);
+ 
+--- a/browser/components/sessionstore/SessionStore.sys.mjs
++++ b/browser/components/sessionstore/SessionStore.sys.mjs
+@@ -6678,7 +6678,7 @@
+         // _getWindowDimension.
+         let desktopToCssScale =
+           aWindow.desktopToDeviceScale / aWindow.devicePixelRatio;
+-        aWindow.moveTo(aLeft * desktopToCssScale, aTop * desktopToCssScale);
++        aWindow.moveTo((aLeft < -aWidth) ? 0 : aLeft * desktopToCssScale, (aTop < -aHeight) ? 0 : aTop * desktopToCssScale);
+       }
+       if (
+         aWidth &&
+@@ -6706,9 +6706,8 @@
+           case "minimized":
+             if (aSizeModeBeforeMinimized == "maximized") {
+               aWindow.maximize();
++              break;
+             }
+-            aWindow.minimize();
+-            break;
+           case "normal":
+             aWindow.restore();
+             break;
+--- a/browser/themes/linux/browser.css
++++ b/browser/themes/linux/browser.css
+@@ -300,3 +300,47 @@
+     display: none;
+   }
+ }
++
++/* PowerOS: the same round buttons as every other window */
++.titlebar-buttonbox {
++  --titlebar-button-size: 14px;
++  --titlebar-button-spacing: 5px;
++  --titlebar-button-end-spacing: 5px;
++  margin-inline-start: 3px;
++}
++
++.titlebar-button {
++  &.titlebar-close {
++    --window-button-color: rgb(233, 82, 74);
++    --window-button-color-active: rgb(186, 66, 59);
++  }
++  &.titlebar-min {
++    --window-button-color: rgb(241, 174, 27);
++    --window-button-color-active: rgb(193, 139, 22);
++  }
++  &:is(.titlebar-max, .titlebar-restore) {
++    --window-button-color: rgb(89, 200, 55);
++    --window-button-color-active: rgb(71, 160, 44);
++  }
++
++  > .toolbarbutton-icon,
++  &:hover > .toolbarbutton-icon {
++    transition: none;
++    background-color: var(--window-button-color);
++    background-size: 10px;
++    color: rgba(0, 0, 0, 0.6);
++  }
++
++  &:hover:active > .toolbarbutton-icon {
++    background-color: var(--window-button-color-active);
++  }
++
++  /* the signs in the buttons show when the mouse is on them */
++  &:not(:hover) > .toolbarbutton-icon {
++    background-image: none;
++  }
++
++  &:not(:hover) > .toolbarbutton-icon:-moz-window-inactive {
++    background-color: light-dark(rgb(206, 206, 206), rgb(93, 93, 93));
++  }
++}
+--- a/moz.build
++++ b/moz.build
+@@ -234,4 +234,7 @@
+ 
+ SPHINX_TREES["jsloader"] = "docs/jsloader"
+ 
++if not CONFIG["LIBXUL_SDK"]:
++    DIRS += ["debian/extra-stuff"]
++
+ include("build/templates.mozbuild")

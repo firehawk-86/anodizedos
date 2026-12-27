@@ -1,0 +1,7 @@
+#!/bin/sh
+# The window manager reads how it waits for the screen only while it starts; anodizedos-sessie comes a moment too late for that. So the choice for the cards we know is made here.
+C=/etc/X11/xorg.conf.d/20-anodizedos-gpu.conf
+if grep -qs 'TearFree" "on' $C; then set -- --vblank=off "$@"          # radeon: the driver shows only whole pictures by itself
+elif grep -qs 'Driver "nouveau"' $C && grep -qs '"exa"' $C; then set -- --vblank=xpresent "$@"   # nouveau: show the picture when the screen is ready for it
+fi
+exec /usr/bin/xfwm4 "$@"

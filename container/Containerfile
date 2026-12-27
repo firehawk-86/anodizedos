@@ -1,0 +1,8 @@
+FROM docker.io/library/debian:sid
+RUN apt-get update && apt-get install -y --no-install-recommends \
+  mmdebstrap debian-ports-archive-keyring ca-certificates curl xz-utils zstd \
+  gcc-powerpc64-linux-gnu g++-powerpc64-linux-gnu binutils-powerpc64-linux-gnu gcc g++ make bc bison flex libssl-dev libelf-dev libdw-dev kmod cpio rsync python3 perl git patch dpkg-dev fakeroot debhelper \
+  qemu-system-ppc qemu-utils e2fsprogs hfsutils parted xorriso mtools squashfs-tools \
+  imagemagick socat file less procps device-tree-compiler && apt-get clean
+RUN apt-get update && apt-get install -y --no-install-recommends arch-test sassc libglib2.0-dev-bin gtk-update-icon-cache optipng && apt-get clean
+WORKDIR /work

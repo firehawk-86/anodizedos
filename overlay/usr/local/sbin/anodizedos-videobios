@@ -1,0 +1,12 @@
+#!/usr/bin/python3 -I
+"""anodizedos-videobios < FILE: (as root, from the window anodizedos-videokaart) put the BIOS file of an ATI X1000 card where the driver looks for it. Checks everything again; writes nothing to the card."""
+import sys; sys.path.insert(0, "/usr/share/anodizedos"); import os, videobios as v
+b = sys.stdin.buffer.read(0x40001); ven, dev = v.card()
+if ven != "1002" or dev not in v.CHIPS: sys.exit("card")
+if e := v.problem(b, dev): sys.exit(e)
+f = v.FW + "vbios-1002-%s.bin" % dev; os.makedirs(v.FW, exist_ok=True)
+with open(f + ".new", "wb") as o: o.write(b); o.flush(); os.fsync(o.fileno())
+os.chmod(f + ".new", 0o644); os.rename(f + ".new", f)
+try: os.remove("/var/lib/anodizedos/3d-trying")   # a failed start of before does not count any more
+except FileNotFoundError: pass
+os.sync(); print("ok")

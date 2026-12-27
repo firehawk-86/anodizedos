@@ -1,0 +1,10 @@
+[Unit]
+Description=Look for updates of AnodizedOS
+ConditionKernelCommandLine=!boot=live
+After=network-online.target
+
+[Service]
+Type=oneshot
+Nice=19
+IOSchedulingClass=idle
+ExecStart=/usr/lib/anodizedos/updates-kijk

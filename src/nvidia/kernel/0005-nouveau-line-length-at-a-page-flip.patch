@@ -1,0 +1,67 @@
+nouveau: set the line length at a page flip (NV04 to NV4x)
+
+nv04_crtc_page_flip takes a picture with another line length than the one on the
+screen, but nv04_flip_complete only wrote its start address. X makes the screen tiled
+(1920 x 4 = 7680, rounded up to 8192 bytes a line) and the pictures of windows not
+(7680), so the first flip turned the whole screen into stripes. Seen on a GeForce
+6600 LE in a Power Mac G5 (2026-12-26). The parameter flip_pitch also tells
+anodizedos-gpu that this repair is there, so that it may leave page flips on.
+
+--- a/drivers/gpu/drm/nouveau/dispnv04/crtc.c
++++ b/drivers/gpu/drm/nouveau/dispnv04/crtc.c
+@@ -1070,6 +1070,47 @@
+ 	return 0;
+ }
+ 
++/*
++ * The start address alone is not enough when the new picture has another line
++ * length than the one on the screen (X: a tiled screen of 8192 bytes a line,
++ * window pictures of 7680): then every line starts at a wrong place.
++ */
++static int nouveau_flip_pitch = 1;
++MODULE_PARM_DESC(flip_pitch, "Set the line length at a page flip, NV04-NV4x (default: 1)");
++module_param_named(flip_pitch, nouveau_flip_pitch, int, 0444);
++
++static void
++nv04_flip_pitch(struct drm_crtc *crtc, int pitch)
++{
++	struct drm_device *dev = crtc->dev;
++	struct nvif_object *device = &nouveau_drm(dev)->client.device.object;
++	int head = nouveau_crtc(crtc)->index;
++	struct nv04_crtc_reg *regp = &nv04_display(dev)->mode_reg.crtc_reg[head];
++	u8 low = pitch >> 3;
++	u8 rpc0 = XLATE(pitch >> 3, 8, NV_CIO_CRE_RPC0_OFFSET_10_8);
++	u8 cre42 = XLATE(pitch >> 3, 11, NV_CIO_CRE_42_OFFSET_11);
++	u8 index;
++
++	if (!nouveau_flip_pitch)
++		return;
++
++	if (regp->CRTC[NV_CIO_CR_OFFSET_INDEX] == low &&
++	    regp->CRTC[NV_CIO_CRE_RPC0_INDEX] == rpc0 &&
++	    regp->CRTC[NV_CIO_CRE_42] == cre42)
++		return;
++
++	regp->CRTC[NV_CIO_CR_OFFSET_INDEX] = low;
++	regp->CRTC[NV_CIO_CRE_RPC0_INDEX] = rpc0;
++	regp->CRTC[NV_CIO_CRE_42] = cre42;
++
++	/* This runs in an interrupt: leave the index register as it was. */
++	index = nvif_rd08(device, NV_PRMCIO_CRX__COLOR + head * NV_PRMCIO_SIZE);
++	crtc_wr_cio_state(crtc, regp, NV_CIO_CRE_RPC0_INDEX);
++	crtc_wr_cio_state(crtc, regp, NV_CIO_CR_OFFSET_INDEX);
++	crtc_wr_cio_state(crtc, regp, NV_CIO_CRE_42);
++	nvif_wr08(device, NV_PRMCIO_CRX__COLOR + head * NV_PRMCIO_SIZE, index);
++}
++
+ int
+ nv04_flip_complete(struct nvif_event *event, void *argv, u32 argc)
+ {
+@@ -1079,6 +1120,7 @@
+ 	struct nv04_page_flip_state state;
+ 
+ 	if (!nv04_finish_page_flip(chan, &state)) {
++		nv04_flip_pitch(state.crtc, state.pitch);
+ 		nv_set_crtc_base(drm->dev, drm_crtc_index(state.crtc),
+ 				 state.offset + state.crtc->y *
+ 				 state.pitch + state.crtc->x *

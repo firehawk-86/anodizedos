@@ -1,0 +1,35 @@
+-rwxr-xr-x 1 power power 236450136 15:24 /tmp/kan/ffeind/libxul.so
+-rwxr-xr-x 1 power power 234619560 20:04 /tmp/kan/ffpgo/libxul.so
+17
+Mem:            5855        3392        1819        2729        3425        2463
+ffeind   leeg.html    window 5.38 s | work 16.1 s: firefox 8.5, WebExtensions 2.5, StreamTrans #13 0.7, Web Content 0.7, Backgro~Pool #1 0.5, Isolated Web Co 0.4 | 
+ffeind   spin.html    window 7.64 s | work 27.0 s: firefox 12.9, Isolated Web Co 3.2, WebExtensions 3.0, Renderer 1.3, Web Content 0.8, StreamTrans #14 0.7 | work done in 7 s: 10910
+js eind: objects 47, arrays 26, strings 28, hash 22, maps 68, closures 4, json 19, regex 5 | total 219 ms
+js eind: objects 43, arrays 23, strings 21, hash 24, maps 67, closures 4, json 20, regex 5 | total 207 ms
+ffeind   index.html   window 7.62 s | work 46.8 s: Renderer 15.6, firefox 13.0, Isolated Web Co 6.8, WebExtensions 3.1, SwComposite 1.5, Web Content 0.8 | KLAAR js_loop=20 js_json_sort=115 js_regex=256 canvas=204 dom_build=574 dom_reflow=341 real_scroll_fps=41.1 scroll_fps=2.0 repaint_fps=2.3 — Mozilla Firefox
+ffpgo    leeg.html    window 5.54 s | work 15.3 s: firefox 8.2, WebExtensions 2.5, StreamTrans #6 0.7, Web Content 0.6, Isolated Web Co 0.5, TaskCon~ller #0 0.4 | 
+ffpgo    spin.html    window 7.48 s | work 25.8 s: firefox 12.4, Isolated Web Co 3.1, WebExtensions 2.8, Renderer 1.4, StreamTrans #30 0.7, Web Content 0.7 | work done in 7 s: 11020
+js pgo: objects 42, arrays 21, strings 20, hash 19, maps 63, closures 3, json 18, regex 5 | total 191 ms
+js pgo: objects 41, arrays 17, strings 20, hash 19, maps 60, closures 3, json 16, regex 5 | total 181 ms
+ffpgo    index.html   window 7.52 s | work 44.6 s: Renderer 15.7, firefox 12.3, Isolated Web Co 5.8, WebExtensions 2.9, SwComposite 1.5, StreamTrans #13 0.7 | KLAAR js_loop=14 js_json_sort=63 js_regex=274 canvas=177 dom_build=437 dom_reflow=254 real_scroll_fps=40.8 scroll_fps=2.0 repaint_fps=2.4 — Mozilla Firefox
+ffeind   leeg.html    window 7.66 s | work 14.7 s: firefox 10.1, WebExtensions 1.9, Isolated Web Co 0.4, TaskCon~ller #0 0.3, IndexedDB IO #2 0.2, Web Content 0.2 | 
+ffeind   spin.html    window 7.65 s | work 27.2 s: firefox 13.0, Isolated Web Co 3.2, WebExtensions 3.0, Renderer 1.4, Web Content 0.8, StreamTrans #4 0.8 | work done in 7 s: 10570
+js eind: objects 47, arrays 20, strings 26, hash 19, maps 69, closures 4, json 18, regex 5 | total 208 ms
+js eind: objects 42, arrays 20, strings 20, hash 20, maps 65, closures 3, json 20, regex 5 | total 195 ms
+ffeind   index.html   window 7.84 s | work 47.1 s: Renderer 15.7, firefox 13.0, Isolated Web Co 6.8, WebExtensions 3.1, SwComposite 1.5, Web Content 0.8 | KLAAR js_loop=14 js_json_sort=62 js_regex=180 canvas=184 dom_build=550 dom_reflow=487 real_scroll_fps=40.2 scroll_fps=2.0 repaint_fps=2.3 — Mozilla Firefox
+ffpgo    leeg.html    window 7.47 s | work 15.2 s: firefox 9.9, WebExtensions 2.1, Isolated Web Co 0.4, TaskCon~ller #0 0.4, Web Content 0.3, IndexedDB IO #1 0.2 | 
+ffpgo    spin.html    window 7.35 s | work 25.6 s: firefox 12.2, Isolated Web Co 3.1, WebExtensions 2.8, Renderer 1.4, StreamTrans #2 0.8, Web Content 0.7 | work done in 7 s: 10850
+js pgo: objects 43, arrays 17, strings 26, hash 19, maps 57, closures 3, json 17, regex 5 | total 187 ms
+js pgo: objects 41, arrays 17, strings 27, hash 19, maps 61, closures 3, json 17, regex 5 | total 190 ms
+ffpgo    index.html   window 7.38 s | work 45.1 s: Renderer 16.0, firefox 12.2, Isolated Web Co 6.0, WebExtensions 2.9, SwComposite 1.6, StreamTrans #9 0.7 | KLAAR js_loop=14 js_json_sort=61 js_regex=166 canvas=182 dom_build=446 dom_reflow=270 real_scroll_fps=41.0 scroll_fps=2.0 repaint_fps=2.5 — Mozilla Firefox
+ffeind   leeg.html    window 7.63 s | work 14.3 s: firefox 9.6, WebExtensions 1.4, Web Content 0.7, StreamTrans #13 0.6, Isolated Web Co 0.4, IndexedDB IO #1 0.2 | 
+ffeind   spin.html    window 7.76 s | work 27.0 s: firefox 13.0, Isolated Web Co 3.2, WebExtensions 3.0, Renderer 1.4, Web Content 0.8, StreamTrans #1 0.7 | work done in 7 s: 10830
+js eind: objects 47, arrays 26, strings 16, hash 19, maps 66, closures 3, json 18, regex 5 | total 200 ms
+js eind: objects 42, arrays 20, strings 20, hash 20, maps 74, closures 3, json 20, regex 5 | total 204 ms
+ffeind   index.html   window 7.82 s | work 47.1 s: Renderer 15.8, firefox 13.1, Isolated Web Co 6.7, WebExtensions 3.1, SwComposite 1.4, Web Content 0.7 | KLAAR js_loop=14 js_json_sort=62 js_regex=206 canvas=195 dom_build=566 dom_reflow=308 real_scroll_fps=39.8 scroll_fps=2.0 repaint_fps=2.2 — Mozilla Firefox
+ffpgo    leeg.html    window 7.28 s | work 14.6 s: firefox 9.8, WebExtensions 1.9, Isolated Web Co 0.4, TaskCon~ller #0 0.3, Web Content 0.3, forkserver 0.2 | 
+ffpgo    spin.html    window 7.43 s | work 25.6 s: firefox 12.2, Isolated Web Co 3.1, WebExtensions 2.8, Renderer 1.3, StreamTrans #2 0.7, Web Content 0.7 | work done in 7 s: 11210
+js pgo: objects 52, arrays 19, strings 29, hash 20, maps 59, closures 3, json 16, regex 5 | total 203 ms
+js pgo: objects 41, arrays 17, strings 19, hash 20, maps 61, closures 4, json 15, regex 5 | total 182 ms
+ffpgo    index.html   window 7.54 s | work 44.1 s: Renderer 14.6, firefox 12.3, Isolated Web Co 6.5, WebExtensions 2.9, SwComposite 1.5, StreamTrans #20 0.7 | KLAAR js_loop=39 js_json_sort=63 js_regex=204 canvas=176 dom_build=348 dom_reflow=260 real_scroll_fps=43.1 scroll_fps=2.8 repaint_fps=3.0 — Mozilla Firefox
+KLAAR

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Install AnodizedOS
+Name[nl]=Installeer AnodizedOS
+Icon=anodizedos
+Exec=sh -c "pkexec /usr/local/sbin/anodizedos-install-venster; true"
+Categories=System;
+StartupWMClass=anodizedos-install-venster

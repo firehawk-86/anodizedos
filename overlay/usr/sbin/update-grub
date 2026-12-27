@@ -1,0 +1,14 @@
+#!/bin/sh
+# update-grub of AnodizedOS (Debian's own is update-grub.debian). Kernel packages call it when a kernel comes or goes: the newest one starts by itself, the one before it stays in the menu as "Previous kernel".
+# The menu is /usr/share/anodizedos/grub.cfg with the name of the disk filled in; changes belong in /etc/anodizedos/grub-extra.cfg, which is put behind it.
+set -e; G=/boot/grub/grub.cfg; A=/usr/share/anodizedos/grub.cfg; [ -e "$G" ] || exit 0   # the live stick and a system that is still being installed
+U=$(sed -n 's/^search .*--fs-uuid.* \([0-9a-f]\{8\}-[0-9a-f-]*\)$/\1/p' "$G" | head -1); [ -n "$U" ] || U=$(findmnt -no UUID /); [ -n "$U" ] || { echo "update-grub: which disk is this? Nothing changed" >&2; exit 0; }
+n=; o=; for v in $(cd /boot; ls vmlinux-*anodizedos* 2>/dev/null | sed 's/^vmlinux-//' | sort -rV); do
+  [ -s "/boot/initrd.img-$v" ] && [ -d "/usr/lib/modules/$v/kernel" ] || continue   # not complete: do not start from it
+  if [ -z "$n" ]; then n=$v; elif [ -z "$o" ]; then o=$v; fi
+done
+[ -n "$n" ] || { echo "update-grub: no complete kernel found, nothing changed" >&2; exit 0; }
+link() { ln -sfn "boot/vmlinux-$1" "/vmlinux$2.n"; mv -fT "/vmlinux$2.n" "/vmlinux$2"; ln -sfn "boot/initrd.img-$1" "/initrd.img$2.n"; mv -fT "/initrd.img$2.n" "/initrd.img$2"; }
+link "$n" ""; if [ -n "$o" ]; then link "$o" .old; else rm -f /vmlinux.old /initrd.img.old; fi
+{ sed "s/@UUID@/$U/g" "$A"; [ ! -r /etc/anodizedos/grub-extra.cfg ] || cat /etc/anodizedos/grub-extra.cfg; } > "$G.n"; grep -q "$U" "$G.n" && mv -f "$G.n" "$G"; sync
+echo "start menu: $n${o:+, and before it $o}"

@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Connect to Server…
+Name[nl]=Verbind met server…
+Icon=network-server-symbolic
+Exec=anodizedos-verbind
+Categories=X-P;

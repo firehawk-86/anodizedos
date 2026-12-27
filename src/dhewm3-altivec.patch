@@ -1,0 +1,2529 @@
+--- a/neo/idlib/math/Simd_AltiVec.cpp	2026-12-26 00:36:15.426129899 +0100
++++ b/neo/idlib/math/Simd_AltiVec.cpp	2026-12-26 01:29:00.808139233 +0100
+@@ -31,6 +31,13 @@
+ 
+ #include "sys/platform.h"
+ 
++#include "idlib/geometry/DrawVert.h"
++#include "idlib/geometry/JointTransform.h"
++#include "idlib/math/Vector.h"
++#include "idlib/math/Matrix.h"
++#include "idlib/math/Plane.h"
++#include "renderer/Model.h"
++
+ #include "idlib/math/Simd_AltiVec.h"
+ 
+ // Doom3 SIMD Library version 0.5
+@@ -45,11 +52,20 @@
+ //
+ //===============================================================
+ 
+-#if defined(MACOS_X) && defined(__GNUC__) && defined(__ALTIVEC__)
++#if defined(__GNUC__) && defined(__ALTIVEC__) && D3_IS_BIG_ENDIAN
++
++#include <altivec.h>
++#include <stdint.h>
++#undef bool
++#undef pixel
++#undef vector
++#define vector __vector	// the word is not known by itself in strict C++
+ 
+ #ifdef PPC_INTRINSICS
+ 	// for square root estimate instruction
+-	#include <ppc_intrinsics.h>
++	// Apple's ppc_intrinsics.h does not exist here: the two that are used
++	static inline double __frsqrte( double b ) { double r; __asm__( "frsqrte %0,%1" : "=d" ( r ) : "d" ( b ) ); return r; }
++	static inline double __fsel( double a, double c, double b ) { double r; __asm__( "fsel %0,%1,%2,%3" : "=d" ( r ) : "d" ( a ), "d" ( c ), "d" ( b ) ); return r; }
+ #endif
+ 
+ // Data struct sizes
+@@ -67,8 +83,8 @@
+ #define IDVEC4_OFFSET 4
+ 
+ // Alignment tests
+-#define IS_16BYTE_ALIGNED( x ) ( ( (unsigned int)&x & 0x0F ) == 0 )
+-#define NOT_16BYTE_ALIGNED( x ) ( ( (unsigned int)&x & 0x0F) != 0 )
++#define IS_16BYTE_ALIGNED( x ) ( ( (uintptr_t)&(x) & 0x0F ) == 0 )
++#define NOT_16BYTE_ALIGNED( x ) ( ( (uintptr_t)&(x) & 0x0F) != 0 )
+ 
+ // Aligned storing floats
+ #define ALIGNED_STORE2( ADDR, V0, V1 )			\
+@@ -120,8 +136,8 @@
+ 	vector float ULStoreMacro1 = vec_ld( 0, ADDR );		\
+ 	vector float ULStoreMacro2 = vec_ld( 31, ADDR );	\
+ 	/* generate permute vector and mask	*/				\
+-	vector unsigned char ULStoreMacroPerm = vec_sub( vec_lvsr( 15, ADDR ), (vector unsigned char)(1) ); \
+-	vector unsigned int ULStoreMacroMask = vec_perm( (vector unsigned int)(0), (vector unsigned int)(-1), ULStoreMacroPerm ); \
++	vector unsigned char ULStoreMacroPerm = vec_sub( vec_lvsr( 15, ADDR ), ((vector unsigned char)vec_splats((unsigned char)(1))) ); \
++	vector unsigned int ULStoreMacroMask = vec_perm( ((vector unsigned int)vec_splats((unsigned int)(0))), ((vector unsigned int)vec_splats((unsigned int)(-1))), ULStoreMacroPerm ); \
+ 	/* right rotate input data	*/   \
+ 	V0 = vec_perm( V0, V0, ULStoreMacroPerm );	\
+ 	V1 = vec_perm( V1, V1, ULStoreMacroPerm );	\
+@@ -140,8 +156,8 @@
+ 	vector float ULStoreMacro1 = vec_ld( 0, ADDR );		\
+ 	vector float ULStoreMacro2 = vec_ld( 47, ADDR );	\
+ 	/* generate permute vector and mask	*/				\
+-	vector unsigned char ULStoreMacroPerm = vec_sub( vec_lvsr( 15, ADDR ), (vector unsigned char)(1) ); \
+-	vector unsigned int ULStoreMacroMask = vec_perm( (vector unsigned int)(0), (vector unsigned int)(-1), ULStoreMacroPerm ); \
++	vector unsigned char ULStoreMacroPerm = vec_sub( vec_lvsr( 15, ADDR ), ((vector unsigned char)vec_splats((unsigned char)(1))) ); \
++	vector unsigned int ULStoreMacroMask = vec_perm( ((vector unsigned int)vec_splats((unsigned int)(0))), ((vector unsigned int)vec_splats((unsigned int)(-1))), ULStoreMacroPerm ); \
+ 	/* right rotate input data	*/   \
+ 	V0 = vec_perm( V0, V0, ULStoreMacroPerm );	\
+ 	V1 = vec_perm( V1, V1, ULStoreMacroPerm );	\
+@@ -163,8 +179,8 @@
+ 	vector float ULStoreMacro1 = vec_ld( 0, ADDR );		\
+ 	vector float ULStoreMacro2 = vec_ld( 63, ADDR );	\
+ 	/* generate permute vector and mask	*/				\
+-	vector unsigned char ULStoreMacroPerm = vec_sub( vec_lvsr( 15, ADDR ), (vector unsigned char)(1) ); \
+-	vector unsigned int ULStoreMacroMask = vec_perm( (vector unsigned int)(0), (vector unsigned int)(-1), ULStoreMacroPerm ); \
++	vector unsigned char ULStoreMacroPerm = vec_sub( vec_lvsr( 15, ADDR ), ((vector unsigned char)vec_splats((unsigned char)(1))) ); \
++	vector unsigned int ULStoreMacroMask = vec_perm( ((vector unsigned int)vec_splats((unsigned int)(0))), ((vector unsigned int)vec_splats((unsigned int)(-1))), ULStoreMacroPerm ); \
+ 	/* right rotate input data	*/   \
+ 	V0 = vec_perm( V0, V0, ULStoreMacroPerm );	\
+ 	V1 = vec_perm( V1, V1, ULStoreMacroPerm );	\
+@@ -189,8 +205,8 @@
+ 	vector float ULStoreMacro1 = vec_ld( 0, ADDR );		\
+ 	vector float ULStoreMacro2 = vec_ld( 95, ADDR );	\
+ 	/* generate permute vector and mask	*/				\
+-	vector unsigned char ULStoreMacroPerm = vec_sub( vec_lvsr( 15, ADDR ), (vector unsigned char)(1) ); \
+-	vector unsigned int ULStoreMacroMask = vec_perm( (vector unsigned int)(0), (vector unsigned int)(-1), ULStoreMacroPerm ); \
++	vector unsigned char ULStoreMacroPerm = vec_sub( vec_lvsr( 15, ADDR ), ((vector unsigned char)vec_splats((unsigned char)(1))) ); \
++	vector unsigned int ULStoreMacroMask = vec_perm( ((vector unsigned int)vec_splats((unsigned int)(0))), ((vector unsigned int)vec_splats((unsigned int)(-1))), ULStoreMacroPerm ); \
+ 	/* right rotate input data	*/   \
+ 	V0 = vec_perm( V0, V0, ULStoreMacroPerm );	\
+ 	V1 = vec_perm( V1, V1, ULStoreMacroPerm );	\
+@@ -221,8 +237,8 @@
+ 	vector float ULStoreMacro1 = vec_ld( 0, ADDR );		\
+ 	vector float ULStoreMacro2 = vec_ld( 143, ADDR );	\
+ 	/* generate permute vector and mask	*/				\
+-	vector unsigned char ULStoreMacroPerm = vec_sub( vec_lvsr( 15, ADDR ), (vector unsigned char)(1) ); \
+-	vector unsigned int ULStoreMacroMask = vec_perm( (vector unsigned int)(0), (vector unsigned int)(-1), ULStoreMacroPerm ); \
++	vector unsigned char ULStoreMacroPerm = vec_sub( vec_lvsr( 15, ADDR ), ((vector unsigned char)vec_splats((unsigned char)(1))) ); \
++	vector unsigned int ULStoreMacroMask = vec_perm( ((vector unsigned int)vec_splats((unsigned int)(0))), ((vector unsigned int)vec_splats((unsigned int)(-1))), ULStoreMacroPerm ); \
+ 	/* right rotate input data	*/   \
+ 	V0 = vec_perm( V0, V0, ULStoreMacroPerm );	\
+ 	V1 = vec_perm( V1, V1, ULStoreMacroPerm );	\
+@@ -281,7 +297,7 @@
+ 	printf("%s -- %vd\n", msg, v );
+ }
+ 
+-inline void debugPrintVector( vector bool int v, char *msg ) {
++inline void debugPrintVector( vector __bool int v, char *msg ) {
+ 	printf("%s -- %vi\n", msg, v );
+ }
+ 
+@@ -307,7 +323,7 @@
+   //Get the reciprocal estimate
+   vector float estimate = vec_re( v );
+   //One round of Newton-Raphson refinement
+-  return vec_madd( vec_nmsub( estimate, v, (vector float) (1.0) ), estimate, estimate );
++  return vec_madd( vec_nmsub( estimate, v, ((vector float)vec_splats((float)(1.0))) ), estimate, estimate );
+ }
+ 
+ /*
+@@ -321,10 +337,10 @@
+ // Reciprocal square root estimate of a vector
+ inline vector float ReciprocalSquareRoot( vector float v ) {
+ 	//Get the square root reciprocal estimate
+-	vector float zero = (vector float)(0);
+-	vector float oneHalf = (vector float)(0.5);
+-	vector float one = (vector float)(1.0);
+-	vector float estimate = vec_rsqrte( vec_max( v, (vector float)(FLT_MIN) ) );
++	vector float zero = ((vector float)vec_splats((float)(0)));
++	vector float oneHalf = ((vector float)vec_splats((float)(0.5)));
++	vector float one = ((vector float)vec_splats((float)(1.0)));
++	vector float estimate = vec_rsqrte( vec_max( v, ((vector float)vec_splats((float)(FLT_MIN))) ) );
+ 
+ 	//One round of Newton-Raphson refinement
+ 	vector float estimateSquared = vec_madd( estimate, estimate, zero );
+@@ -343,7 +359,7 @@
+ */
+ // Use reciprocal estimate and multiply to divide a vector
+ inline vector float Divide( vector float a, vector float b ) {
+-   return vec_madd( a, Reciprocal( b ), (vector float)(0) );
++   return vec_madd( a, Reciprocal( b ), ((vector float)vec_splats((float)(0))) );
+ }
+ 
+ /*
+@@ -374,29 +390,29 @@
+ 
+ 	vector float xDivY = Divide( x, y );
+ 	vector float yDivX = Divide( y, x );
+-	vector float zeroVector = (vector float)(0);
++	vector float zeroVector = ((vector float)vec_splats((float)(0)));
+ 
+-	vector bool int vecCmp = vec_cmpgt( vec_abs( y ), vec_abs( x ) );
++	vector __bool int vecCmp = vec_cmpgt( vec_abs( y ), vec_abs( x ) );
+ 	vector float vecA = vec_sel( yDivX, xDivY, vecCmp );
+-	vector bool int vecCmp2 = vec_cmplt( vecA, zeroVector );
+-	vector float vecS = vec_madd( vecA, vecA, (vector float)(0) );
++	vector __bool int vecCmp2 = vec_cmplt( vecA, zeroVector );
++	vector float vecS = vec_madd( vecA, vecA, ((vector float)vec_splats((float)(0))) );
+ 
+ 	// do calculation for S
+-	vector float vecWork1 = vec_madd( (vector float)(0.0028662257f), vecS, (vector float)(-0.0161657367f) );
+-	vecWork1 = vec_madd( vecWork1, vecS, (vector float)(0.0429096138f) );
+-	vecWork1 = vec_madd( vecWork1, vecS, (vector float)(-0.0752896400f) );
+-	vecWork1 = vec_madd( vecWork1, vecS, (vector float)(0.1065626393f) );
+-	vecWork1 = vec_madd( vecWork1, vecS, (vector float)(-0.1420889944f) );
+-	vecWork1 = vec_madd( vecWork1, vecS, (vector float)(0.1999355085f) );
+-	vecWork1 = vec_madd( vecWork1, vecS, (vector float)(-0.3333314528f) );
+-	vecWork1 = vec_madd( vecWork1, vecS, (vector float)(1) );
++	vector float vecWork1 = vec_madd( ((vector float)vec_splats((float)(0.0028662257f))), vecS, ((vector float)vec_splats((float)(-0.0161657367f))) );
++	vecWork1 = vec_madd( vecWork1, vecS, ((vector float)vec_splats((float)(0.0429096138f))) );
++	vecWork1 = vec_madd( vecWork1, vecS, ((vector float)vec_splats((float)(-0.0752896400f))) );
++	vecWork1 = vec_madd( vecWork1, vecS, ((vector float)vec_splats((float)(0.1065626393f))) );
++	vecWork1 = vec_madd( vecWork1, vecS, ((vector float)vec_splats((float)(-0.1420889944f))) );
++	vecWork1 = vec_madd( vecWork1, vecS, ((vector float)vec_splats((float)(0.1999355085f))) );
++	vecWork1 = vec_madd( vecWork1, vecS, ((vector float)vec_splats((float)(-0.3333314528f))) );
++	vecWork1 = vec_madd( vecWork1, vecS, ((vector float)vec_splats((float)(1))) );
+ 
+ 	// get the regular S value
+-	vecS = vec_madd( vecWork1, vecA, (vector float)(0) );
++	vecS = vec_madd( vecWork1, vecA, ((vector float)vec_splats((float)(0))) );
+ 
+ 	// calculate what to return if y > x
+-	vector float negSPlusHalfPI = vec_madd( vecS, (vector float)(-1), (vector float)(0.5f * 3.14159265358979323846f) );
+-	vector float negSMinusHalfPI = vec_madd( vecS, (vector float)(-1), (vector float)(-0.5f * 3.14159265358979323846f) );
++	vector float negSPlusHalfPI = vec_madd( vecS, ((vector float)vec_splats((float)(-1))), ((vector float)vec_splats((float)(0.5f * 3.14159265358979323846f))) );
++	vector float negSMinusHalfPI = vec_madd( vecS, ((vector float)vec_splats((float)(-1))), ((vector float)vec_splats((float)(-0.5f * 3.14159265358979323846f))) );
+ 	vector float modRet = vec_sel( negSPlusHalfPI, negSMinusHalfPI, vecCmp2 );
+ 
+ 	return vec_sel( modRet, vecS, vecCmp );
+@@ -411,24 +427,24 @@
+ ===============
+ */
+ inline vector float VectorSin16( vector float v ) {
+-	vector float zero = (vector float)(0);
++	vector float zero = ((vector float)vec_splats((float)(0)));
+ 
+ #if 0
+ 	// load up half PI and use it to calculate the rest of the values. This is
+ 	// sometimes cheaper than loading them from memory
+ 
+-	vector float halfPI = (vector float) ( 0.5f * 3.14159265358979323846f );
++	vector float halfPI = ((vector float)vec_splats((float)( 0.5f * 3.14159265358979323846f )));
+ 	vector float PI = vec_add( halfPI, halfPI );
+ 	vector float oneandhalfPI = vec_add( PI, halfPI );
+ 	vector float twoPI = vec_add( oneandhalfPI, halfPI );
+ #else
+-	vector float halfPI = (vector float) ( 0.5f * 3.14159265358979323846f );
+-	vector float PI = (vector float)(3.14159265358979323846f);
+-	vector float oneandhalfPI = (vector float)(3.14159265358979323846f + (  0.5f * 3.14159265358979323846f ) );
+-	vector float twoPI = (vector float)( 2.0f * 3.14159265358979323846f);
++	vector float halfPI = ((vector float)vec_splats((float)( 0.5f * 3.14159265358979323846f )));
++	vector float PI = ((vector float)vec_splats((float)(3.14159265358979323846f)));
++	vector float oneandhalfPI = ((vector float)vec_splats((float)(3.14159265358979323846f + (  0.5f * 3.14159265358979323846f ) )));
++	vector float twoPI = ((vector float)vec_splats((float)( 2.0f * 3.14159265358979323846f)));
+ #endif
+ 
+-	vector bool int vecCmp1, vecCmp2, vecCmp3, vecCmp4;
++	vector __bool int vecCmp1, vecCmp2, vecCmp3, vecCmp4;
+ 
+ 	vector float vecMod;
+ 	vector float vecResult;
+@@ -447,7 +463,7 @@
+ 	vecCmp3 = vec_cmpgt( vecResult, oneandhalfPI );
+ 
+ 	// we also want to set a = PI - a everywhere that !(a < PI) and !(a > PI + HALF_PI)
+-	vecCmp4 = vec_and( vec_xor( vecCmp3, (vector bool int)(1) ), vec_xor(  vecCmp1, (vector bool int)(1) ) ); // everywhere that both of those are false
++	vecCmp4 = vec_and( vec_xor( vecCmp3, ((vector __bool int)vec_splats((unsigned int)(1))) ), vec_xor(  vecCmp1, ((vector __bool int)vec_splats((unsigned int)(1))) ) ); // everywhere that both of those are false
+ 
+ 	// these are ones where a < PI and a > HALF_PI so we set a = PI - a
+ 	vecCmp1 = vec_and( vecCmp1, vecCmp2 );
+@@ -459,11 +475,11 @@
+ 
+ 	// calculate answer
+ 	vector float vecASquared = vec_madd( vecResult, vecResult, zero );
+-	vector float vecEst = vec_madd( (vector float)(-2.39e-08f), vecASquared, (vector float)(2.7526e-06f) );
+-	vecEst = vec_madd( vecEst, vecASquared, (vector float)(-1.98409e-04f) );
+-	vecEst = vec_madd( vecEst, vecASquared, (vector float)(8.3333315e-03f) );
+-	vecEst = vec_madd( vecEst, vecASquared, (vector float)(-1.666666664e-01f) );
+-	vecEst = vec_madd( vecEst, vecASquared, (vector float)(1.0f) );
++	vector float vecEst = vec_madd( ((vector float)vec_splats((float)(-2.39e-08f))), vecASquared, ((vector float)vec_splats((float)(2.7526e-06f))) );
++	vecEst = vec_madd( vecEst, vecASquared, ((vector float)vec_splats((float)(-1.98409e-04f))) );
++	vecEst = vec_madd( vecEst, vecASquared, ((vector float)vec_splats((float)(8.3333315e-03f))) );
++	vecEst = vec_madd( vecEst, vecASquared, ((vector float)vec_splats((float)(-1.666666664e-01f))) );
++	vecEst = vec_madd( vecEst, vecASquared, ((vector float)vec_splats((float)(1.0f))) );
+ 	return vec_madd( vecResult, vecEst, zero );
+ }
+ 
+@@ -631,7 +647,7 @@
+ 	constVec = loadSplatUnalignedScalar( &constant );
+ 
+ 	//calculate permute and do first load
+-	permVec = vec_add( vec_lvsl( -1, (int*) &src[i] ), (vector unsigned char)(1) );
++	permVec = vec_add( vec_lvsl( -1, (int*) &src[i] ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 	v1_hi = vec_ld( 0, &src[i] );
+ 
+ 	//vectorize!
+@@ -673,7 +689,7 @@
+ 	register vector float v1_low, v1_hi, v3_low, v3_hi;
+ 	//permute vectors
+ 	register vector unsigned char permVec1, permVec2;
+-	vector unsigned char oneCharVector = (vector unsigned char)(1);
++	vector unsigned char oneCharVector = ((vector unsigned char)vec_splats((unsigned char)(1)));
+ 
+ 	int i;
+ 
+@@ -732,7 +748,7 @@
+ 	register vector float v0_low, v0_hi, v1_low, v1_hi;
+ 	register vector unsigned char permVec;
+ 	register vector float constVec;
+-	vector unsigned char oneCharVector = (vector unsigned char)(1);
++	vector unsigned char oneCharVector = ((vector unsigned char)vec_splats((unsigned char)(1)));
+ 	int i;
+ 
+ 	//handle unaligned at start
+@@ -784,7 +800,7 @@
+ 	//src1
+ 	register vector float v1_low, v1_hi, v3_low, v3_hi;
+ 	register vector unsigned char permVec1, permVec2;
+-	vector unsigned char oneCharVector = (vector unsigned char)(1);
++	vector unsigned char oneCharVector = ((vector unsigned char)vec_splats((unsigned char)(1)));
+ 	int i;
+ 
+ 	//handle unaligned at start
+@@ -839,8 +855,8 @@
+ 	register vector float v0, v0_low, v0_hi, v1_low, v1_hi, v1, v2, v3;
+ 	register vector float constVec;
+ 	register vector unsigned char permVec;
+-	vector unsigned char oneCharVector = (vector unsigned char)(1);
+-	register vector float zeroVector = (vector float)(0.0);
++	vector unsigned char oneCharVector = ((vector unsigned char)vec_splats((unsigned char)(1)));
++	register vector float zeroVector = ((vector float)vec_splats((float)(0.0)));
+ 	int i;
+ 
+ 	// handle unaligned data at start
+@@ -892,8 +908,8 @@
+ 	register vector float v1_low, v1_hi, v3_low, v3_hi;
+ 	//permute vectors
+ 	register vector unsigned char permVec1, permVec2;
+-	register vector float constVec = (vector float)(0.0);
+-	vector unsigned char oneCharVector = (vector unsigned char)(1);
++	register vector float constVec = ((vector float)vec_splats((float)(0.0)));
++	vector unsigned char oneCharVector = ((vector unsigned char)vec_splats((unsigned char)(1)));
+ 	int i;
+ 
+ 	//handle unaligned at start
+@@ -951,7 +967,7 @@
+ 	register vector float v0_low, v0_hi, v1_low, v1_hi;
+ 	register vector unsigned char permVec;
+ 	register vector float constVec;
+-	vector unsigned char oneCharVector = (vector unsigned char)(1);
++	vector unsigned char oneCharVector = ((vector unsigned char)vec_splats((unsigned char)(1)));
+ 	int i;
+ 
+ 	//handle unaligned at start
+@@ -1004,7 +1020,7 @@
+ 	register vector float v1_low, v1_hi, v3_low, v3_hi;
+ 	//permute vectors
+ 	register vector unsigned char permVec1, permVec2;
+-	vector unsigned char oneCharVector = (vector unsigned char)(1);
++	vector unsigned char oneCharVector = ((vector unsigned char)vec_splats((unsigned char)(1)));
+ 	int i;
+ 
+ 	//handle unaligned at start
+@@ -1063,7 +1079,7 @@
+ 	register vector float v0_low, v0_hi, v2_low, v2_hi;
+ 	//permute vectors
+ 	register vector unsigned char permVec1;
+-	vector unsigned char oneCharVector = (vector unsigned char)(1);
++	vector unsigned char oneCharVector = ((vector unsigned char)vec_splats((unsigned char)(1)));
+ 	int i;
+ 
+ 	//handle unaligned at start
+@@ -1119,7 +1135,7 @@
+ 	register vector float v1_low, v1_hi, v3_low, v3_hi;
+ 	//permute vectors
+ 	register vector unsigned char permVec1, permVec2;
+-	vector unsigned char oneCharVector = (vector unsigned char)(1);
++	vector unsigned char oneCharVector = ((vector unsigned char)vec_splats((unsigned char)(1)));
+ 
+ 	int i;
+ 
+@@ -1183,7 +1199,7 @@
+ 	register vector float v0_low, v0_hi, v2_low, v2_hi;
+ 	//permute vectors
+ 	register vector unsigned char permVec1;
+-	vector unsigned char oneCharVector = (vector unsigned char)(1);
++	vector unsigned char oneCharVector = ((vector unsigned char)vec_splats((unsigned char)(1)));
+ 	int i;
+ 
+ 	//handle unaligned at start
+@@ -1240,7 +1256,7 @@
+ 	register vector float v1_low, v1_hi, v3_low, v3_hi;
+ 	//permute vectors
+ 	register vector unsigned char permVec1, permVec2;
+-	vector unsigned char oneCharVector = (vector unsigned char)(1);
++	vector unsigned char oneCharVector = ((vector unsigned char)vec_splats((unsigned char)(1)));
+ 	int i;
+ 
+ 	//unaligned at start
+@@ -1308,18 +1324,18 @@
+ 		const float *addr = src[0].ToFloatPtr();
+ 		float tempVal[4];
+ 		float constVal[4];
+-		register vector float zeroVector = (vector float)(0.0);
++		register vector float zeroVector = ((vector float)vec_splats((float)(0.0)));
+ 		register vector float vecConstX, vecConstY, vecConstZ;
+ 
+ 		// permute vectors
+-		register vector unsigned char permX1 = (vector unsigned char)(0,1,2,3,12,13,14,15,24,25,26,27,28,29,30,31); //last 4 bytes are junk
+-		register vector unsigned char permX2 = (vector unsigned char)(0,1,2,3,4,5,6,7,8,9,10,11,20,21,22,23);
++		register vector unsigned char permX1 = (vector unsigned char){0,1,2,3,12,13,14,15,24,25,26,27,28,29,30,31}; //last 4 bytes are junk
++		register vector unsigned char permX2 = (vector unsigned char){0,1,2,3,4,5,6,7,8,9,10,11,20,21,22,23};
+ 
+-		register vector unsigned char permY1 = (vector unsigned char)(4,5,6,7,16,17,18,19,28,29,30,31,0,1,2,3); //last 4 bytes are junk
+-		register vector unsigned char permY2 = (vector unsigned char)(0,1,2,3,4,5,6,7,8,9,10,11,24,25,26,27);
++		register vector unsigned char permY1 = (vector unsigned char){4,5,6,7,16,17,18,19,28,29,30,31,0,1,2,3}; //last 4 bytes are junk
++		register vector unsigned char permY2 = (vector unsigned char){0,1,2,3,4,5,6,7,8,9,10,11,24,25,26,27};
+ 
+-		register vector unsigned char permZ1 = (vector unsigned char)(8,9,10,11,20,21,22,23,0,1,2,3,4,5,6,7); //last 8 bytes are junk
+-		register vector unsigned char permZ2 = (vector unsigned char)(0,1,2,3,4,5,6,7,16,17,18,19,28,29,30,31);
++		register vector unsigned char permZ1 = (vector unsigned char){8,9,10,11,20,21,22,23,0,1,2,3,4,5,6,7}; //last 8 bytes are junk
++		register vector unsigned char permZ2 = (vector unsigned char){0,1,2,3,4,5,6,7,16,17,18,19,28,29,30,31};
+ 
+ 		int i;
+ 
+@@ -1340,7 +1356,7 @@
+ 		vecConstY = vec_splat( vecLd1, 1 );
+ 		vecConstZ = vec_splat( vecLd1, 2 );
+ 
+-		vector unsigned char permVec = vec_add( vec_lvsl( -1, addr ), (vector unsigned char)(1) );
++		vector unsigned char permVec = vec_add( vec_lvsl( -1, addr ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 		vector float vecOld = vec_ld( 0, addr );
+ 
+ 		// handle unaligned case at beginning
+@@ -1452,7 +1468,7 @@
+ 	}
+ 
+ 	const float *addr = src[i].ToFloatPtr();
+-	vector unsigned char permVec = vec_add( vec_lvsl( -1, addr ), (vector unsigned char)(1) );
++	vector unsigned char permVec = vec_add( vec_lvsl( -1, addr ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 	vector float vecOld = vec_ld( 0, addr );
+ 
+ 	for ( ; i + 7 < count; i += 8 ) {
+@@ -1547,7 +1563,7 @@
+ 		int i;
+ 		register vector float vecConstX, vecConstY, vecConstZ;
+ 		register vector float vecSrcX1, vecSrcY1, vecSrcZ1;
+-		register vector float zeroVector = (vector float)(0.0);
++		register vector float zeroVector = ((vector float)vec_splats((float)(0.0)));
+ 		vector unsigned char vertPerm1, vertPerm2, vertPerm3, vertPerm4;
+ 
+ 		vector unsigned char constPerm = vec_lvsl( 0, constant.ToFloatPtr() );
+@@ -1567,10 +1583,10 @@
+ 
+ 		// every fourth one will have the same alignment. Make sure we've got enough here
+ 		if ( i+3 < count ) {
+-			vertPerm1 = vec_add( vec_lvsl( -1, (float*) src[i].xyz.ToFloatPtr() ), (vector unsigned char)(1) );
+-			vertPerm2 = vec_add( vec_lvsl( -1, (float*) src[i+1].xyz.ToFloatPtr() ), (vector unsigned char)(1) );
+-			vertPerm3 = vec_add( vec_lvsl( -1, (float*) src[i+2].xyz.ToFloatPtr() ), (vector unsigned char)(1) );
+-			vertPerm4 = vec_add( vec_lvsl( -1, (float*) src[i+3].xyz.ToFloatPtr() ), (vector unsigned char)(1) );
++			vertPerm1 = vec_add( vec_lvsl( -1, (float*) src[i].xyz.ToFloatPtr() ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++			vertPerm2 = vec_add( vec_lvsl( -1, (float*) src[i+1].xyz.ToFloatPtr() ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++			vertPerm3 = vec_add( vec_lvsl( -1, (float*) src[i+2].xyz.ToFloatPtr() ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++			vertPerm4 = vec_add( vec_lvsl( -1, (float*) src[i+3].xyz.ToFloatPtr() ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 		}
+ 
+ 		for ( ; i+3 < count; i += 4 ) {
+@@ -1634,7 +1650,7 @@
+ 		int i;
+ 		register vector float vecConstX, vecConstY, vecConstZ;
+ 		register vector float vecSrcX1, vecSrcY1, vecSrcZ1;
+-		register vector float zeroVector = (vector float)(0.0);
++		register vector float zeroVector = ((vector float)vec_splats((float)(0.0)));
+ 		vector unsigned char vertPerm1, vertPerm2, vertPerm3, vertPerm4;
+ 
+ 		vector unsigned char constPerm = vec_lvsl( 0, constant.ToFloatPtr() );
+@@ -1701,7 +1717,7 @@
+ 
+ 		register vector float vecLd1, vecLd2, vecLd3, vecLd4, vecLd5, vecLd6;
+ 		register vector float vecX, vecY, vecZ, vecX2, vecY2, vecZ2;
+-		register vector float zeroVector = (vector float)(0.0);
++		register vector float zeroVector = ((vector float)vec_splats((float)(0.0)));
+ 		register vector float vecConstX, vecConstY, vecConstZ;
+ 		register vector float vecConst3;
+ 
+@@ -1709,14 +1725,14 @@
+ 		float const3 = constant[3];
+ 
+ 		// permute vectors
+-		register vector unsigned char permX1 = (vector unsigned char)(0,1,2,3,12,13,14,15,24,25,26,27,28,29,30,31); //last 4 bytes are junk
+-		register vector unsigned char permX2 = (vector unsigned char)(0,1,2,3,4,5,6,7,8,9,10,11,20,21,22,23);
++		register vector unsigned char permX1 = (vector unsigned char){0,1,2,3,12,13,14,15,24,25,26,27,28,29,30,31}; //last 4 bytes are junk
++		register vector unsigned char permX2 = (vector unsigned char){0,1,2,3,4,5,6,7,8,9,10,11,20,21,22,23};
+ 
+-		register vector unsigned char permY1 = (vector unsigned char)(4,5,6,7,16,17,18,19,28,29,30,31,0,1,2,3); //last 4 bytes are junk
+-		register vector unsigned char permY2 = (vector unsigned char)(0,1,2,3,4,5,6,7,8,9,10,11,24,25,26,27);
++		register vector unsigned char permY1 = (vector unsigned char){4,5,6,7,16,17,18,19,28,29,30,31,0,1,2,3}; //last 4 bytes are junk
++		register vector unsigned char permY2 = (vector unsigned char){0,1,2,3,4,5,6,7,8,9,10,11,24,25,26,27};
+ 
+-		register vector unsigned char permZ1 = (vector unsigned char)(8,9,10,11,20,21,22,23,0,1,2,3,4,5,6,7); //last 8 bytes are junk
+-		register vector unsigned char permZ2 = (vector unsigned char)(0,1,2,3,4,5,6,7,16,17,18,19,28,29,30,31);
++		register vector unsigned char permZ1 = (vector unsigned char){8,9,10,11,20,21,22,23,0,1,2,3,4,5,6,7}; //last 8 bytes are junk
++		register vector unsigned char permZ2 = (vector unsigned char){0,1,2,3,4,5,6,7,16,17,18,19,28,29,30,31};
+ 
+ 		int i;
+ 
+@@ -1739,7 +1755,7 @@
+ 		}
+ 
+ 		const float *addr = src[i].ToFloatPtr();
+-		vector unsigned char permVec = vec_add( vec_lvsl( -1, addr ), (vector unsigned char)(1) );
++		vector unsigned char permVec = vec_add( vec_lvsl( -1, addr ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 		vector float vecOld = vec_ld( 0, addr );
+ 
+ 		for ( ; i+7 < count; i += 8 ) {
+@@ -1824,7 +1840,7 @@
+ 
+ 	vector float vecPlaneLd1, vecPlaneLd2, vecPlaneLd3, vecPlaneLd4;
+ 	vector float vecPlaneLd5, vecPlaneLd6, vecPlaneLd7, vecPlaneLd8;
+-	register vector float zeroVector = (vector float)(0.0);
++	register vector float zeroVector = ((vector float)vec_splats((float)(0.0)));
+ 	register vector float vecConstX, vecConstY, vecConstZ, vecConstI3;
+ 
+ 	constVal[0] = *(constPtr);
+@@ -1849,7 +1865,7 @@
+ 	}
+ 
+ 	const float *srcPtr = src[i].ToFloatPtr();
+-	vector unsigned char permVec = vec_add( vec_lvsl( -1, srcPtr ), (vector unsigned char)(1) );
++	vector unsigned char permVec = vec_add( vec_lvsl( -1, srcPtr ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 	vector float vecOld = vec_ld( 0, srcPtr );
+ 
+ 	for ( ; i+7 < count; i += 8 ) {
+@@ -1947,7 +1963,7 @@
+ 	register vector float vecConstX, vecConstY, vecConstZ, vecConstI3;
+ 	register vector float vecSrcX1, vecSrcY1, vecSrcZ1;
+ 	register vector float vecDest1;
+-	register vector float zeroVector = (vector float)(0.0);
++	register vector float zeroVector = ((vector float)vec_splats((float)(0.0)));
+ 	vector unsigned char vertPerm1, vertPerm2, vertPerm3, vertPerm4;
+ 
+ 	float constVal[4];
+@@ -1977,10 +1993,10 @@
+ 	// every fourth one will have the same alignment, so can store these. Make sure we
+ 	// have enough so we don't run off the end of the array
+ 	if ( i+3 < count ) {
+-			vertPerm1 = vec_add( vec_lvsl( -1, (float*) src[i].xyz.ToFloatPtr() ), (vector unsigned char)(1) );
+-			vertPerm2 = vec_add( vec_lvsl( -1, (float*) src[i+1].xyz.ToFloatPtr() ), (vector unsigned char)(1) );
+-			vertPerm3 = vec_add( vec_lvsl( -1, (float*) src[i+2].xyz.ToFloatPtr() ), (vector unsigned char)(1) );
+-			vertPerm4 = vec_add( vec_lvsl( -1, (float*) src[i+3].xyz.ToFloatPtr() ), (vector unsigned char)(1) );
++			vertPerm1 = vec_add( vec_lvsl( -1, (float*) src[i].xyz.ToFloatPtr() ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++			vertPerm2 = vec_add( vec_lvsl( -1, (float*) src[i+1].xyz.ToFloatPtr() ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++			vertPerm3 = vec_add( vec_lvsl( -1, (float*) src[i+2].xyz.ToFloatPtr() ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++			vertPerm4 = vec_add( vec_lvsl( -1, (float*) src[i+3].xyz.ToFloatPtr() ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 	}
+ 
+ 	for ( ; i+3 < count; i+=4 ) {
+@@ -2056,7 +2072,7 @@
+ 	register vector float vecConstX, vecConstY, vecConstZ, vecConstI3;
+ 	register vector float vecSrcX1, vecSrcY1, vecSrcZ1;
+ 	register vector float vecDest1;
+-	register vector float zeroVector = (vector float)(0.0);
++	register vector float zeroVector = ((vector float)vec_splats((float)(0.0)));
+ 	vector unsigned char vertPerm1, vertPerm2, vertPerm3, vertPerm4;
+ 
+ 	float constVal[4];
+@@ -2146,14 +2162,14 @@
+ 	vector float vecLd7, vecLd8, vecLd9, vecLd10, vecLd11, vecLd12;
+ 	register vector float vecX0, vecY0, vecZ0, vecX1, vecY1, vecZ1;
+ 	register vector float vecX02, vecY02, vecZ02, vecX12, vecY12, vecZ12;
+-	register vector float zeroVector = (vector float)(0.0);
++	register vector float zeroVector = ((vector float)vec_splats((float)(0.0)));
+ 	// permute vectors
+-	register vector unsigned char permX1 = (vector unsigned char)(0,1,2,3,12,13,14,15,24,25,26,27,28,29,30,31); //last 4 bytes are junk
+-	register vector unsigned char permX2 = (vector unsigned char)(0,1,2,3,4,5,6,7,8,9,10,11,20,21,22,23);
+-	register vector unsigned char permY1 = (vector unsigned char)(4,5,6,7,16,17,18,19,28,29,30,31,0,1,2,3); //last 4 bytes are junk
+-	register vector unsigned char permY2 = (vector unsigned char)(0,1,2,3,4,5,6,7,8,9,10,11,24,25,26,27);
+-	register vector unsigned char permZ1 = (vector unsigned char)(8,9,10,11,20,21,22,23,0,1,2,3,4,5,6,7); //last 8 bytes are junk
+-	register vector unsigned char permZ2 = (vector unsigned char)(0,1,2,3,4,5,6,7,16,17,18,19,28,29,30,31);
++	register vector unsigned char permX1 = (vector unsigned char){0,1,2,3,12,13,14,15,24,25,26,27,28,29,30,31}; //last 4 bytes are junk
++	register vector unsigned char permX2 = (vector unsigned char){0,1,2,3,4,5,6,7,8,9,10,11,20,21,22,23};
++	register vector unsigned char permY1 = (vector unsigned char){4,5,6,7,16,17,18,19,28,29,30,31,0,1,2,3}; //last 4 bytes are junk
++	register vector unsigned char permY2 = (vector unsigned char){0,1,2,3,4,5,6,7,8,9,10,11,24,25,26,27};
++	register vector unsigned char permZ1 = (vector unsigned char){8,9,10,11,20,21,22,23,0,1,2,3,4,5,6,7}; //last 8 bytes are junk
++	register vector unsigned char permZ2 = (vector unsigned char){0,1,2,3,4,5,6,7,16,17,18,19,28,29,30,31};
+ 
+ 	// handle unaligned case at beginning
+ 	for ( i = 0 ; NOT_16BYTE_ALIGNED( dst[i] ) && ( i < count ); i++ ) {
+@@ -2162,8 +2178,8 @@
+ 
+ 	const float *src0Ptr = src0[i].ToFloatPtr();
+ 	const float *src1Ptr = src1[i].ToFloatPtr();
+-	vector unsigned char permVec1 = vec_add( vec_lvsl( -1, src0Ptr ), (vector unsigned char)(1) );
+-	vector unsigned char permVec2 = vec_add( vec_lvsl( -1, src1Ptr ), (vector unsigned char)(1) );
++	vector unsigned char permVec1 = vec_add( vec_lvsl( -1, src0Ptr ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++	vector unsigned char permVec2 = vec_add( vec_lvsl( -1, src1Ptr ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 	vector float vecOld0 = vec_ld( 0, src0Ptr );
+ 	vector float vecOld1 = vec_ld( 0, src1Ptr );
+ 
+@@ -2277,13 +2293,13 @@
+ 	register vector float v1_low, v1_hi, v3_low, v3_hi;
+ 	//permute vectors
+ 	register vector unsigned char permVec1, permVec2;
+-	vector unsigned char oneCharVector = (vector unsigned char)(1);
++	vector unsigned char oneCharVector = ((vector unsigned char)vec_splats((unsigned char)(1)));
+ 
+ 	int i = 0;
+ 
+-	 runningTotal1 = (vector float)(0.0);
+-	 runningTotal2 = (vector float)(0.0);
+-	 zeroVector = (vector float)(0.0);
++	 runningTotal1 = ((vector float)vec_splats((float)(0.0)));
++	 runningTotal2 = ((vector float)vec_splats((float)(0.0)));
++	 zeroVector = ((vector float)vec_splats((float)(0.0)));
+ 
+ 	if ( count >= 8 ) {
+ 		//calculate permute and do loads
+@@ -2348,13 +2364,13 @@
+ //#define OPER(X) dst[(X)] = src0[(X)] > constant;
+ 
+ 	register vector float v0, v1, v2, v3;
+-	register vector bool int vr1, vr2, vr3, vr4;
+-	register vector bool short vs1, vs2;
++	register vector __bool int vr1, vr2, vr3, vr4;
++	register vector __bool short vs1, vs2;
+ 	register vector float v0_low, v0_hi, v1_low, v1_hi, v2_low, v2_hi, v3_low, v3_hi;
+ 	register vector unsigned char vc1;
+-	register vector bool char vbc1;
++	register vector __bool char vbc1;
+ 	register vector float constVec;
+-	register vector unsigned char oneVector = (vector unsigned char)(1);
++	register vector unsigned char oneVector = ((vector unsigned char)vec_splats((unsigned char)(1)));
+ 	register vector unsigned char permVec;
+ 	int i;
+ 
+@@ -2426,9 +2442,9 @@
+ //#define OPER(X) dst[(X)] |= ( src0[(X)] > constant ) << bitNum;
+ 
+ 	// Temp vector registers
+-	register vector bool int vtbi0, vtbi1, vtbi2, vtbi3;
+-	register vector bool short vtbs0, vtbs1;
+-	register vector bool char vtbc0;
++	register vector __bool int vtbi0, vtbi1, vtbi2, vtbi3;
++	register vector __bool short vtbs0, vtbs1;
++	register vector __bool char vtbc0;
+ 	register vector unsigned char vtuc0;
+ 	register vector unsigned char permVec, permVec2;
+ 
+@@ -2442,7 +2458,7 @@
+ 	// constant vector
+ 	register vector float constVec;
+ 	// all one's
+-	register vector unsigned char oneVector = (vector unsigned char)(1);
++	register vector unsigned char oneVector = ((vector unsigned char)vec_splats((unsigned char)(1)));
+ 	int i = 0;
+ 
+ 	//handle unaligned at start
+@@ -2523,13 +2539,13 @@
+ void VPCALL idSIMD_AltiVec::CmpGE( byte *dst, const float *src0, const float constant, const int count ) {
+ 
+ 	register vector float v0, v1, v2, v3;
+-	register vector bool int vr1, vr2, vr3, vr4;
+-	register vector bool short vs1, vs2;
++	register vector __bool int vr1, vr2, vr3, vr4;
++	register vector __bool short vs1, vs2;
+ 	register vector float v0_low, v0_hi, v1_low, v1_hi, v2_low, v2_hi, v3_low, v3_hi;
+ 	register vector unsigned char vc1;
+-	register vector bool char vbc1;
++	register vector __bool char vbc1;
+ 	register vector float constVec;
+-	register vector unsigned char oneVector = (vector unsigned char)(1);
++	register vector unsigned char oneVector = ((vector unsigned char)vec_splats((unsigned char)(1)));
+ 	register vector unsigned char permVec;
+ 	int i = 0;
+ 
+@@ -2597,9 +2613,9 @@
+ ============
+ */
+ void VPCALL idSIMD_AltiVec::CmpGE( byte *dst, const byte bitNum, const float *src0, const float constant, const int count ) {
+-	register vector bool int vtbi0, vtbi1, vtbi2, vtbi3;
+-	register vector bool short vtbs0, vtbs1;
+-	register vector bool char vtbc0;
++	register vector __bool int vtbi0, vtbi1, vtbi2, vtbi3;
++	register vector __bool short vtbs0, vtbs1;
++	register vector __bool char vtbc0;
+ 	register vector unsigned char vtuc0;
+ 	register vector unsigned char permVec, permVec2;
+ 
+@@ -2613,7 +2629,7 @@
+ 	// constant vector
+ 	register vector float constVec;
+ 	// all one's
+-	register vector unsigned char oneVector = (vector unsigned char)(1);
++	register vector unsigned char oneVector = ((vector unsigned char)vec_splats((unsigned char)(1)));
+ 	int i = 0;
+ 
+ 	//handle unaligned at start
+@@ -2695,13 +2711,13 @@
+ void VPCALL idSIMD_AltiVec::CmpLT( byte *dst, const float *src0, const float constant, const int count ) {
+ //#define OPER(X) dst[(X)] = src0[(X)] < constant;
+ 	register vector float v0, v1, v2, v3;
+-	register vector bool int vr1, vr2, vr3, vr4;
+-	register vector bool short vs1, vs2;
++	register vector __bool int vr1, vr2, vr3, vr4;
++	register vector __bool short vs1, vs2;
+ 	register vector float v0_low, v0_hi, v1_low, v1_hi, v2_low, v2_hi, v3_low, v3_hi;
+ 	register vector unsigned char vc1;
+-	register vector bool char vbc1;
++	register vector __bool char vbc1;
+ 	register vector float constVec;
+-	register vector unsigned char oneVector = (vector unsigned char)(1);
++	register vector unsigned char oneVector = ((vector unsigned char)vec_splats((unsigned char)(1)));
+ 	register vector unsigned char permVec;
+ 	int i = 0;
+ 
+@@ -2770,9 +2786,9 @@
+ */
+ void VPCALL idSIMD_AltiVec::CmpLT( byte *dst, const byte bitNum, const float *src0, const float constant, const int count ) {
+ //#define OPER(X) dst[(X)] |= ( src0[(X)] < constant ) << bitNum;
+-	register vector bool int vtbi0, vtbi1, vtbi2, vtbi3;
+-	register vector bool short vtbs0, vtbs1;
+-	register vector bool char vtbc0;
++	register vector __bool int vtbi0, vtbi1, vtbi2, vtbi3;
++	register vector __bool short vtbs0, vtbs1;
++	register vector __bool char vtbc0;
+ 	register vector unsigned char vtuc0;
+ 	register vector unsigned char permVec, permVec2;
+ 
+@@ -2786,7 +2802,7 @@
+ 	// constant vector
+ 	register vector float constVec;
+ 	// all one's
+-	register vector unsigned char oneVector = (vector unsigned char)(1);
++	register vector unsigned char oneVector = ((vector unsigned char)vec_splats((unsigned char)(1)));
+ 	int i = 0;
+ 
+ 	//handle unaligned at start
+@@ -2869,13 +2885,13 @@
+ void VPCALL idSIMD_AltiVec::CmpLE( byte *dst, const float *src0, const float constant, const int count ) {
+ //#define OPER(X) dst[(X)] = src0[(X)] <= constant;
+ 	register vector float v0, v1, v2, v3;
+-	register vector bool int vr1, vr2, vr3, vr4;
+-	register vector bool short vs1, vs2;
++	register vector __bool int vr1, vr2, vr3, vr4;
++	register vector __bool short vs1, vs2;
+ 	register vector float v0_low, v0_hi, v1_low, v1_hi, v2_low, v2_hi, v3_low, v3_hi;
+ 	register vector unsigned char vc1;
+-	register vector bool char vbc1;
++	register vector __bool char vbc1;
+ 	register vector float constVec;
+-	register vector unsigned char oneVector = (vector unsigned char)(1);
++	register vector unsigned char oneVector = ((vector unsigned char)vec_splats((unsigned char)(1)));
+ 	register vector unsigned char permVec;
+ 	int i = 0;
+ 
+@@ -2944,9 +2960,9 @@
+ */
+ void VPCALL idSIMD_AltiVec::CmpLE( byte *dst, const byte bitNum, const float *src0, const float constant, const int count ) {
+ //#define OPER(X) dst[(X)] |= ( src0[(X)] <= constant ) << bitNum;
+-	register vector bool int vtbi0, vtbi1, vtbi2, vtbi3;
+-	register vector bool short vtbs0, vtbs1;
+-	register vector bool char vtbc0;
++	register vector __bool int vtbi0, vtbi1, vtbi2, vtbi3;
++	register vector __bool short vtbs0, vtbs1;
++	register vector __bool char vtbc0;
+ 	register vector unsigned char vtuc0;
+ 	register vector unsigned char permVec, permVec2;
+ 
+@@ -2960,7 +2976,7 @@
+ 	// constant vector
+ 	register vector float constVec;
+ 	// all one's
+-	register vector unsigned char oneVector = (vector unsigned char)(1);
++	register vector unsigned char oneVector = ((vector unsigned char)vec_splats((unsigned char)(1)));
+ 	int i = 0;
+ 
+ 	//handle unaligned at start
+@@ -3047,7 +3063,7 @@
+ 	register vector float maxVec, minVec, tempMin, tempMax;
+ 	register vector unsigned char permVec;
+ 	register vector float v0_low, v0_hi, v1_low, v1_hi;
+-	vector unsigned char oneCharVector = (vector unsigned char)(1);
++	vector unsigned char oneCharVector = ((vector unsigned char)vec_splats((unsigned char)(1)));
+ 	int i = 0;
+ 
+ 	if ( count >= 4 ) {
+@@ -3127,10 +3143,10 @@
+ 
+ 	if ( count > 4 ) {
+ 
+-		vecMin = (vector float)(FLT_MAX);
+-		vecMax = (vector float)(FLT_MIN);
++		vecMin = ((vector float)vec_splats((float)(FLT_MAX)));
++		vecMax = ((vector float)vec_splats((float)(FLT_MIN)));
+ 
+-		vector unsigned char permVec = vec_add( vec_lvsl( -1, srcPtr ), (vector unsigned char)(1) );
++		vector unsigned char permVec = vec_add( vec_lvsl( -1, srcPtr ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 		vector float vecOld = vec_ld( 0, srcPtr );
+ 
+ 		for ( i = 0, j = 0; i+7 < count; i += 8, j += 4) {
+@@ -3218,10 +3234,10 @@
+ 
+ 	if ( count >= 4 ) {
+ 
+-		vecMin = (vector float)(FLT_MAX);
+-		vecMax = (vector float)(FLT_MIN);
++		vecMin = ((vector float)vec_splats((float)(FLT_MAX)));
++		vecMax = ((vector float)vec_splats((float)(FLT_MIN)));
+ 
+-		vector unsigned char permVec = vec_add( vec_lvsl( -1, srcPtr), (vector unsigned char)(1) );
++		vector unsigned char permVec = vec_add( vec_lvsl( -1, srcPtr), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 		vector float vecOld = vec_ld( 0, srcPtr );
+ 
+ 		// 4 elements at a time
+@@ -3315,13 +3331,13 @@
+ 	register vector float vecMin1, vecMin2, vecMax1, vecMax2;
+ 
+ 	if ( count >= 4 ) {
+-		vecMin = (vector float)(FLT_MAX);
+-		vecMax = (vector float)(FLT_MIN);
++		vecMin = ((vector float)vec_splats((float)(FLT_MAX)));
++		vecMax = ((vector float)vec_splats((float)(FLT_MIN)));
+ 
+-		vector unsigned char vertPerm1 = vec_add( vec_lvsl( -1, (float*) src[i].xyz.ToFloatPtr() ), (vector unsigned char)(1) );
+-		vector unsigned char vertPerm2 = vec_add( vec_lvsl( -1, (float*) src[i+1].xyz.ToFloatPtr() ), (vector unsigned char)(1) );
+-		vector unsigned char vertPerm3 = vec_add( vec_lvsl( -1, (float*) src[i+2].xyz.ToFloatPtr() ), (vector unsigned char)(1) );
+-		vector unsigned char vertPerm4 = vec_add( vec_lvsl( -1, (float*) src[i+3].xyz.ToFloatPtr() ), (vector unsigned char)(1) );
++		vector unsigned char vertPerm1 = vec_add( vec_lvsl( -1, (float*) src[i].xyz.ToFloatPtr() ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++		vector unsigned char vertPerm2 = vec_add( vec_lvsl( -1, (float*) src[i+1].xyz.ToFloatPtr() ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++		vector unsigned char vertPerm3 = vec_add( vec_lvsl( -1, (float*) src[i+2].xyz.ToFloatPtr() ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++		vector unsigned char vertPerm4 = vec_add( vec_lvsl( -1, (float*) src[i+3].xyz.ToFloatPtr() ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 
+ 		for ( ; i+3 < count; i += 4) {
+ 			const float *vertPtr = src[i].xyz.ToFloatPtr();
+@@ -3414,8 +3430,8 @@
+ 	register vector float vecMin1, vecMin2, vecMax1, vecMax2;
+ 
+ 	if ( count >= 4 ) {
+-		vecMin = (vector float)(FLT_MAX);
+-		vecMax = (vector float)(FLT_MIN);
++		vecMin = ((vector float)vec_splats((float)(FLT_MAX)));
++		vecMax = ((vector float)vec_splats((float)(FLT_MIN)));
+ 
+ 		for ( ; i+3 < count; i += 4) {
+ 			const float *vertPtr = src[i].xyz.ToFloatPtr();
+@@ -3504,8 +3520,8 @@
+ 
+ 	if ( count >= 4 ) {
+ 
+-		vecMin = (vector float)(FLT_MAX);
+-		vecMax = (vector float)(FLT_MIN);
++		vecMin = ((vector float)vec_splats((float)(FLT_MAX)));
++		vecMax = ((vector float)vec_splats((float)(FLT_MIN)));
+ 
+ 		vector unsigned char vertPerm1;
+ 		vector unsigned char vertPerm2;
+@@ -3518,10 +3534,10 @@
+ 			const float *vertPtr3 = src[indexes[i+2]].xyz.ToFloatPtr();
+ 			const float *vertPtr4 = src[indexes[i+3]].xyz.ToFloatPtr();
+ 
+-			vertPerm1 = vec_add( vec_lvsl( -1, vertPtr ), (vector unsigned char)(1) );
+-			vertPerm2 = vec_add( vec_lvsl( -1, vertPtr2 ), (vector unsigned char)(1) );
+-			vertPerm3 = vec_add( vec_lvsl( -1, vertPtr3 ), (vector unsigned char)(1) );
+-			vertPerm4 = vec_add( vec_lvsl( -1, vertPtr4 ), (vector unsigned char)(1) );
++			vertPerm1 = vec_add( vec_lvsl( -1, vertPtr ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++			vertPerm2 = vec_add( vec_lvsl( -1, vertPtr2 ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++			vertPerm3 = vec_add( vec_lvsl( -1, vertPtr3 ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++			vertPerm4 = vec_add( vec_lvsl( -1, vertPtr4 ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 
+ 			v0 = vec_ld( 0, vertPtr );
+ 			v1 = vec_ld( 15, vertPtr );
+@@ -3610,8 +3626,8 @@
+ 
+ 	if ( count >= 4 ) {
+ 
+-		vecMin = (vector float)(FLT_MAX);
+-		vecMax = (vector float)(FLT_MIN);
++		vecMin = ((vector float)vec_splats((float)(FLT_MAX)));
++		vecMax = ((vector float)vec_splats((float)(FLT_MIN)));
+ 
+ 		vector unsigned char vertPerm1;
+ 		vector unsigned char vertPerm2;
+@@ -3701,7 +3717,7 @@
+ 	register vector float v0, v1, v2, v3, v4, v5;
+ 	register vector unsigned char permVec;
+ 	register vector float v0_low, v0_hi, v1_low, v1_hi;
+-	vector unsigned char oneVector = (vector unsigned char)(1);
++	vector unsigned char oneVector = ((vector unsigned char)vec_splats((unsigned char)(1)));
+ 	register vector float minVec, maxVec;
+ 	int i = 0;
+ 
+@@ -3758,7 +3774,7 @@
+ 	register vector unsigned char permVec;
+ 	register vector float v0_low, v0_hi, v1_low, v1_hi;
+ 	register vector float constVec;
+-	vector unsigned char oneVector = (vector unsigned char)(1);
++	vector unsigned char oneVector = ((vector unsigned char)vec_splats((unsigned char)(1)));
+ 	int i = 0;
+ 
+ 	//handle unaligned at start
+@@ -3807,7 +3823,7 @@
+ 	register vector unsigned char permVec;
+ 	register vector float constVec;
+ 	register vector float v0_low, v0_hi, v1_low, v1_hi;
+-	vector unsigned char oneVector = (vector unsigned char)(1);
++	vector unsigned char oneVector = ((vector unsigned char)vec_splats((unsigned char)(1)));
+ 	int i = 0;
+ 
+ 	//handle unaligned at start
+@@ -3882,15 +3898,15 @@
+ 		v0 = vec_ld( 0, &dst[i] );
+ 		v1 = vec_ld( 16, &dst[i] );
+ 
+-		v2 = vec_sub( (vector float)(0), v0 );
+-		v3 = vec_sub( (vector float)(0), v1 );
++		v2 = vec_sub( ((vector float)vec_splats((float)(0))), v0 );
++		v3 = vec_sub( ((vector float)vec_splats((float)(0))), v1 );
+ 
+ 		ALIGNED_STORE2( &dst[i], v2, v3 );
+ 	}
+ 
+ 	for ( ; i < count2; i += 4 ) {
+ 		v0 = vec_ld( 0, &dst[i] );
+-		v1 = vec_sub( (vector float)(0), v0 );
++		v1 = vec_sub( ((vector float)vec_splats((float)(0))), v0 );
+ 		vec_st( v1, 0, &dst[i] );
+ 	}
+ }
+@@ -4015,7 +4031,7 @@
+ 
+ 	register vector float v0, v1, v2, v3;
+ 	register vector float constVec;
+-	register vector float zeroVector = (vector float)(0.0);
++	register vector float zeroVector = ((vector float)vec_splats((float)(0.0)));
+ 	int i = 0;
+ 
+ 	//splat constant into a vector
+@@ -4137,7 +4153,7 @@
+ 	register vector float v0, v1, v2, v3;
+ 	register vector float constVec;
+ 	int i = 0;
+-	register vector float zeroVector = (vector float)(0.0);
++	register vector float zeroVector = ((vector float)vec_splats((float)(0.0)));
+ 
+ 	//splat constant into a vector
+ 	constVec = loadSplatUnalignedScalar( &constant );
+@@ -4188,13 +4204,13 @@
+ 	float tempSum2;
+ 	float tempSum3;
+ 	float tempSum4;
+-	vector float vecSum1 = (vector float)(0.0);
+-	vector float vecSum2 = (vector float)(0.0);
++	vector float vecSum1 = ((vector float)vec_splats((float)(0.0)));
++	vector float vecSum2 = ((vector float)vec_splats((float)(0.0)));
+ 	vector float v0, v1, v2, v3, v4, v5, v6, v7, v8, v9;
+-	vector float zeroVector = (vector float)(0.0);
++	vector float zeroVector = ((vector float)vec_splats((float)(0.0)));
+ 	vector float vecSum3, vecSum4, vecSum5, vecSum6, vecSum7, vecSum8;
+ 
+-	vector unsigned char vecPermX = vec_add( vec_lvsl( -1, &x[0] ), (vector unsigned char)(1) );
++	vector unsigned char vecPermX = vec_add( vec_lvsl( -1, &x[0] ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 
+ 	// unrolled this loop a bit
+ 	for ( i = skip; i+3 < n; i+=4 ) {
+@@ -4211,10 +4227,10 @@
+ 		lptr3 = L[i+2];
+ 		lptr4 = L[i+3];
+ 
+-		vector unsigned char vecPermLptr1 = vec_add( vec_lvsl( -1, lptr ), (vector unsigned char)(1) );
+-		vector unsigned char vecPermLptr2 = vec_add( vec_lvsl( -1, lptr2 ), (vector unsigned char)(1) );
+-		vector unsigned char vecPermLptr3 = vec_add( vec_lvsl( -1, lptr3 ), (vector unsigned char)(1) );
+-		vector unsigned char vecPermLptr4 = vec_add( vec_lvsl( -1, lptr4 ), (vector unsigned char)(1) );
++		vector unsigned char vecPermLptr1 = vec_add( vec_lvsl( -1, lptr ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++		vector unsigned char vecPermLptr2 = vec_add( vec_lvsl( -1, lptr2 ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++		vector unsigned char vecPermLptr3 = vec_add( vec_lvsl( -1, lptr3 ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++		vector unsigned char vecPermLptr4 = vec_add( vec_lvsl( -1, lptr4 ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 
+ 		for ( j = 0 ; j+7 < i; j+=8 ) {
+ 
+@@ -4318,7 +4334,7 @@
+ 		vecSum1 = zeroVector;
+ 		vecSum2 = zeroVector;
+ 		lptr = L[i];
+-		vector unsigned char vecPermLptr = vec_add( vec_lvsl( -1, lptr ), (vector unsigned char)(1) );
++		vector unsigned char vecPermLptr = vec_add( vec_lvsl( -1, lptr ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 
+ 		for ( j = 0 ; j+7 < i; j+=8 ) {
+ 
+@@ -4790,7 +4806,7 @@
+ 	}
+ 
+ 	vector float vecLerp = loadSplatUnalignedScalar( &lerp );
+-	vector float zeroVector = (vector float)(0);
++	vector float zeroVector = ((vector float)vec_splats((float)(0)));
+ 
+ 	for ( i = 0; i+3 < numJoints; i+=4 ) {
+ 		int j = index[i];
+@@ -4808,15 +4824,15 @@
+ 		const float *jointPtr4 = joints[j4].q.ToFloatPtr();
+ 		const float *blendPtr4 = blendJoints[j4].q.ToFloatPtr();
+ 
+-		vector unsigned char permVec = vec_add( vec_lvsl( -1, jointPtr ), (vector unsigned char)(1) );
+-		vector unsigned char permVec2 = vec_add( vec_lvsl( -1, jointPtr2 ), (vector unsigned char)(1) );
+-		vector unsigned char permVec3 = vec_add( vec_lvsl( -1, jointPtr3 ), (vector unsigned char)(1) );
+-		vector unsigned char permVec4 = vec_add( vec_lvsl( -1, jointPtr4 ), (vector unsigned char)(1) );
+-
+-		vector unsigned char permVec5 = vec_add( vec_lvsl( -1, blendPtr ), (vector unsigned char)(1) );
+-		vector unsigned char permVec6 = vec_add( vec_lvsl( -1, blendPtr2 ), (vector unsigned char)(1) );
+-		vector unsigned char permVec7 = vec_add( vec_lvsl( -1, blendPtr3 ), (vector unsigned char)(1) );
+-		vector unsigned char permVec8 = vec_add( vec_lvsl( -1, blendPtr4 ), (vector unsigned char)(1) );
++		vector unsigned char permVec = vec_add( vec_lvsl( -1, jointPtr ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++		vector unsigned char permVec2 = vec_add( vec_lvsl( -1, jointPtr2 ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++		vector unsigned char permVec3 = vec_add( vec_lvsl( -1, jointPtr3 ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++		vector unsigned char permVec4 = vec_add( vec_lvsl( -1, jointPtr4 ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++
++		vector unsigned char permVec5 = vec_add( vec_lvsl( -1, blendPtr ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++		vector unsigned char permVec6 = vec_add( vec_lvsl( -1, blendPtr2 ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++		vector unsigned char permVec7 = vec_add( vec_lvsl( -1, blendPtr3 ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++		vector unsigned char permVec8 = vec_add( vec_lvsl( -1, blendPtr4 ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 
+ 		vector float v0, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11;
+ 		vector float v12, v13, v14, v15, v16;
+@@ -4880,29 +4896,29 @@
+ 		vecToW = vec_mergel( v8, v9 );
+ 
+ 		// calculate cosom
+-		vector float vecCosom = vec_madd( vecFromX, vecToX, (vector float)(0) );
++		vector float vecCosom = vec_madd( vecFromX, vecToX, ((vector float)vec_splats((float)(0))) );
+ 		vecCosom = vec_madd( vecFromY, vecToY, vecCosom );
+ 		vecCosom = vec_madd( vecFromZ, vecToZ, vecCosom );
+ 		vecCosom = vec_madd( vecFromW, vecToW, vecCosom );
+ 
+ 		// if cosom is < 0, negate it and set temp to negated elements in to. otherwise, set temp to
+ 		// to
+-		vector bool int vecCmp, vecCmp2;
++		vector __bool int vecCmp, vecCmp2;
+ 		vecCmp = vec_cmplt( vecCosom, zeroVector );
+ 
+ 		// negate if needed
+-		vecToX = vec_sel( vecToX, vec_madd( vecToX, (vector float)(-1), zeroVector ), vecCmp );
+-		vecToY = vec_sel( vecToY, vec_madd( vecToY, (vector float)(-1), zeroVector ), vecCmp );
+-		vecToZ = vec_sel( vecToZ, vec_madd( vecToZ, (vector float)(-1), zeroVector ), vecCmp );
+-		vecToW = vec_sel( vecToW, vec_madd( vecToW, (vector float)(-1), zeroVector ), vecCmp );
+-		vecCosom = vec_sel( vecCosom, vec_madd( vecCosom, (vector float)(-1), zeroVector ), vecCmp );
++		vecToX = vec_sel( vecToX, vec_madd( vecToX, ((vector float)vec_splats((float)(-1))), zeroVector ), vecCmp );
++		vecToY = vec_sel( vecToY, vec_madd( vecToY, ((vector float)vec_splats((float)(-1))), zeroVector ), vecCmp );
++		vecToZ = vec_sel( vecToZ, vec_madd( vecToZ, ((vector float)vec_splats((float)(-1))), zeroVector ), vecCmp );
++		vecToW = vec_sel( vecToW, vec_madd( vecToW, ((vector float)vec_splats((float)(-1))), zeroVector ), vecCmp );
++		vecCosom = vec_sel( vecCosom, vec_madd( vecCosom, ((vector float)vec_splats((float)(-1))), zeroVector ), vecCmp );
+ 
+ 		// check if we need to calculate scale
+-		vecCmp2 = vec_cmpgt( vec_sub( (vector float)(1), vecCosom ), (vector float)(1e-6f) );
+-		vector float vecScale0 = vec_sub( (vector float)(1), vecLerp );
++		vecCmp2 = vec_cmpgt( vec_sub( ((vector float)vec_splats((float)(1))), vecCosom ), ((vector float)vec_splats((float)(1e-6f))) );
++		vector float vecScale0 = vec_sub( ((vector float)vec_splats((float)(1))), vecLerp );
+ 		vector float vecScale1 = vec_splat( vecLerp, 0 );
+ 
+-		vector float vecWork1 = vec_sub( (vector float)(1), vec_madd( vecCosom, vecCosom, zeroVector ) );
++		vector float vecWork1 = vec_sub( ((vector float)vec_splats((float)(1))), vec_madd( vecCosom, vecCosom, zeroVector ) );
+ 		vector float vecWork2 = ReciprocalSquareRoot( vecWork1 );
+ 		vector float vecWork3 = VectorATan16( vec_madd( vecWork1, vecWork2, zeroVector ), vecCosom );
+ 
+@@ -4976,19 +4992,19 @@
+ 
+ 		v0 = vec_ld( 0, jointVecPtr );
+ 		v1 = vec_ld( 11, jointVecPtr );
+-		vector float vecLd1 = vec_perm( v0, v1, vec_add( vec_lvsl( -1, jointVecPtr ), (vector unsigned char)(1) ) );
++		vector float vecLd1 = vec_perm( v0, v1, vec_add( vec_lvsl( -1, jointVecPtr ), ((vector unsigned char)vec_splats((unsigned char)(1))) ) );
+ 
+ 		v2 = vec_ld( 0, jointVecPtr2 );
+ 		v3 = vec_ld( 11, jointVecPtr2  );
+-		vector float vecLd2 = vec_perm( v2, v3, vec_add( vec_lvsl( -1, jointVecPtr2 ), (vector unsigned char)(1) ) );
++		vector float vecLd2 = vec_perm( v2, v3, vec_add( vec_lvsl( -1, jointVecPtr2 ), ((vector unsigned char)vec_splats((unsigned char)(1))) ) );
+ 
+ 		v4 = vec_ld( 0, jointVecPtr3 );
+ 		v5 = vec_ld( 11, jointVecPtr3 );
+-		vector float vecLd3 = vec_perm( v4, v5, vec_add( vec_lvsl( -1, jointVecPtr3 ), (vector unsigned char)(1) ) );
++		vector float vecLd3 = vec_perm( v4, v5, vec_add( vec_lvsl( -1, jointVecPtr3 ), ((vector unsigned char)vec_splats((unsigned char)(1))) ) );
+ 
+ 		v6 = vec_ld( 0, jointVecPtr4  );
+ 		v7 = vec_ld( 11, jointVecPtr4  );
+-		vector float vecLd4 = vec_perm( v6, v7, vec_add( vec_lvsl( -1, jointVecPtr4 ), (vector unsigned char)(1) ) );
++		vector float vecLd4 = vec_perm( v6, v7, vec_add( vec_lvsl( -1, jointVecPtr4 ), ((vector unsigned char)vec_splats((unsigned char)(1))) ) );
+ 
+ 		vector float vecVecX, vecVecY, vecVecZ;
+ 		vecVecX = vecVecY = vecVecZ = zeroVector;
+@@ -5011,19 +5027,19 @@
+ 
+ 		v0 = vec_ld( 0, blendVecPtr );
+ 		v1 = vec_ld( 11, blendVecPtr );
+-		vector float vecLd5 = vec_perm( v0, v1, vec_add( vec_lvsl( -1, blendVecPtr ), (vector unsigned char)(1) ) );
++		vector float vecLd5 = vec_perm( v0, v1, vec_add( vec_lvsl( -1, blendVecPtr ), ((vector unsigned char)vec_splats((unsigned char)(1))) ) );
+ 
+ 		v2 = vec_ld( 0, blendVecPtr2 );
+ 		v3 = vec_ld( 11, blendVecPtr2  );
+-		vector float vecLd6 = vec_perm( v2, v3, vec_add( vec_lvsl( -1, blendVecPtr2 ), (vector unsigned char)(1) ) );
++		vector float vecLd6 = vec_perm( v2, v3, vec_add( vec_lvsl( -1, blendVecPtr2 ), ((vector unsigned char)vec_splats((unsigned char)(1))) ) );
+ 
+ 		v4 = vec_ld( 0, blendVecPtr3 );
+ 		v5 = vec_ld( 11, blendVecPtr3 );
+-		vector float vecLd7 = vec_perm( v4, v5, vec_add( vec_lvsl( -1, blendVecPtr3 ), (vector unsigned char)(1) ) );
++		vector float vecLd7 = vec_perm( v4, v5, vec_add( vec_lvsl( -1, blendVecPtr3 ), ((vector unsigned char)vec_splats((unsigned char)(1))) ) );
+ 
+ 		v6 = vec_ld( 0, blendVecPtr4  );
+ 		v7 = vec_ld( 11, blendVecPtr4  );
+-		vector float vecLd8 = vec_perm( v6, v7, vec_add( vec_lvsl( -1, blendVecPtr4 ), (vector unsigned char)(1) ) );
++		vector float vecLd8 = vec_perm( v6, v7, vec_add( vec_lvsl( -1, blendVecPtr4 ), ((vector unsigned char)vec_splats((unsigned char)(1))) ) );
+ 
+ 		vector float vecBlendX, vecBlendY, vecBlendZ;
+ 		vecBlendX = vecBlendY = vecBlendZ = zeroVector;
+@@ -5247,8 +5263,8 @@
+ 		float *jointPtr = jointMats[i].ToFloatPtr();
+ 		float *parentPtr = jointMats[parents[i]].ToFloatPtr();
+ 
+-		vector unsigned char permVec = vec_add( vec_lvsl( -1, jointPtr ), (vector unsigned char)(1) );
+-		vector unsigned char permVec2 = vec_add( vec_lvsl( -1, parentPtr ), (vector unsigned char)(1) );
++		vector unsigned char permVec = vec_add( vec_lvsl( -1, jointPtr ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++		vector unsigned char permVec2 = vec_add( vec_lvsl( -1, parentPtr ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 		vector float v0, v1, v2, v3, v4, v5, v6, v7;
+ 
+ 		// we need to load up 12 float elements that make up the Mat
+@@ -5272,7 +5288,7 @@
+ 		vector float vecParentMat2 = vec_perm( v5, v6, permVec2 );
+ 		vector float vecParentMat3 = vec_perm( v6, v7, permVec2 );
+ 
+-		vector float zero = (vector float)(0);
++		vector float zero = ((vector float)vec_splats((float)(0)));
+ 		vector float C1, C2, C3;
+ 
+ 		// matrix multiply
+@@ -5289,7 +5305,7 @@
+ 		C3 = vec_madd( vecJointMat3, vec_splat( vecParentMat3, 2 ), C3 );
+ 
+ 		// do the addition at the end
+-		vector unsigned char permZeroAndLast = (vector unsigned char)(0,1,2,3,4,5,6,7,8,9,10,11,28,29,30,31);
++		vector unsigned char permZeroAndLast = (vector unsigned char){0,1,2,3,4,5,6,7,8,9,10,11,28,29,30,31};
+ 		C1 = vec_add( C1, vec_perm( zero, vecParentMat1, permZeroAndLast ) );
+ 		C2 = vec_add( C2, vec_perm( zero, vecParentMat2, permZeroAndLast ) );
+ 		C3 = vec_add( C3, vec_perm( zero, vecParentMat3, permZeroAndLast ) );
+@@ -5320,8 +5336,8 @@
+ 		float *jointPtr = jointMats[i].ToFloatPtr();
+ 		float *parentPtr = jointMats[parents[i]].ToFloatPtr();
+ 
+-		vector unsigned char permVec = vec_add( vec_lvsl( -1, jointPtr ), (vector unsigned char)(1) );
+-		vector unsigned char permVec2 = vec_add( vec_lvsl( -1, parentPtr ), (vector unsigned char)(1) );
++		vector unsigned char permVec = vec_add( vec_lvsl( -1, jointPtr ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++		vector unsigned char permVec2 = vec_add( vec_lvsl( -1, parentPtr ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 		vector float v0, v1, v2, v3, v4, v5, v6, v7;
+ 
+ 		// we need to load up 12 float elements that make up the Mat
+@@ -5345,11 +5361,11 @@
+ 		vector float vecParentMat2 = vec_perm( v5, v6, permVec2 );
+ 		vector float vecParentMat3 = vec_perm( v6, v7, permVec2 );
+ 
+-		vector float zero = (vector float)(0);
++		vector float zero = ((vector float)vec_splats((float)(0)));
+ 		vector float C1, C2, C3;
+ 
+ 		// do subtraction at the beginning
+-		vector unsigned char permZeroAndLast = (vector unsigned char)(0,1,2,3,4,5,6,7,8,9,10,11,28,29,30,31);
++		vector unsigned char permZeroAndLast = (vector unsigned char){0,1,2,3,4,5,6,7,8,9,10,11,28,29,30,31};
+ 		vecJointMat1 = vec_sub( vecJointMat1, vec_perm( zero, vecParentMat1, permZeroAndLast ) );
+ 		vecJointMat2 = vec_sub( vecJointMat2, vec_perm( zero, vecParentMat2, permZeroAndLast ) );
+ 		vecJointMat3 = vec_sub( vecJointMat3, vec_perm( zero, vecParentMat3, permZeroAndLast ) );
+@@ -5473,28 +5489,28 @@
+ 	// pointers
+ 	const float *planePtr = planes[0].ToFloatPtr();
+ 
+-	vector unsigned int vecShift1 = (vector unsigned int)(0,1,2,3);
+-	vector unsigned int vecShift2 = (vector unsigned int)(4,5,6,7);
+-	vector unsigned int vecFlipBits = (vector unsigned int)(0x0F);
++	vector unsigned int vecShift1 = (vector unsigned int){0,1,2,3};
++	vector unsigned int vecShift2 = (vector unsigned int){4,5,6,7};
++	vector unsigned int vecFlipBits = ((vector unsigned int)vec_splats((unsigned int)(0x0F)));
+ 	vector float vecPlane0, vecPlane1, vecPlane2, vecPlane3;
+-	vector bool int vecCmp1, vecCmp2, vecCmp3, vecCmp4, vecCmp5, vecCmp6, vecCmp7, vecCmp8;
++	vector __bool int vecCmp1, vecCmp2, vecCmp3, vecCmp4, vecCmp5, vecCmp6, vecCmp7, vecCmp8;
+ 	vector unsigned char vecPerm;
+ 	vector float v0, v1, v2, v3, v4, v5, v6, v7;
+-	vector float zeroVector = (vector float)(0);
++	vector float zeroVector = ((vector float)vec_splats((float)(0)));
+ 	vector float vecRadius;
+ 	vector float vecXYZ1, vecXYZ2, vecXYZ3, vecXYZ4;
+ 	vector float vec1Sum1, vec1Sum2, vec1Sum3, vec1Sum4;
+-	vector unsigned char vecPermLast = (vector unsigned char)(0,1,2,3,4,5,6,7,8,9,10,11,16,17,18,19);
+-	vector unsigned char vecPermHalves = (vector unsigned char)(0,1,2,3,4,5,6,7,16,17,18,19,20,21,22,23);
++	vector unsigned char vecPermLast = (vector unsigned char){0,1,2,3,4,5,6,7,8,9,10,11,16,17,18,19};
++	vector unsigned char vecPermHalves = (vector unsigned char){0,1,2,3,4,5,6,7,16,17,18,19,20,21,22,23};
+ 	vector float vecDPlusRadius1, vecDPlusRadius2, vecDPlusRadius3, vecDPlusRadius4;
+ 	vector float vecDMinusRadius1, vecDMinusRadius2, vecDMinusRadius3, vecDMinusRadius4;
+-	vector bool int oneIntVector = (vector bool int)(1);
++	vector __bool int oneIntVector = ((vector __bool int)vec_splats((unsigned int)(1)));
+ 	vector unsigned int vecBitShifted1, vecBitShifted2, vecBitShifted3, vecBitShifted4, vecBitShifted5, vecBitShifted6, vecBitShifted7, vecBitShifted8;
+ 	vector unsigned int vecTotals;
+ 	vector unsigned int tempIntSum;
+ 	vector unsigned char vertPerm1, vertPerm2, vertPerm3, vertPerm4;
+ 
+-	vecPerm = vec_add( vec_lvsl( -1, planePtr ), (vector unsigned char)(1) );
++	vecPerm = vec_add( vec_lvsl( -1, planePtr ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 
+ 	// populate planes
+ 	v0 = vec_ld( 0, planePtr );
+@@ -5533,10 +5549,10 @@
+ 
+ 	// every fourth one will have the same alignment. Make sure we've got enough here
+ 	if ( i+3 < numVerts ) {
+-		vertPerm1 = vec_add( vec_lvsl( -1, (float*) verts[0].xyz.ToFloatPtr() ), (vector unsigned char)(1) );
+-		vertPerm2 = vec_add( vec_lvsl( -1, (float*) verts[1].xyz.ToFloatPtr() ), (vector unsigned char)(1) );
+-		vertPerm3 = vec_add( vec_lvsl( -1, (float*) verts[2].xyz.ToFloatPtr() ), (vector unsigned char)(1) );
+-		vertPerm4 = vec_add( vec_lvsl( -1, (float*) verts[3].xyz.ToFloatPtr() ), (vector unsigned char)(1) );
++		vertPerm1 = vec_add( vec_lvsl( -1, (float*) verts[0].xyz.ToFloatPtr() ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++		vertPerm2 = vec_add( vec_lvsl( -1, (float*) verts[1].xyz.ToFloatPtr() ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++		vertPerm3 = vec_add( vec_lvsl( -1, (float*) verts[2].xyz.ToFloatPtr() ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++		vertPerm4 = vec_add( vec_lvsl( -1, (float*) verts[3].xyz.ToFloatPtr() ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 	}
+ 
+ 
+@@ -5712,28 +5728,28 @@
+ 	// pointers
+ 	const float *planePtr = planes[0].ToFloatPtr();
+ 
+-	vector unsigned int vecShift1 = (vector unsigned int)(0,1,2,3);
+-	vector unsigned int vecShift2 = (vector unsigned int)(4,5,6,7);
+-	vector unsigned int vecFlipBits = (vector unsigned int)(0x0F);
++	vector unsigned int vecShift1 = (vector unsigned int){0,1,2,3};
++	vector unsigned int vecShift2 = (vector unsigned int){4,5,6,7};
++	vector unsigned int vecFlipBits = ((vector unsigned int)vec_splats((unsigned int)(0x0F)));
+ 	vector float vecPlane0, vecPlane1, vecPlane2, vecPlane3;
+-	vector bool int vecCmp1, vecCmp2, vecCmp3, vecCmp4, vecCmp5, vecCmp6, vecCmp7, vecCmp8;
++	vector __bool int vecCmp1, vecCmp2, vecCmp3, vecCmp4, vecCmp5, vecCmp6, vecCmp7, vecCmp8;
+ 	vector unsigned char vecPerm;
+ 	vector float v0, v1, v2, v3, v4, v5, v6, v7;
+-	vector float zeroVector = (vector float)(0);
++	vector float zeroVector = ((vector float)vec_splats((float)(0)));
+ 	vector float vecRadius;
+ 	vector float vecXYZ1, vecXYZ2, vecXYZ3, vecXYZ4;
+ 	vector float vec1Sum1, vec1Sum2, vec1Sum3, vec1Sum4;
+-	vector unsigned char vecPermLast = (vector unsigned char)(0,1,2,3,4,5,6,7,8,9,10,11,16,17,18,19);
+-	vector unsigned char vecPermHalves = (vector unsigned char)(0,1,2,3,4,5,6,7,16,17,18,19,20,21,22,23);
++	vector unsigned char vecPermLast = (vector unsigned char){0,1,2,3,4,5,6,7,8,9,10,11,16,17,18,19};
++	vector unsigned char vecPermHalves = (vector unsigned char){0,1,2,3,4,5,6,7,16,17,18,19,20,21,22,23};
+ 	vector float vecDPlusRadius1, vecDPlusRadius2, vecDPlusRadius3, vecDPlusRadius4;
+ 	vector float vecDMinusRadius1, vecDMinusRadius2, vecDMinusRadius3, vecDMinusRadius4;
+-	vector bool int oneIntVector = (vector bool int)(1);
++	vector __bool int oneIntVector = ((vector __bool int)vec_splats((unsigned int)(1)));
+ 	vector unsigned int vecBitShifted1, vecBitShifted2, vecBitShifted3, vecBitShifted4, vecBitShifted5, vecBitShifted6, vecBitShifted7, vecBitShifted8;
+ 	vector unsigned int vecTotals;
+ 	vector unsigned int tempIntSum;
+ 	vector unsigned char vertPerm1, vertPerm2, vertPerm3, vertPerm4;
+ 
+-	vecPerm = vec_add( vec_lvsl( -1, planePtr ), (vector unsigned char)(1) );
++	vecPerm = vec_add( vec_lvsl( -1, planePtr ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 
+ 	// populate planes
+ 	v0 = vec_ld( 0, planePtr );
+@@ -5934,11 +5950,11 @@
+ 	const float *planePtr = planes[0].ToFloatPtr();
+ 
+ 	vector float vecPlane0, vecPlane1, vecPlane2, vecPlane3, vecPlane4, vecPlane5, vecPlane6, vecPlane7;
+-	vector float zeroVector = (vector float)(0.0);
++	vector float zeroVector = ((vector float)vec_splats((float)(0.0)));
+ 	vector unsigned char vecPerm;
+ 	vector float v0, v1, v2, v3, v4, v5, v6, v7;
+ 
+-	vecPerm = vec_add( vec_lvsl( -1, planePtr ), (vector unsigned char)(1) );
++	vecPerm = vec_add( vec_lvsl( -1, planePtr ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 
+ 	// populate planes
+ 	v0 = vec_ld( 0, planePtr );
+@@ -5988,17 +6004,17 @@
+ 
+ 
+ 	vector float vecXYZ1, vecXYZ2, vecXYZ3, vecXYZ4;
+-	vector bool int oneIntVector = (vector bool int)(1);
++	vector __bool int oneIntVector = ((vector __bool int)vec_splats((unsigned int)(1)));
+ 	vector float vec1Sum1, vec1Sum2, vec2Sum1, vec2Sum2, vec3Sum1, vec3Sum2, vec4Sum1, vec4Sum2;
+-	vector unsigned int vecShift1 = (vector unsigned int)(0, 1, 2, 3 );
+-	vector unsigned int vecShift2 = (vector unsigned int)(4, 5, 0, 0 );
++	vector unsigned int vecShift1 = (vector unsigned int){0, 1, 2, 3};
++	vector unsigned int vecShift2 = (vector unsigned int){4, 5, 0, 0};
+ 
+-	vector bool int vecCmp1, vecCmp2, vecCmp3, vecCmp4, vecCmp5, vecCmp6, vecCmp7, vecCmp8;
++	vector __bool int vecCmp1, vecCmp2, vecCmp3, vecCmp4, vecCmp5, vecCmp6, vecCmp7, vecCmp8;
+ 	vector unsigned int vecBitShifted1, vecBitShifted2, vecBitShifted3, vecBitShifted4;
+ 	vector unsigned int vecBitShifted5, vecBitShifted6, vecBitShifted7, vecBitShifted8;
+-	vector unsigned int vecFlipBits = (vector unsigned int)( 0x3F, 0x3F, 0x3F, 0x3F );
++	vector unsigned int vecFlipBits = (vector unsigned int){0x3F, 0x3F, 0x3F, 0x3F};
+ 	vector unsigned int vecR1, vecR2, vecR3, vecR4;
+-	vector unsigned char permHalves = (vector unsigned char)(0,1,2,3,4,5,6,7,16,17,18,19,20,21,22,23);
++	vector unsigned char permHalves = (vector unsigned char){0,1,2,3,4,5,6,7,16,17,18,19,20,21,22,23};
+ 	vector unsigned char vertPerm1, vertPerm2, vertPerm3, vertPerm4;
+ 	unsigned int vBits[4];
+ 	vector unsigned char vBitPerm = vec_lvsr( 0, &vBits[4] );
+@@ -6006,10 +6022,10 @@
+ 	i = 0;
+ 	// every fourth one will have the same alignment. Make sure we've got enough here
+ 	if ( i+3 < numVerts ) {
+-		vertPerm1 = vec_add( vec_lvsl( -1, (float*) verts[0].xyz.ToFloatPtr() ), (vector unsigned char)(1) );
+-		vertPerm2 = vec_add( vec_lvsl( -1, (float*) verts[1].xyz.ToFloatPtr() ), (vector unsigned char)(1) );
+-		vertPerm3 = vec_add( vec_lvsl( -1, (float*) verts[2].xyz.ToFloatPtr() ), (vector unsigned char)(1) );
+-		vertPerm4 = vec_add( vec_lvsl( -1, (float*) verts[3].xyz.ToFloatPtr() ), (vector unsigned char)(1) );
++		vertPerm1 = vec_add( vec_lvsl( -1, (float*) verts[0].xyz.ToFloatPtr() ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++		vertPerm2 = vec_add( vec_lvsl( -1, (float*) verts[1].xyz.ToFloatPtr() ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++		vertPerm3 = vec_add( vec_lvsl( -1, (float*) verts[2].xyz.ToFloatPtr() ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++		vertPerm4 = vec_add( vec_lvsl( -1, (float*) verts[3].xyz.ToFloatPtr() ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 	}
+ 
+ 
+@@ -6102,25 +6118,25 @@
+ 		vecBitShifted8 = vec_sl( (vector unsigned int)vecCmp8, vecShift2 );
+ 
+ 		//OR them all together (this is the same as adding them, since they're all only 1 bit set)
+-		vecR1 = (vector unsigned int)(0); //zeroIntVector;
++		vecR1 = ((vector unsigned int)vec_splats((unsigned int)(0))); //zeroIntVector;
+ 		vecR1 = vec_add( vecBitShifted1, vec_sld( vecBitShifted1, vecBitShifted1, 8 ) );
+ 		vecR1 = vec_add( vecR1, vec_sld( vecR1, vecR1, 4 ) );
+ 		vecR1 = vec_add(vecR1, vecBitShifted2 );
+ 		vecR1 = vec_or( vecR1, vec_sld( vecBitShifted2, vecBitShifted2, 4 ) );
+ 
+-		vecR2 = (vector unsigned int)(0); //zeroIntVector;
++		vecR2 = ((vector unsigned int)vec_splats((unsigned int)(0))); //zeroIntVector;
+ 		vecR2 = vec_add( vecBitShifted3, vec_sld( vecBitShifted3, vecBitShifted3, 8 ) );
+ 		vecR2 = vec_add( vecR2, vec_sld( vecR2, vecR2, 4 ) );
+ 		vecR2 = vec_add(vecR2, vecBitShifted4 );
+ 		vecR2 = vec_or( vecR2, vec_sld( vecBitShifted4, vecBitShifted4, 4 ) );
+ 
+-		vecR3 = (vector unsigned int)(0); //zeroIntVector;
++		vecR3 = ((vector unsigned int)vec_splats((unsigned int)(0))); //zeroIntVector;
+ 		vecR3 = vec_add( vecBitShifted5, vec_sld( vecBitShifted5, vecBitShifted5, 8 ) );
+ 		vecR3 = vec_add( vecR3, vec_sld( vecR3, vecR3, 4 ) );
+ 		vecR3 = vec_add(vecR3, vecBitShifted6 );
+ 		vecR3 = vec_or( vecR3, vec_sld( vecBitShifted6, vecBitShifted6, 4 ) );
+ 
+-		vecR4 = (vector unsigned int)(0); //zeroIntVector;
++		vecR4 = ((vector unsigned int)vec_splats((unsigned int)(0))); //zeroIntVector;
+ 		vecR4 = vec_add( vecBitShifted7, vec_sld( vecBitShifted7, vecBitShifted7, 8 ) );
+ 		vecR4 = vec_add( vecR4, vec_sld( vecR4, vecR4, 4 ) );
+ 		vecR4 = vec_add(vecR4, vecBitShifted8 );
+@@ -6188,11 +6204,11 @@
+ 	const float *planePtr = planes[0].ToFloatPtr();
+ 
+ 	vector float vecPlane0, vecPlane1, vecPlane2, vecPlane3, vecPlane4, vecPlane5, vecPlane6, vecPlane7;
+-	vector float zeroVector = (vector float)(0.0);
++	vector float zeroVector = ((vector float)vec_splats((float)(0.0)));
+ 	vector unsigned char vecPerm;
+ 	vector float v0, v1, v2, v3, v4, v5, v6, v7;
+ 
+-	vecPerm = vec_add( vec_lvsl( -1, planePtr ), (vector unsigned char)(1) );
++	vecPerm = vec_add( vec_lvsl( -1, planePtr ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 
+ 	// populate planes
+ 	v0 = vec_ld( 0, planePtr );
+@@ -6242,17 +6258,17 @@
+ 
+ 
+ 	vector float vecXYZ1, vecXYZ2, vecXYZ3, vecXYZ4;
+-	vector bool int oneIntVector = (vector bool int)(1);
++	vector __bool int oneIntVector = ((vector __bool int)vec_splats((unsigned int)(1)));
+ 	vector float vec1Sum1, vec1Sum2, vec2Sum1, vec2Sum2, vec3Sum1, vec3Sum2, vec4Sum1, vec4Sum2;
+-	vector unsigned int vecShift1 = (vector unsigned int)(0, 1, 2, 3 );
+-	vector unsigned int vecShift2 = (vector unsigned int)(4, 5, 0, 0 );
++	vector unsigned int vecShift1 = (vector unsigned int){0, 1, 2, 3};
++	vector unsigned int vecShift2 = (vector unsigned int){4, 5, 0, 0};
+ 
+-	vector bool int vecCmp1, vecCmp2, vecCmp3, vecCmp4, vecCmp5, vecCmp6, vecCmp7, vecCmp8;
++	vector __bool int vecCmp1, vecCmp2, vecCmp3, vecCmp4, vecCmp5, vecCmp6, vecCmp7, vecCmp8;
+ 	vector unsigned int vecBitShifted1, vecBitShifted2, vecBitShifted3, vecBitShifted4;
+ 	vector unsigned int vecBitShifted5, vecBitShifted6, vecBitShifted7, vecBitShifted8;
+-	vector unsigned int vecFlipBits = (vector unsigned int)( 0x3F, 0x3F, 0x3F, 0x3F );
++	vector unsigned int vecFlipBits = (vector unsigned int){0x3F, 0x3F, 0x3F, 0x3F};
+ 	vector unsigned int vecR1, vecR2, vecR3, vecR4;
+-	vector unsigned char permHalves = (vector unsigned char)(0,1,2,3,4,5,6,7,16,17,18,19,20,21,22,23);
++	vector unsigned char permHalves = (vector unsigned char){0,1,2,3,4,5,6,7,16,17,18,19,20,21,22,23};
+ 	vector unsigned char vertPerm1, vertPerm2, vertPerm3, vertPerm4;
+ 	unsigned int vBits[4];
+ 	vector unsigned char vBitPerm = vec_lvsr( 0, &vBits[4] );
+@@ -6339,25 +6355,25 @@
+ 		vecBitShifted8 = vec_sl( (vector unsigned int)vecCmp8, vecShift2 );
+ 
+ 		//OR them all together (this is the same as adding them, since they're all only 1 bit set)
+-		vecR1 = (vector unsigned int)(0); //zeroIntVector;
++		vecR1 = ((vector unsigned int)vec_splats((unsigned int)(0))); //zeroIntVector;
+ 		vecR1 = vec_add( vecBitShifted1, vec_sld( vecBitShifted1, vecBitShifted1, 8 ) );
+ 		vecR1 = vec_add( vecR1, vec_sld( vecR1, vecR1, 4 ) );
+ 		vecR1 = vec_add(vecR1, vecBitShifted2 );
+ 		vecR1 = vec_or( vecR1, vec_sld( vecBitShifted2, vecBitShifted2, 4 ) );
+ 
+-		vecR2 = (vector unsigned int)(0); //zeroIntVector;
++		vecR2 = ((vector unsigned int)vec_splats((unsigned int)(0))); //zeroIntVector;
+ 		vecR2 = vec_add( vecBitShifted3, vec_sld( vecBitShifted3, vecBitShifted3, 8 ) );
+ 		vecR2 = vec_add( vecR2, vec_sld( vecR2, vecR2, 4 ) );
+ 		vecR2 = vec_add(vecR2, vecBitShifted4 );
+ 		vecR2 = vec_or( vecR2, vec_sld( vecBitShifted4, vecBitShifted4, 4 ) );
+ 
+-		vecR3 = (vector unsigned int)(0); //zeroIntVector;
++		vecR3 = ((vector unsigned int)vec_splats((unsigned int)(0))); //zeroIntVector;
+ 		vecR3 = vec_add( vecBitShifted5, vec_sld( vecBitShifted5, vecBitShifted5, 8 ) );
+ 		vecR3 = vec_add( vecR3, vec_sld( vecR3, vecR3, 4 ) );
+ 		vecR3 = vec_add(vecR3, vecBitShifted6 );
+ 		vecR3 = vec_or( vecR3, vec_sld( vecBitShifted6, vecBitShifted6, 4 ) );
+ 
+-		vecR4 = (vector unsigned int)(0); //zeroIntVector;
++		vecR4 = ((vector unsigned int)vec_splats((unsigned int)(0))); //zeroIntVector;
+ 		vecR4 = vec_add( vecBitShifted7, vec_sld( vecBitShifted7, vecBitShifted7, 8 ) );
+ 		vecR4 = vec_add( vecR4, vec_sld( vecR4, vecR4, 4 ) );
+ 		vecR4 = vec_add(vecR4, vecBitShifted8 );
+@@ -6434,7 +6450,7 @@
+ 	vector float vecPlane0, vecPlane1, vecPlane2, vecPlane3;
+ 	vector float v0, v1, v2, v3, v4, v5, v6, v7;
+ 	vector unsigned char vecPerm;
+-	vector float zeroVector = (vector float)(0);
++	vector float zeroVector = ((vector float)vec_splats((float)(0)));
+ 
+ 	p0x = *(planePtr + 0);
+ 	p0y = *(planePtr + 1);
+@@ -6446,7 +6462,7 @@
+ 	p1d = *(planePtr + 7);
+ 
+ 	// populate the planes
+-	vecPerm = vec_add( vec_lvsl( -1, planePtr ), (vector unsigned char)(1) );
++	vecPerm = vec_add( vec_lvsl( -1, planePtr ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 	v0 = vec_ld( 0, planePtr );
+ 	v1 = vec_ld( 15, planePtr );
+ 	vecPlane0 = vec_perm( v0, v1, vecPerm );
+@@ -6466,17 +6482,17 @@
+ 	vecPlane3 = vec_mergel( v2, v3 );
+ 
+ 	vector float vecXYZ1, vecXYZ2, vecXYZ3, vecXYZ4;
+-	vector float oneVector = (vector float)(1);
++	vector float oneVector = ((vector float)vec_splats((float)(1)));
+ 
+ 	vector float vecSum1, vecSum2, vecSum1Inv,vecSum2Inv;
+ 
+-	vector bool int vecCmp1, vecCmp2, vecCmp1Inv, vecCmp2Inv;
+-	vector float negTwoVector = (vector float)(-2);
++	vector __bool int vecCmp1, vecCmp2, vecCmp1Inv, vecCmp2Inv;
++	vector float negTwoVector = ((vector float)vec_splats((float)(-2)));
+ 	vector unsigned int vecBitShifted1, vecBitShifted2, vecBitShifted1Inv, vecBitShifted2Inv;
+-	vector unsigned int vecShift = (vector unsigned int)( 0, 1, 0, 1 );
+-	vector unsigned int vecShiftInv = (vector unsigned int)( 2, 3, 2, 3 );
+-	vector unsigned char vecPermFirstThird = (vector unsigned char)(0,1,2,3,8,9,10,11,16,17,18,19,24,25,26,27);
+-	vector bool int oneIntVector = (vector bool int)(1);
++	vector unsigned int vecShift = (vector unsigned int){0, 1, 0, 1};
++	vector unsigned int vecShiftInv = (vector unsigned int){2, 3, 2, 3};
++	vector unsigned char vecPermFirstThird = (vector unsigned char){0,1,2,3,8,9,10,11,16,17,18,19,24,25,26,27};
++	vector __bool int oneIntVector = ((vector __bool int)vec_splats((unsigned int)(1)));
+ 	vector unsigned char vertPerm1, vertPerm2, vertPerm3, vertPerm4;
+ 	unsigned int cullBitVal[4];
+ 	vector unsigned char cullBitPerm = vec_lvsr( 0, &cullBitVal[0] );
+@@ -6484,10 +6500,10 @@
+ 	i = 0;
+ 	// every fourth one will have the same alignment. Make sure we've got enough here
+ 	if ( i+3 < numVerts ) {
+-		vertPerm1 = vec_add( vec_lvsl( -1, (float*) verts[0].xyz.ToFloatPtr() ), (vector unsigned char)(1) );
+-		vertPerm2 = vec_add( vec_lvsl( -1, (float*) verts[1].xyz.ToFloatPtr() ), (vector unsigned char)(1) );
+-		vertPerm3 = vec_add( vec_lvsl( -1, (float*) verts[2].xyz.ToFloatPtr() ), (vector unsigned char)(1) );
+-		vertPerm4 = vec_add( vec_lvsl( -1, (float*) verts[3].xyz.ToFloatPtr() ), (vector unsigned char)(1) );
++		vertPerm1 = vec_add( vec_lvsl( -1, (float*) verts[0].xyz.ToFloatPtr() ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++		vertPerm2 = vec_add( vec_lvsl( -1, (float*) verts[1].xyz.ToFloatPtr() ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++		vertPerm3 = vec_add( vec_lvsl( -1, (float*) verts[2].xyz.ToFloatPtr() ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++		vertPerm4 = vec_add( vec_lvsl( -1, (float*) verts[3].xyz.ToFloatPtr() ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 	}
+ 
+ 
+@@ -6512,14 +6528,14 @@
+ 		vecXYZ4 = vec_perm( v6, v7, vertPerm4 );
+ 
+ 		// like a splat, but only doing halves
+-		vecSum1 = vec_madd( vec_perm( vecXYZ1, vecXYZ2, (vector unsigned char)(0,1,2,3,0,1,2,3,16,17,18,19,16,17,18,19) ), vecPlane0, zeroVector );
+-		vecSum1 = vec_madd( vec_perm( vecXYZ1, vecXYZ2, (vector unsigned char)(4,5,6,7,4,5,6,7,20,21,22,23,20,21,22,23) ) , vecPlane1, vecSum1 );
+-		vecSum1 = vec_madd( vec_perm( vecXYZ1, vecXYZ2, (vector unsigned char)(8,9,10,11,8,9,10,11,24,25,26,27,24,25,26,27) ), vecPlane2, vecSum1 );
++		vecSum1 = vec_madd( vec_perm( vecXYZ1, vecXYZ2, (vector unsigned char){0,1,2,3,0,1,2,3,16,17,18,19,16,17,18,19} ), vecPlane0, zeroVector );
++		vecSum1 = vec_madd( vec_perm( vecXYZ1, vecXYZ2, (vector unsigned char){4,5,6,7,4,5,6,7,20,21,22,23,20,21,22,23} ) , vecPlane1, vecSum1 );
++		vecSum1 = vec_madd( vec_perm( vecXYZ1, vecXYZ2, (vector unsigned char){8,9,10,11,8,9,10,11,24,25,26,27,24,25,26,27} ), vecPlane2, vecSum1 );
+ 		vecSum1 = vec_add( vecSum1, vecPlane3 );
+ 
+-		vecSum2 = vec_madd( vec_perm( vecXYZ3, vecXYZ4, (vector unsigned char)(0,1,2,3,0,1,2,3,16,17,18,19,16,17,18,19) ), vecPlane0, zeroVector );
+-		vecSum2 = vec_madd( vec_perm( vecXYZ3, vecXYZ4, (vector unsigned char)(4,5,6,7,4,5,6,7,20,21,22,23,20,21,22,23) ) , vecPlane1, vecSum2 );
+-		vecSum2 = vec_madd( vec_perm( vecXYZ3, vecXYZ4, (vector unsigned char)(8,9,10,11,8,9,10,11,24,25,26,27,24,25,26,27) ), vecPlane2, vecSum2 );
++		vecSum2 = vec_madd( vec_perm( vecXYZ3, vecXYZ4, (vector unsigned char){0,1,2,3,0,1,2,3,16,17,18,19,16,17,18,19} ), vecPlane0, zeroVector );
++		vecSum2 = vec_madd( vec_perm( vecXYZ3, vecXYZ4, (vector unsigned char){4,5,6,7,4,5,6,7,20,21,22,23,20,21,22,23} ) , vecPlane1, vecSum2 );
++		vecSum2 = vec_madd( vec_perm( vecXYZ3, vecXYZ4, (vector unsigned char){8,9,10,11,8,9,10,11,24,25,26,27,24,25,26,27} ), vecPlane2, vecSum2 );
+ 		vecSum2 = vec_add( vecSum2, vecPlane3 );
+ 
+ 		// store out results
+@@ -6633,7 +6649,7 @@
+ 	vector float vecPlane0, vecPlane1, vecPlane2, vecPlane3;
+ 	vector float v0, v1, v2, v3, v4, v5, v6, v7;
+ 	vector unsigned char vecPerm;
+-	vector float zeroVector = (vector float)(0);
++	vector float zeroVector = ((vector float)vec_splats((float)(0)));
+ 
+ 	p0x = *(planePtr + 0);
+ 	p0y = *(planePtr + 1);
+@@ -6645,7 +6661,7 @@
+ 	p1d = *(planePtr + 7);
+ 
+ 	// populate the planes
+-	vecPerm = vec_add( vec_lvsl( -1, planePtr ), (vector unsigned char)(1) );
++	vecPerm = vec_add( vec_lvsl( -1, planePtr ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 	v0 = vec_ld( 0, planePtr );
+ 	v1 = vec_ld( 15, planePtr );
+ 	vecPlane0 = vec_perm( v0, v1, vecPerm );
+@@ -6665,17 +6681,17 @@
+ 	vecPlane3 = vec_mergel( v2, v3 );
+ 
+ 	vector float vecXYZ1, vecXYZ2, vecXYZ3, vecXYZ4;
+-	vector float oneVector = (vector float)(1);
++	vector float oneVector = ((vector float)vec_splats((float)(1)));
+ 
+ 	vector float vecSum1, vecSum2, vecSum1Inv,vecSum2Inv;
+ 
+-	vector bool int vecCmp1, vecCmp2, vecCmp1Inv, vecCmp2Inv;
+-	vector float negTwoVector = (vector float)(-2);
++	vector __bool int vecCmp1, vecCmp2, vecCmp1Inv, vecCmp2Inv;
++	vector float negTwoVector = ((vector float)vec_splats((float)(-2)));
+ 	vector unsigned int vecBitShifted1, vecBitShifted2, vecBitShifted1Inv, vecBitShifted2Inv;
+-	vector unsigned int vecShift = (vector unsigned int)( 0, 1, 0, 1 );
+-	vector unsigned int vecShiftInv = (vector unsigned int)( 2, 3, 2, 3 );
+-	vector unsigned char vecPermFirstThird = (vector unsigned char)(0,1,2,3,8,9,10,11,16,17,18,19,24,25,26,27);
+-	vector bool int oneIntVector = (vector bool int)(1);
++	vector unsigned int vecShift = (vector unsigned int){0, 1, 0, 1};
++	vector unsigned int vecShiftInv = (vector unsigned int){2, 3, 2, 3};
++	vector unsigned char vecPermFirstThird = (vector unsigned char){0,1,2,3,8,9,10,11,16,17,18,19,24,25,26,27};
++	vector __bool int oneIntVector = ((vector __bool int)vec_splats((unsigned int)(1)));
+ 	vector unsigned char vertPerm1, vertPerm2, vertPerm3, vertPerm4;
+ 	unsigned int cullBitVal[4];
+ 	vector unsigned char cullBitPerm = vec_lvsr( 0, &cullBitVal[0] );
+@@ -6694,14 +6710,14 @@
+ 		vecXYZ4 = vec_ld( 0, vertPtr4 );
+ 
+ 		// like a splat, but only doing halves
+-		vecSum1 = vec_madd( vec_perm( vecXYZ1, vecXYZ2, (vector unsigned char)(0,1,2,3,0,1,2,3,16,17,18,19,16,17,18,19) ), vecPlane0, zeroVector );
+-		vecSum1 = vec_madd( vec_perm( vecXYZ1, vecXYZ2, (vector unsigned char)(4,5,6,7,4,5,6,7,20,21,22,23,20,21,22,23) ) , vecPlane1, vecSum1 );
+-		vecSum1 = vec_madd( vec_perm( vecXYZ1, vecXYZ2, (vector unsigned char)(8,9,10,11,8,9,10,11,24,25,26,27,24,25,26,27) ), vecPlane2, vecSum1 );
++		vecSum1 = vec_madd( vec_perm( vecXYZ1, vecXYZ2, (vector unsigned char){0,1,2,3,0,1,2,3,16,17,18,19,16,17,18,19} ), vecPlane0, zeroVector );
++		vecSum1 = vec_madd( vec_perm( vecXYZ1, vecXYZ2, (vector unsigned char){4,5,6,7,4,5,6,7,20,21,22,23,20,21,22,23} ) , vecPlane1, vecSum1 );
++		vecSum1 = vec_madd( vec_perm( vecXYZ1, vecXYZ2, (vector unsigned char){8,9,10,11,8,9,10,11,24,25,26,27,24,25,26,27} ), vecPlane2, vecSum1 );
+ 		vecSum1 = vec_add( vecSum1, vecPlane3 );
+ 
+-		vecSum2 = vec_madd( vec_perm( vecXYZ3, vecXYZ4, (vector unsigned char)(0,1,2,3,0,1,2,3,16,17,18,19,16,17,18,19) ), vecPlane0, zeroVector );
+-		vecSum2 = vec_madd( vec_perm( vecXYZ3, vecXYZ4, (vector unsigned char)(4,5,6,7,4,5,6,7,20,21,22,23,20,21,22,23) ) , vecPlane1, vecSum2 );
+-		vecSum2 = vec_madd( vec_perm( vecXYZ3, vecXYZ4, (vector unsigned char)(8,9,10,11,8,9,10,11,24,25,26,27,24,25,26,27) ), vecPlane2, vecSum2 );
++		vecSum2 = vec_madd( vec_perm( vecXYZ3, vecXYZ4, (vector unsigned char){0,1,2,3,0,1,2,3,16,17,18,19,16,17,18,19} ), vecPlane0, zeroVector );
++		vecSum2 = vec_madd( vec_perm( vecXYZ3, vecXYZ4, (vector unsigned char){4,5,6,7,4,5,6,7,20,21,22,23,20,21,22,23} ) , vecPlane1, vecSum2 );
++		vecSum2 = vec_madd( vec_perm( vecXYZ3, vecXYZ4, (vector unsigned char){8,9,10,11,8,9,10,11,24,25,26,27,24,25,26,27} ), vecPlane2, vecSum2 );
+ 		vecSum2 = vec_add( vecSum2, vecPlane3 );
+ 
+ 		// store out results
+@@ -6822,21 +6838,21 @@
+ 
+ 	vector float vecN, vecN2, vecN3, vecN4;
+ 	vector float vecWork1, vecWork2, vecWork3, vecWork4, vecWork5, vecWork6, vecWork7, vecWork8;
+-	vector unsigned char vecPerm1 =  (vector unsigned char)(4,5,6,7,8,9,10,11,0,1,2,3,12,13,14,15);
+-	vector unsigned char vecPerm2 = (vector unsigned char)(8,9,10,11,0,1,2,3,4,5,6,7,12,13,14,15);
++	vector unsigned char vecPerm1 =  (vector unsigned char){4,5,6,7,8,9,10,11,0,1,2,3,12,13,14,15};
++	vector unsigned char vecPerm2 = (vector unsigned char){8,9,10,11,0,1,2,3,4,5,6,7,12,13,14,15};
+ 	vector float vecF;
+ 	vector float vecF1, vecF2, vecF3, vecF4;
+-	vector float zeroVector = (vector float)(0);
+-	vector float vecNegOne = (vector float)(-1);
++	vector float zeroVector = ((vector float)vec_splats((float)(0)));
++	vector float vecNegOne = ((vector float)vec_splats((float)(-1)));
+ 	vector float vecSecondHalf, vecFirstHalf, vecSecondHalf2, vecFirstHalf2, vecSecondHalf3, vecFirstHalf3, vecFirstHalf4, vecSecondHalf4;
+ 
+ 	vector unsigned char vecPermA, vecPermA2, vecPermA3, vecPermA4;
+ 	vector unsigned char vecPermB, vecPermB2, vecPermB3, vecPermB4;
+ 	vector unsigned char vecPermC, vecPermC2, vecPermC3, vecPermC4;
+ 
+-	vector unsigned char oneVector = (vector unsigned char)(1);
++	vector unsigned char oneVector = ((vector unsigned char)vec_splats((unsigned char)(1)));
+ 	vector float vecLd1, vecLd2, vecLd3, vecLd4, vecLd5, vecLd6;
+-	vector unsigned char vecPermZeroLast = (vector unsigned char)(0,1,2,3,4,5,6,7,8,9,10,11,16,17,18,19);
++	vector unsigned char vecPermZeroLast = (vector unsigned char){0,1,2,3,4,5,6,7,8,9,10,11,16,17,18,19};
+ 
+ 	const float *xyzPtr = verts[0].xyz.ToFloatPtr();
+ 	float *planePtr = planes[0].ToFloatPtr();
+@@ -7279,22 +7295,22 @@
+ 	vector float vecWork1, vecWork2, vecWork3, vecWork4, vecWork5, vecWork6, vecWork7, vecWork8;
+ 	vector float vecN, vecN2, vecN3, vecN4;
+ 
+-	vector unsigned char vecPermN0 = (vector unsigned char)(8,9,10,11,0,1,2,3,4,5,6,7,12,13,14,15);
+-	vector unsigned char vecPermN1 = (vector unsigned char)(4,5,6,7,8,9,10,11,0,1,2,3,12,13,14,15);
+-	vector unsigned char vecPermT0 = (vector unsigned char)(0,1,2,3,0,1,2,3,0,1,2,3,0,1,2,3);
+-	vector unsigned char vecPermT1 = (vector unsigned char)(8,9,10,11,8,9,10,11,8,9,10,11,8,9,10,11);
+-	vector float zeroVector = (vector float)(0);
++	vector unsigned char vecPermN0 = (vector unsigned char){8,9,10,11,0,1,2,3,4,5,6,7,12,13,14,15};
++	vector unsigned char vecPermN1 = (vector unsigned char){4,5,6,7,8,9,10,11,0,1,2,3,12,13,14,15};
++	vector unsigned char vecPermT0 = (vector unsigned char){0,1,2,3,0,1,2,3,0,1,2,3,0,1,2,3};
++	vector unsigned char vecPermT1 = (vector unsigned char){8,9,10,11,8,9,10,11,8,9,10,11,8,9,10,11};
++	vector float zeroVector = ((vector float)vec_splats((float)(0)));
+ 
+-	vector float vecNegOne = (vector float)(-1.0);
++	vector float vecNegOne = ((vector float)vec_splats((float)(-1.0)));
+ 
+ 	vector float vecStore1, vecStore2, vecStore3;
+-	vector unsigned char vecPermFirstThreeLast = (vector unsigned char)(0,1,2,3,4,5,6,7,8,9,10,11,16,17,18,19);
+-	vector unsigned char vecPermStoreSecond = (vector unsigned char)(4,5,6,7,8,9,10,11,16,17,18,19,20,21,22,23);
+-	vector unsigned char vecPermLeadAndThree = (vector unsigned char)(0,1,2,3,16,17,18,19,20,21,22,23,24,25,26,27);
+-	vector unsigned char vecPermStore2 = (vector unsigned char)(4,5,6,7,8,9,10,11,24,25,26,27,28,29,30,31);
+-	vector unsigned char vecPermStore3 = (vector unsigned char)(4,5,6,7,8,9,10,11,16,17,18,19,20,21,22,23);
+-	vector unsigned char vecPermStore4 = (vector unsigned char)(8,9,10,11,16,17,18,19,20,21,22,23,24,25,26,27);
+-	vector unsigned char vecPermHalves = (vector unsigned char)(0,1,2,3,4,5,6,7,16,17,18,19,20,21,22,23);
++	vector unsigned char vecPermFirstThreeLast = (vector unsigned char){0,1,2,3,4,5,6,7,8,9,10,11,16,17,18,19};
++	vector unsigned char vecPermStoreSecond = (vector unsigned char){4,5,6,7,8,9,10,11,16,17,18,19,20,21,22,23};
++	vector unsigned char vecPermLeadAndThree = (vector unsigned char){0,1,2,3,16,17,18,19,20,21,22,23,24,25,26,27};
++	vector unsigned char vecPermStore2 = (vector unsigned char){4,5,6,7,8,9,10,11,24,25,26,27,28,29,30,31};
++	vector unsigned char vecPermStore3 = (vector unsigned char){4,5,6,7,8,9,10,11,16,17,18,19,20,21,22,23};
++	vector unsigned char vecPermStore4 = (vector unsigned char){8,9,10,11,16,17,18,19,20,21,22,23,24,25,26,27};
++	vector unsigned char vecPermHalves = (vector unsigned char){0,1,2,3,4,5,6,7,16,17,18,19,20,21,22,23};
+ 
+ 	vector float vecLd1, vecLd2, vecLd3;
+ 	vector unsigned char vecPerm0, vecPerm1, vecPerm2, vecPerm3, vecPerm4;
+@@ -7343,7 +7359,7 @@
+ 		v1 = vec_mergeh( v1, v5 );
+ 		v2 = vec_mergeh( v3, zeroVector );
+ 		v2 = vec_mergeh( v1, v2 );
+-		v2 = vec_perm( v2, v2, (vector unsigned char)(4,5,6,7,0,1,2,3,8,9,10,11,0,1,2,3) );
++		v2 = vec_perm( v2, v2, (vector unsigned char){4,5,6,7,0,1,2,3,8,9,10,11,0,1,2,3} );
+ 
+ 		// load second one
+ 		vecPerm0 = vec_lvsl( 0, xyzPtr + ((i+1) * DRAWVERT_OFFSET ) );
+@@ -7369,7 +7385,7 @@
+ 		v1 = vec_mergeh( v1, v5 );
+ 		v3 = vec_mergeh( v4, zeroVector );
+ 		v3 = vec_mergeh( v1, v3 );
+-		v3 = vec_perm( v3, v3, (vector unsigned char)(4,5,6,7,0,1,2,3,8,9,10,11,0,1,2,3) );
++		v3 = vec_perm( v3, v3, (vector unsigned char){4,5,6,7,0,1,2,3,8,9,10,11,0,1,2,3} );
+ 
+ 		// load third one
+ 		vecPerm0 = vec_lvsl( 0, xyzPtr + ((i+2) * DRAWVERT_OFFSET ) );
+@@ -7395,7 +7411,7 @@
+ 		v1 = vec_mergeh( v1, v7 );
+ 		v4 = vec_mergeh( v5, zeroVector );
+ 		v4 = vec_mergeh( v1, v4 );
+-		v4 = vec_perm( v4, v4, (vector unsigned char)(4,5,6,7,0,1,2,3,8,9,10,11,0,1,2,3) );
++		v4 = vec_perm( v4, v4, (vector unsigned char){4,5,6,7,0,1,2,3,8,9,10,11,0,1,2,3} );
+ 
+ 		// load fourth one
+ 		vecPerm0 = vec_lvsl( 0, xyzPtr + ((i+3) * DRAWVERT_OFFSET ) );
+@@ -7421,7 +7437,7 @@
+ 		v1 = vec_mergeh( v1, v8 );
+ 		v5 = vec_mergeh( v6, zeroVector );
+ 		v5 = vec_mergeh( v1, v5 );
+-		v5 = vec_perm( v5, v5, (vector unsigned char)(4,5,6,7,0,1,2,3,8,9,10,11,0,1,2,3) );
++		v5 = vec_perm( v5, v5, (vector unsigned char){4,5,6,7,0,1,2,3,8,9,10,11,0,1,2,3} );
+ 
+ 		// remainder vectors look like b->st[1], a->st[1], c->st[1], a->st[1]
+ 
+@@ -7444,10 +7460,10 @@
+ 		vecD12 = vec_sub( v5, vec_sld( v5, v5, 4 ) );
+ 
+ 		// get permute vectors for loading from dt
+-		vecPerm1 = vec_add( vec_lvsl( -1, (int*) &dominantTris[i].normalizationScale[0] ), (vector unsigned char)(1) );
+-		vecPerm2 = vec_add( vec_lvsl( -1, (int*) &dominantTris[i+1].normalizationScale[0] ), (vector unsigned char)(1) );
+-		vecPerm3 = vec_add( vec_lvsl( -1, (int*) &dominantTris[i+2].normalizationScale[0] ), (vector unsigned char)(1) );
+-		vecPerm4 = vec_add( vec_lvsl( -1, (int*) &dominantTris[i+3].normalizationScale[0] ), (vector unsigned char)(1) );
++		vecPerm1 = vec_add( vec_lvsl( -1, (int*) &dominantTris[i].normalizationScale[0] ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++		vecPerm2 = vec_add( vec_lvsl( -1, (int*) &dominantTris[i+1].normalizationScale[0] ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++		vecPerm3 = vec_add( vec_lvsl( -1, (int*) &dominantTris[i+2].normalizationScale[0] ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++		vecPerm4 = vec_add( vec_lvsl( -1, (int*) &dominantTris[i+3].normalizationScale[0] ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 
+ 		// load S values from dominantTris
+ 		v0 = vec_ld( 0, &dominantTris[i].normalizationScale[0] );
+@@ -7640,7 +7656,7 @@
+ 		// generate vectors to store
+ 		vecStore1 = vec_perm( vecN2, vecT1_2, vecPermFirstThreeLast );
+ 		vecStore2 = vec_perm( vecT1_2, vecT2_2, vecPermStoreSecond );
+-		vecStore3 = vec_perm( vecT2_2, vecLd3, (vector unsigned char)(8,9,10,11,20,21,22,23,24,25,26,27,28,29,30,31) );
++		vecStore3 = vec_perm( vecT2_2, vecLd3, (vector unsigned char){8,9,10,11,20,21,22,23,24,25,26,27,28,29,30,31} );
+ 
+ 		// instead of doing permute, shift it where it needs to be and use vec_ste
+ 		// store out vectors
+@@ -7844,11 +7860,11 @@
+ 	vector float vecF, vecF2;
+ 	vector float vecTemp, vecTemp2, vecTemp3, vecTemp4;
+ 
+-	register vector float zeroVector = (vector float)(0.0);
++	register vector float zeroVector = ((vector float)vec_splats((float)(0.0)));
+ 
+-	vector unsigned char vecPermHalves = (vector unsigned char)(0,1,2,3,4,5,6,7,16,17,18,19,20,21,22,23);
+-	vector unsigned char vecPermLast = (vector unsigned char)(0,1,2,3,4,5,6,7,8,9,10,11,16,17,18,19);
+-	vector unsigned char vecPermSplatFirstWithZero = (vector unsigned char)(0,1,2,3,0,1,2,3,0,1,2,3,16,17,18,19);
++	vector unsigned char vecPermHalves = (vector unsigned char){0,1,2,3,4,5,6,7,16,17,18,19,20,21,22,23};
++	vector unsigned char vecPermLast = (vector unsigned char){0,1,2,3,4,5,6,7,8,9,10,11,16,17,18,19};
++	vector unsigned char vecPermSplatFirstWithZero = (vector unsigned char){0,1,2,3,0,1,2,3,0,1,2,3,16,17,18,19};
+ 	vector unsigned char vecPerm0, vecPerm1, vecPerm2, vecPerm3;
+ 	vector unsigned char storePerm0, storePerm1, storePerm2, storePerm3;
+ 
+@@ -7863,20 +7879,20 @@
+ 
+ 	if ( i+3 < numVerts ) {
+ 		// for loading normal from idDrawVert
+-		vecPerm0 = vec_add( vec_lvsl( -1, addr ), (vector unsigned char)(1) );
+-		vecPerm1 = vec_add( vec_lvsl( -1, addr + ( 1 * DRAWVERT_OFFSET ) ), (vector unsigned char)(1) );
+-		vecPerm2 = vec_add( vec_lvsl( -1, addr + ( 2 * DRAWVERT_OFFSET ) ), (vector unsigned char)(1) );
+-		vecPerm3 = vec_add( vec_lvsl( -1, addr + ( 3 * DRAWVERT_OFFSET ) ), (vector unsigned char)(1) );
++		vecPerm0 = vec_add( vec_lvsl( -1, addr ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++		vecPerm1 = vec_add( vec_lvsl( -1, addr + ( 1 * DRAWVERT_OFFSET ) ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++		vecPerm2 = vec_add( vec_lvsl( -1, addr + ( 2 * DRAWVERT_OFFSET ) ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++		vecPerm3 = vec_add( vec_lvsl( -1, addr + ( 3 * DRAWVERT_OFFSET ) ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 
+ 		// for loading tangents from idDrawVert
+-		vec1T0Perm = vec_add( vec_lvsl( -1, tAddr + ( 0 * DRAWVERT_OFFSET ) ), (vector unsigned char)(1) );
+-		vec1T1Perm = vec_add( vec_lvsl( -1, tAddr + ( 0 * DRAWVERT_OFFSET ) + 3 ), (vector unsigned char)(1) );
+-		vec2T0Perm = vec_add( vec_lvsl( -1, tAddr + ( 1 * DRAWVERT_OFFSET ) ), (vector unsigned char)(1) );
+-		vec2T1Perm = vec_add( vec_lvsl( -1, tAddr + ( 1 * DRAWVERT_OFFSET ) + 3 ), (vector unsigned char)(1) );
+-		vec3T0Perm = vec_add( vec_lvsl( -1, tAddr + ( 2 * DRAWVERT_OFFSET ) ), (vector unsigned char)(1) );
+-		vec3T1Perm = vec_add( vec_lvsl( -1, tAddr + ( 2 * DRAWVERT_OFFSET ) + 3 ), (vector unsigned char)(1) );
+-		vec4T0Perm = vec_add( vec_lvsl( -1, tAddr + ( 3 * DRAWVERT_OFFSET ) ), (vector unsigned char)(1) );
+-		vec4T1Perm = vec_add( vec_lvsl( -1, tAddr + ( 3 * DRAWVERT_OFFSET ) + 3 ), (vector unsigned char)(1) );
++		vec1T0Perm = vec_add( vec_lvsl( -1, tAddr + ( 0 * DRAWVERT_OFFSET ) ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++		vec1T1Perm = vec_add( vec_lvsl( -1, tAddr + ( 0 * DRAWVERT_OFFSET ) + 3 ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++		vec2T0Perm = vec_add( vec_lvsl( -1, tAddr + ( 1 * DRAWVERT_OFFSET ) ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++		vec2T1Perm = vec_add( vec_lvsl( -1, tAddr + ( 1 * DRAWVERT_OFFSET ) + 3 ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++		vec3T0Perm = vec_add( vec_lvsl( -1, tAddr + ( 2 * DRAWVERT_OFFSET ) ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++		vec3T1Perm = vec_add( vec_lvsl( -1, tAddr + ( 2 * DRAWVERT_OFFSET ) + 3 ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++		vec4T0Perm = vec_add( vec_lvsl( -1, tAddr + ( 3 * DRAWVERT_OFFSET ) ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++		vec4T1Perm = vec_add( vec_lvsl( -1, tAddr + ( 3 * DRAWVERT_OFFSET ) + 3 ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 
+ 		// generate permute vectors to store normals
+ 		storePerm0 = vec_lvsr( 0, addr );
+@@ -8318,7 +8334,7 @@
+ 	}
+ }
+ 
+-#if 1
++#ifdef ENABLE_SPECULAR
+ /*
+ ============
+ idSIMD_AltiVec::CreateSpecularTextureCoords
+@@ -8361,15 +8377,15 @@
+ 	vector float v3 = vec_ld( 15, viewOriginPtr );
+ 	vector float vecLightOrigin = vec_perm( v0, v1, permVec );
+ 	vector float vecViewOrigin = vec_perm( v2, v3, permVec2 );
+-	const vector float zeroVector = (vector float)(0);
++	const vector float zeroVector = ((vector float)vec_splats((float)(0)));
+ 	int index;
+ 
+ 	for ( index = 0; index+1 < numVerts; index+=2 ) {
+ 		const float *vertPtr = verts[index].xyz.ToFloatPtr();
+ 		const float *vertPtr2 = verts[index+1].xyz.ToFloatPtr();
+ 
+-		permVec = vec_add( vec_lvsl( -1, vertPtr ), (vector unsigned char)(1) );
+-		permVec2 = vec_add( vec_lvsl( -1, vertPtr2 ), (vector unsigned char)(1) );
++		permVec = vec_add( vec_lvsl( -1, vertPtr ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++		permVec2 = vec_add( vec_lvsl( -1, vertPtr2 ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 
+ 		v0 = vec_ld( 0, vertPtr );
+ 		v1 = vec_ld( 15, vertPtr );
+@@ -8388,14 +8404,14 @@
+ 		vector float vecNormal = vec_perm( v1, v2, permVec );
+ 		vecNormal = vec_sld( vecNormal, vecNormal, 4 );
+ 		const vector float vecTangent0 = vec_perm( v2, v3, permVec );
+-		permVec = vec_add( permVec, (vector unsigned char)(-4) ); //shift permute right 3 elements
++		permVec = vec_add( permVec, ((vector unsigned char)vec_splats((unsigned char)(-4))) ); //shift permute right 3 elements
+ 		const vector float vecTangent1 = vec_perm( v3, v4, permVec );
+ 
+ 		vector float vecXYZ2 = vec_perm( v5, v6, permVec2 );
+ 		vector float vecNormal2 = vec_perm( v6, v7, permVec2 );
+ 		vecNormal2 = vec_sld( vecNormal2, vecNormal2, 4 );
+ 		const vector float vecTangent02 = vec_perm( v7, v8, permVec2 );
+-		permVec2 = vec_add( permVec2, (vector unsigned char)(-4) );
++		permVec2 = vec_add( permVec2, ((vector unsigned char)vec_splats((unsigned char)(-4))) );
+ 		const vector float vecTangent12 = vec_perm( v8, v9, permVec2 );
+ 
+ 		// calculate lightDir
+@@ -8481,14 +8497,14 @@
+ 			vec_ste( vecTC0, 0, &texCoords[index][0] );
+ 			vec_ste( vecTC1, 0, &texCoords[index][1] );
+ 			vec_ste( vecTC2, 0, &texCoords[index][2] );
+-			vec_ste( (vector float)(1.0), 0, &texCoords[index][3] );
++			vec_ste( ((vector float)vec_splats((float)(1.0))), 0, &texCoords[index][3] );
+ 		}
+ 
+ 		if ( used[index+1] ) {
+ 			vec_ste( vecTC3, 0, &texCoords[index+1][0] );
+ 			vec_ste( vecTC4, 0, &texCoords[index+1][1] );
+ 			vec_ste( vecTC5, 0, &texCoords[index+1][2] );
+-			vec_ste( (vector float)(1.0), 0, &texCoords[index+1][3] );
++			vec_ste( ((vector float)vec_splats((float)(1.0))), 0, &texCoords[index+1][3] );
+ 		}
+ 	}
+ 
+@@ -8500,7 +8516,7 @@
+ 
+ 		const float *vertPtr = verts[index].xyz.ToFloatPtr();
+ 
+-		permVec = vec_add( vec_lvsl( -1, vertPtr ), (vector unsigned char)(1) );
++		permVec = vec_add( vec_lvsl( -1, vertPtr ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 
+ 		v0 = vec_ld( 0, vertPtr );
+ 		v1 = vec_ld( 15, vertPtr );
+@@ -8513,7 +8529,7 @@
+ 		vector float vecNormal = vec_perm( v1, v2, permVec );
+ 		vecNormal = vec_sld( vecNormal, vecNormal, 4 );
+ 		const vector float vecTangent0 = vec_perm( v2, v3, permVec );
+-		permVec = vec_add( permVec, (vector unsigned char)(-4) ); //shift permute right 3 elements
++		permVec = vec_add( permVec, ((vector unsigned char)vec_splats((unsigned char)(-4))) ); //shift permute right 3 elements
+ 		const vector float vecTangent1 = vec_perm( v3, v4, permVec );
+ 
+ 		// calculate lightDir
+@@ -8563,7 +8579,7 @@
+ 		vec_ste( vecTC0, 0, &texCoords[index][0] );
+ 		vec_ste( vecTC1, 0, &texCoords[index][1] );
+ 		vec_ste( vecTC2, 0, &texCoords[index][2] );
+-		vec_ste( (vector float)(1.0), 0, &texCoords[index][3] );
++		vec_ste( ((vector float)vec_splats((float)(1.0))), 0, &texCoords[index][3] );
+ 
+ 	}
+ }
+@@ -8585,9 +8601,9 @@
+ 
+ 	register vector float v0, v1, v2, v3, v4, v5, v6, v7;
+ 	register vector unsigned char vecPerm, vecPerm2, vecPerm3, vecPerm4, vecPerm5;
+-	register vector float zeroVector = (vector float)(0.0);
+-	register vector float oneVector = (vector float)(1);
+-	register vector unsigned char vecPermZeroLast = (vector unsigned char)(0,1,2,3,4,5,6,7,8,9,10,11,16,17,18,19);
++	register vector float zeroVector = ((vector float)vec_splats((float)(0.0)));
++	register vector float oneVector = ((vector float)vec_splats((float)(1)));
++	register vector unsigned char vecPermZeroLast = (vector unsigned char){0,1,2,3,4,5,6,7,8,9,10,11,16,17,18,19};
+ 
+ 	const float *lPtr = lightOrigin.ToFloatPtr();
+ 	const float *vPtr;
+@@ -8596,7 +8612,7 @@
+ 	const float *vPtr4;
+ 
+ 	// put values into a vector
+-	vecPerm = vec_add( vec_lvsl( -1, lPtr ), (vector unsigned char)(1) );
++	vecPerm = vec_add( vec_lvsl( -1, lPtr ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 	v0 = vec_ld( 0, lPtr );
+ 	v1 = vec_ld( 15, lPtr );
+ 	v0 = vec_perm( v0, v1, vecPerm );
+@@ -8608,7 +8624,7 @@
+ 			vPtr = verts[i].xyz.ToFloatPtr();
+ 
+ #ifndef DRAWVERT_PADDED
+-			vecPerm2 = vec_add( vec_lvsl( -1, vPtr ), (vector unsigned char)(1) );
++			vecPerm2 = vec_add( vec_lvsl( -1, vPtr ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 			v2 = vec_ld( 0, vPtr );
+ 			v3 = vec_ld( 15, vPtr );
+ 			v7 = vec_perm( v2, v3, vecPerm2 );
+@@ -8630,7 +8646,7 @@
+ 			vPtr2 = verts[i+1].xyz.ToFloatPtr();
+ 
+ #ifndef DRAWVERT_PADDED
+-			vecPerm3 = vec_add( vec_lvsl( -1, vPtr2 ), (vector unsigned char)(1) );
++			vecPerm3 = vec_add( vec_lvsl( -1, vPtr2 ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 			v4 = vec_ld( 0, vPtr2 );
+ 			v5 = vec_ld( 15, vPtr2 );
+ 			v6 = vec_perm( v4, v5, vecPerm3 );
+@@ -8652,7 +8668,7 @@
+ 			vPtr3 = verts[i+2].xyz.ToFloatPtr();
+ 
+ #ifndef DRAWVERT_PADDED
+-			vecPerm4 = vec_add( vec_lvsl( -1, vPtr3 ), (vector unsigned char)(1) );
++			vecPerm4 = vec_add( vec_lvsl( -1, vPtr3 ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 			v1 = vec_ld( 0, vPtr3 );
+ 			v2 = vec_ld( 15, vPtr3 );
+ 			v3 = vec_perm( v1, v2, vecPerm4 );
+@@ -8673,7 +8689,7 @@
+ 		if ( ! vertRemap[i+3] ) {
+ 			vPtr4 = verts[i+3].xyz.ToFloatPtr();
+ #ifndef DRAWVERT_PADDED
+-			vecPerm5 = vec_add( vec_lvsl( -1, vPtr4 ), (vector unsigned char)(1) );
++			vecPerm5 = vec_add( vec_lvsl( -1, vPtr4 ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 			v4 = vec_ld( 0, vPtr4 );
+ 			v5 = vec_ld( 16, vPtr4 );
+ 			v6 = vec_perm( v4, v5, vecPerm5 );
+@@ -8729,9 +8745,9 @@
+ 
+ 	register vector float v0, v1, v2, v3, v4, v5, v6, v7;
+ 	register vector unsigned char vecPerm, vecPerm2, vecPerm3, vecPerm4, vecPerm5;
+-	register vector float zeroVector = (vector float)(0.0);
+-	register vector float oneVector = (vector float)(1);
+-	register vector unsigned char vecPermZeroLast = (vector unsigned char)(0,1,2,3,4,5,6,7,8,9,10,11,16,17,18,19);
++	register vector float zeroVector = ((vector float)vec_splats((float)(0.0)));
++	register vector float oneVector = ((vector float)vec_splats((float)(1)));
++	register vector unsigned char vecPermZeroLast = (vector unsigned char){0,1,2,3,4,5,6,7,8,9,10,11,16,17,18,19};
+ 
+ 	const float *lPtr = lightOrigin.ToFloatPtr();
+ 	const float *vPtr;
+@@ -8740,7 +8756,7 @@
+ 	const float *vPtr4;
+ 
+ 	// put values into a vector
+-	vecPerm = vec_add( vec_lvsl( -1, lPtr ), (vector unsigned char)(1) );
++	vecPerm = vec_add( vec_lvsl( -1, lPtr ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 	v0 = vec_ld( 0, lPtr );
+ 	v1 = vec_ld( 15, lPtr );
+ 	v0 = vec_perm( v0, v1, vecPerm );
+@@ -8751,7 +8767,7 @@
+ 		if ( ! vertRemap[i] ) {
+ 			vPtr = verts[i].xyz.ToFloatPtr();
+ #ifndef DRAWVERT_PADDED
+-			vecPerm2 = vec_add( vec_lvsl( -1, vPtr ), (vector unsigned char)(1) );
++			vecPerm2 = vec_add( vec_lvsl( -1, vPtr ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 			v2 = vec_ld( 0, vPtr );
+ 			v3 = vec_ld( 15, vPtr );
+ 			v7 = vec_perm( v2, v3, vecPerm2 );
+@@ -8772,7 +8788,7 @@
+ 		if ( ! vertRemap[i+1] ) {
+ 			vPtr2 = verts[i+1].xyz.ToFloatPtr();
+ #ifndef DRAWVERT_PADDED
+-			vecPerm3 = vec_add( vec_lvsl( -1, vPtr2 ), (vector unsigned char)(1) );
++			vecPerm3 = vec_add( vec_lvsl( -1, vPtr2 ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 			v4 = vec_ld( 0, vPtr2 );
+ 			v5 = vec_ld( 15, vPtr2 );
+ 			v6 = vec_perm( v4, v5, vecPerm3 );
+@@ -8793,7 +8809,7 @@
+ 		if ( ! vertRemap[i+2] ) {
+ 			vPtr3 = verts[i+2].xyz.ToFloatPtr();
+ #ifndef DRAWVERT_PADDED
+-			vecPerm4 = vec_add( vec_lvsl( -1, vPtr3 ), (vector unsigned char)(1) );
++			vecPerm4 = vec_add( vec_lvsl( -1, vPtr3 ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 			v1 = vec_ld( 0, vPtr3 );
+ 			v2 = vec_ld( 15, vPtr3 );
+ 			v3 = vec_perm( v1, v2, vecPerm4 );
+@@ -8813,7 +8829,7 @@
+ 		if ( ! vertRemap[i+3] ) {
+ 			vPtr4 = verts[i+3].xyz.ToFloatPtr();
+ #ifndef DRAWVERT_PADDED
+-			vecPerm5 = vec_add( vec_lvsl( -1, vPtr4 ), (vector unsigned char)(1) );
++			vecPerm5 = vec_add( vec_lvsl( -1, vPtr4 ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 			v4 = vec_ld( 0, vPtr4 );
+ 			v5 = vec_ld( 16, vPtr4 );
+ 			v6 = vec_perm( v4, v5, vecPerm5 );
+@@ -8879,19 +8895,19 @@
+ 	assert( sizeof(idVec4) == IDVEC4_OFFSET * sizeof(float) );
+ 
+ 	register vector float v0, v1, v2, v3, v4, v5, v6, v7;
+-	register vector float zeroVector = (vector float)(0.0);
+-	register vector float oneVector = (vector float)(1);
+-	register vector unsigned char vecPermThreeOne = (vector unsigned char)(0,1,2,3,4,5,6,7,8,9,10,11,16,17,18,19);
++	register vector float zeroVector = ((vector float)vec_splats((float)(0.0)));
++	register vector float oneVector = ((vector float)vec_splats((float)(1)));
++	register vector unsigned char vecPermThreeOne = (vector unsigned char){0,1,2,3,4,5,6,7,8,9,10,11,16,17,18,19};
+ 	vector unsigned char vertPerm1, vertPerm2, vertPerm3, vertPerm4;
+ 	int i = 0;
+ 
+ #ifndef DRAWVERT_PADDED
+ 	// every fourth one will have the same alignment. Make sure we've got enough here
+ 	if ( i+3 < numVerts ) {
+-		vertPerm1 = vec_add( vec_lvsl( -1, (float*) verts[0].xyz.ToFloatPtr() ), (vector unsigned char)(1) );
+-		vertPerm2 = vec_add( vec_lvsl( -1, (float*) verts[1].xyz.ToFloatPtr() ), (vector unsigned char)(1) );
+-		vertPerm3 = vec_add( vec_lvsl( -1, (float*) verts[2].xyz.ToFloatPtr() ), (vector unsigned char)(1) );
+-		vertPerm4 = vec_add( vec_lvsl( -1, (float*) verts[3].xyz.ToFloatPtr() ), (vector unsigned char)(1) );
++		vertPerm1 = vec_add( vec_lvsl( -1, (float*) verts[0].xyz.ToFloatPtr() ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++		vertPerm2 = vec_add( vec_lvsl( -1, (float*) verts[1].xyz.ToFloatPtr() ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++		vertPerm3 = vec_add( vec_lvsl( -1, (float*) verts[2].xyz.ToFloatPtr() ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++		vertPerm4 = vec_add( vec_lvsl( -1, (float*) verts[3].xyz.ToFloatPtr() ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 	}
+ #endif
+ 
+@@ -8969,19 +8985,19 @@
+ 	assert( sizeof(idVec4) == IDVEC4_OFFSET * sizeof(float) );
+ 
+ 	register vector float v0, v1, v2, v3, v4, v5, v6, v7;
+-	register vector float zeroVector = (vector float)(0.0);
+-	register vector float oneVector = (vector float)(1);
+-	register vector unsigned char vecPermThreeOne = (vector unsigned char)(0,1,2,3,4,5,6,7,8,9,10,11,16,17,18,19);
++	register vector float zeroVector = ((vector float)vec_splats((float)(0.0)));
++	register vector float oneVector = ((vector float)vec_splats((float)(1)));
++	register vector unsigned char vecPermThreeOne = (vector unsigned char){0,1,2,3,4,5,6,7,8,9,10,11,16,17,18,19};
+ 	vector unsigned char vertPerm1, vertPerm2, vertPerm3, vertPerm4;
+ 	int i = 0;
+ 
+ #ifndef DRAWVERT_PADDED
+ 	// every fourth one will have the same alignment. Make sure we've got enough here
+ 	if ( i+3 < numVerts ) {
+-		vertPerm1 = vec_add( vec_lvsl( -1, (float*) verts[0].xyz.ToFloatPtr() ), (vector unsigned char)(1) );
+-		vertPerm2 = vec_add( vec_lvsl( -1, (float*) verts[1].xyz.ToFloatPtr() ), (vector unsigned char)(1) );
+-		vertPerm3 = vec_add( vec_lvsl( -1, (float*) verts[2].xyz.ToFloatPtr() ), (vector unsigned char)(1) );
+-		vertPerm4 = vec_add( vec_lvsl( -1, (float*) verts[3].xyz.ToFloatPtr() ), (vector unsigned char)(1) );
++		vertPerm1 = vec_add( vec_lvsl( -1, (float*) verts[0].xyz.ToFloatPtr() ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++		vertPerm2 = vec_add( vec_lvsl( -1, (float*) verts[1].xyz.ToFloatPtr() ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++		vertPerm3 = vec_add( vec_lvsl( -1, (float*) verts[2].xyz.ToFloatPtr() ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++		vertPerm4 = vec_add( vec_lvsl( -1, (float*) verts[3].xyz.ToFloatPtr() ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 	}
+ #endif
+ 
+@@ -9025,8 +9041,8 @@
+ 		v7 = vec_perm( v3, zeroVector, vecPermThreeOne );
+ 
+ 		// store results as unaligned
+-		vector unsigned char storePerm = vec_sub( vec_lvsr( 15, &vertexCache[i*2][0] ), (vector unsigned char)(1) );
+-		vector unsigned int mask = vec_perm( (vector unsigned int)(0), (vector unsigned int)(-1), storePerm );
++		vector unsigned char storePerm = vec_sub( vec_lvsr( 15, &vertexCache[i*2][0] ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++		vector unsigned int mask = vec_perm( ((vector unsigned int)vec_splats((unsigned int)(0))), ((vector unsigned int)vec_splats((unsigned int)(-1))), storePerm );
+ 		vector float vc1 = vec_ld( 0, &vertexCache[i*2][0] );
+ 		vector float vc2 = vec_ld( 127, &vertexCache[i*2][0] );
+ 
+@@ -9094,11 +9110,11 @@
+ 	register vector signed int vi0, vi1;
+ 	register vector float v0, v1, v2, v3, v4, v5, v6, v7, v8, v9;
+ 	// permute vectors
+-	register vector unsigned char vecFirstHalf = (vector unsigned char)(0,1,2,3,4,5,6,7,0,1,2,3,4,5,6,7);
+-	register vector unsigned char vecSecondHalf = (vector unsigned char)(8,9,10,11,12,13,14,15,8,9,10,11,12,13,14,15);
++	register vector unsigned char vecFirstHalf = (vector unsigned char){0,1,2,3,4,5,6,7,0,1,2,3,4,5,6,7};
++	register vector unsigned char vecSecondHalf = (vector unsigned char){8,9,10,11,12,13,14,15,8,9,10,11,12,13,14,15};
+ 
+-	register vector unsigned char vecBottom = (vector unsigned char)(0,1,2,3,0,1,2,3,4,5,6,7,4,5,6,7);
+-	register vector unsigned char vecTop = (vector unsigned char)(8,9,10,11,8,9,10,11,12,13,14,15,12,13,14,15);
++	register vector unsigned char vecBottom = (vector unsigned char){0,1,2,3,0,1,2,3,4,5,6,7,4,5,6,7};
++	register vector unsigned char vecTop = (vector unsigned char){8,9,10,11,8,9,10,11,12,13,14,15,12,13,14,15};
+ 
+ 	// If this can be assumed true, we can eliminate another conditional that checks to see if we can
+ 	// load up a vector before the loop
+@@ -9110,7 +9126,7 @@
+ 			int i = 0;
+ 
+ 			vector signed short vsOld = vec_ld( 0, &src[i] );
+-			vector unsigned char permVec = vec_add( vec_lvsl( -1, &src[i] ), (vector unsigned char)(1) );
++			vector unsigned char permVec = vec_add( vec_lvsl( -1, &src[i] ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 
+ 			for ( ; i+7 < numSamples; i+= 8 ) {
+ 				// load src
+@@ -9145,7 +9161,7 @@
+ 		} else {
+ 			int i = 0;
+ 
+-			vector unsigned char permVec = vec_add( vec_lvsl( -1, &src[0] ), (vector unsigned char)(1) );
++			vector unsigned char permVec = vec_add( vec_lvsl( -1, &src[0] ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 			vector signed short vsOld = vec_ld( 0, &src[0] );
+ 
+ 			for ( ; i+7 < numSamples; i += 8 ) {
+@@ -9182,7 +9198,7 @@
+ 	} else if ( kHz == 22050 ) {
+ 		if ( numChannels == 1 ) {
+ 			int i;
+-			vector unsigned char permVec = vec_add( vec_lvsl( -1, &src[0] ), (vector unsigned char)(1) );
++			vector unsigned char permVec = vec_add( vec_lvsl( -1, &src[0] ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 			vector signed short vsOld = vec_ld( 0, &src[0] );
+ 
+ 			for ( i = 0; i+7 < numSamples; i += 8 ) {
+@@ -9212,7 +9228,7 @@
+ 			}
+ 		} else {
+ 			int i;
+-			vector unsigned char permVec = vec_add( vec_lvsl( -1, &src[0] ), (vector unsigned char)(1) );
++			vector unsigned char permVec = vec_add( vec_lvsl( -1, &src[0] ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 			vector signed short vsOld = vec_ld( 0, &src[0] );
+ 
+ 			for ( i = 0; i+7 < numSamples; i += 8 ) {
+@@ -9244,7 +9260,7 @@
+ 		}
+ 	} else if ( kHz == 44100 ) {
+ 		int i;
+-		vector unsigned char permVec = vec_add( vec_lvsl( -1, &src[0] ), (vector unsigned char)(1) );
++		vector unsigned char permVec = vec_add( vec_lvsl( -1, &src[0] ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 		vector signed short vsOld = vec_ld( 0, &src[0] );
+ 
+ 		for ( i = 0; i+7 < numSamples; i += 8 ) {
+@@ -9290,17 +9306,17 @@
+ 	register vector signed int vi0, vi1;
+ 	register vector float v0, v1, v2, v3, v4, v5, v6, v7, v8, v9;
+ 	// permute vectors
+-	register vector unsigned char vecFirstHalf = (vector unsigned char)(0,1,2,3,4,5,6,7,0,1,2,3,4,5,6,7);
+-	register vector unsigned char vecSecondHalf = (vector unsigned char)(8,9,10,11,12,13,14,15,8,9,10,11,12,13,14,15);
++	register vector unsigned char vecFirstHalf = (vector unsigned char){0,1,2,3,4,5,6,7,0,1,2,3,4,5,6,7};
++	register vector unsigned char vecSecondHalf = (vector unsigned char){8,9,10,11,12,13,14,15,8,9,10,11,12,13,14,15};
+ 
+-	register vector unsigned char vecBottom = (vector unsigned char)(0,1,2,3,0,1,2,3,4,5,6,7,4,5,6,7);
+-	register vector unsigned char vecTop = (vector unsigned char)(8,9,10,11,8,9,10,11,12,13,14,15,12,13,14,15);
++	register vector unsigned char vecBottom = (vector unsigned char){0,1,2,3,0,1,2,3,4,5,6,7,4,5,6,7};
++	register vector unsigned char vecTop = (vector unsigned char){8,9,10,11,8,9,10,11,12,13,14,15,12,13,14,15};
+ 
+ 	// calculate perm vector and masks for stores
+-	vector unsigned char storePerm = vec_sub( vec_lvsr( 15, &dest[0] ), (vector unsigned char)(1) );
++	vector unsigned char storePerm = vec_sub( vec_lvsr( 15, &dest[0] ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 	// original values of dest
+ 	vector float vecDest = vec_ld( 0, &dest[0] );
+-	vector unsigned int mask = vec_perm( (vector unsigned int)(0), (vector unsigned int)(-1), storePerm );
++	vector unsigned int mask = vec_perm( ((vector unsigned int)vec_splats((unsigned int)(0))), ((vector unsigned int)vec_splats((unsigned int)(-1))), storePerm );
+ 
+ 	if ( kHz == 11025 ) {
+ 		if ( numChannels == 1 ) {
+@@ -9308,7 +9324,7 @@
+ 			int i = 0;
+ 
+ 			vector signed short vsOld = vec_ld( 0, &src[i] );
+-			vector unsigned char permVec = vec_add( vec_lvsl( -1, &src[i] ), (vector unsigned char)(1) );
++			vector unsigned char permVec = vec_add( vec_lvsl( -1, &src[i] ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 
+ 			for ( ; i+7 < numSamples; i+= 8 ) {
+ 				// load src
+@@ -9362,7 +9378,7 @@
+ 		} else {
+ 			int i = 0;
+ 
+-			vector unsigned char permVec = vec_add( vec_lvsl( -1, &src[0] ), (vector unsigned char)(1) );
++			vector unsigned char permVec = vec_add( vec_lvsl( -1, &src[0] ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 			vector signed short vsOld = vec_ld( 0, &src[0] );
+ 
+ 			for ( ; i+7 < numSamples; i += 8 ) {
+@@ -9418,7 +9434,7 @@
+ 	} else if ( kHz == 22050 ) {
+ 		if ( numChannels == 1 ) {
+ 			int i;
+-			vector unsigned char permVec = vec_add( vec_lvsl( -1, &src[0] ), (vector unsigned char)(1) );
++			vector unsigned char permVec = vec_add( vec_lvsl( -1, &src[0] ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 			vector signed short vsOld = vec_ld( 0, &src[0] );
+ 
+ 			for ( i = 0; i+7 < numSamples; i += 8 ) {
+@@ -9460,7 +9476,7 @@
+ 			}
+ 		} else {
+ 			int i;
+-			vector unsigned char permVec = vec_add( vec_lvsl( -1, &src[0] ), (vector unsigned char)(1) );
++			vector unsigned char permVec = vec_add( vec_lvsl( -1, &src[0] ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 			vector signed short vsOld = vec_ld( 0, &src[0] );
+ 
+ 			for ( i = 0; i+7 < numSamples; i += 8 ) {
+@@ -9503,7 +9519,7 @@
+ 		}
+ 	} else if ( kHz == 44100 ) {
+ 		int i;
+-		vector unsigned char permVec = vec_add( vec_lvsl( -1, &src[0] ), (vector unsigned char)(1) );
++		vector unsigned char permVec = vec_add( vec_lvsl( -1, &src[0] ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 		vector signed short vsOld = vec_ld( 0, &src[0] );
+ 
+ 		for ( i = 0; i+7 < numSamples; i += 8 ) {
+@@ -9562,20 +9578,20 @@
+ 	vector unsigned char vecPerm1;
+ 	vector unsigned char vecPerm2;
+ 
+-	vector unsigned char vecOneTwo = (vector unsigned char)(0,1,2,3,0,1,2,3,4,5,6,7,4,5,6,7);
+-	vector unsigned char vecThreeFour = (vector unsigned char)(8,9,10,11,8,9,10,11,12,13,14,15,12,13,14,15);
+-	vector unsigned char vecFirst = (vector unsigned char)(0,1,2,3,16,17,18,19,0,1,2,3,16,17,18,19);
+-	vector unsigned char vecSecond = (vector unsigned char)(4,5,6,7,20,21,22,23,4,5,6,7,20,21,22,23);
+-	vector unsigned char vecThird = (vector unsigned char)(8,9,10,11,24,25,26,27,8,9,10,11,24,25,26,27);
+-	vector unsigned char vecFourth = (vector unsigned char)(12,13,14,15,28,29,30,31,12,13,14,15,28,29,30,31);
++	vector unsigned char vecOneTwo = (vector unsigned char){0,1,2,3,0,1,2,3,4,5,6,7,4,5,6,7};
++	vector unsigned char vecThreeFour = (vector unsigned char){8,9,10,11,8,9,10,11,12,13,14,15,12,13,14,15};
++	vector unsigned char vecFirst = (vector unsigned char){0,1,2,3,16,17,18,19,0,1,2,3,16,17,18,19};
++	vector unsigned char vecSecond = (vector unsigned char){4,5,6,7,20,21,22,23,4,5,6,7,20,21,22,23};
++	vector unsigned char vecThird = (vector unsigned char){8,9,10,11,24,25,26,27,8,9,10,11,24,25,26,27};
++	vector unsigned char vecFourth = (vector unsigned char){12,13,14,15,28,29,30,31,12,13,14,15,28,29,30,31};
+ 
+-	constVec = (vector float)(32768.0f);
+-	zeroVector = (vector float)(0.0);
++	constVec = ((vector float)vec_splats((float)(32768.0f)));
++	zeroVector = ((vector float)vec_splats((float)(0.0)));
+ 
+ 	if ( kHz == 11025 ) {
+ 		if ( numChannels == 1 ) {
+ 			 // calculate perm vector and do first load
+-			 vecPerm1 = vec_add( vec_lvsl( -1, (int*) &ogg[0][0] ), (vector unsigned char)(1) );
++			 vecPerm1 = vec_add( vec_lvsl( -1, (int*) &ogg[0][0] ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 			 v10 = vec_ld( 0, &ogg[0][0] );
+ 
+ 			 int i;
+@@ -9620,8 +9636,8 @@
+ 		} else {
+ 
+ 			// calculate perm vec for ogg
+-			vecPerm1 = vec_add( vec_lvsl( -1, (int*) &ogg[0][0] ), (vector unsigned char)(1) );
+-			vecPerm2 = vec_add( vec_lvsl( -1, (int*) &ogg[1][0] ), (vector unsigned char)(1) );
++			vecPerm1 = vec_add( vec_lvsl( -1, (int*) &ogg[0][0] ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++			vecPerm2 = vec_add( vec_lvsl( -1, (int*) &ogg[1][0] ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 			v7 = vec_ld( 0, &ogg[1][0] );
+ 			v9 = vec_ld( 0, &ogg[0][0] );
+ 			int i;
+@@ -9686,7 +9702,7 @@
+ 		if ( numChannels == 1 ) {
+ 
+ 			 // calculate perm vector and do first load
+-			 vecPerm1 = vec_add( vec_lvsl( -1, (int*) &ogg[0][0] ), (vector unsigned char)(1) );
++			 vecPerm1 = vec_add( vec_lvsl( -1, (int*) &ogg[0][0] ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 			 v10 = vec_ld( 0, &ogg[0][0] );
+ 
+ 			int i;
+@@ -9719,8 +9735,8 @@
+ 		} else {
+ 
+ 			// calculate perm vector and do first load
+-			vecPerm1 = vec_add( vec_lvsl( -1, (int*) &ogg[0][0] ), (vector unsigned char)(1) );
+-			vecPerm2 = vec_add( vec_lvsl( -1, (int*) &ogg[1][0] ), (vector unsigned char)(1) );
++			vecPerm1 = vec_add( vec_lvsl( -1, (int*) &ogg[0][0] ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++			vecPerm2 = vec_add( vec_lvsl( -1, (int*) &ogg[1][0] ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 			v7 = vec_ld( 0, &ogg[1][0] );
+ 			v9 = vec_ld( 0, &ogg[0][0] );
+ 
+@@ -9758,7 +9774,7 @@
+ 	} else if ( kHz == 44100 ) {
+ 		if ( numChannels == 1 ) {
+ 			// calculate perm vector and do first load
+-			vecPerm1 = vec_add( vec_lvsl( -1, (int*) &ogg[0][0] ), (vector unsigned char)(1) );
++			vecPerm1 = vec_add( vec_lvsl( -1, (int*) &ogg[0][0] ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 
+ 			v9 = vec_ld( 0, &ogg[0][0] );
+ 			int i;
+@@ -9787,8 +9803,8 @@
+ 		} else {
+ 
+ 			// calculate perm vector and do first load
+-			vecPerm1 = vec_add( vec_lvsl( -1, (int*) &ogg[0][0] ), (vector unsigned char)(1) );
+-			vecPerm2 = vec_add( vec_lvsl( -1, (int*) &ogg[1][0] ), (vector unsigned char)(1) );
++			vecPerm1 = vec_add( vec_lvsl( -1, (int*) &ogg[0][0] ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++			vecPerm2 = vec_add( vec_lvsl( -1, (int*) &ogg[1][0] ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 			v7 = vec_ld( 0, &ogg[1][0] );
+ 			v9 = vec_ld( 0, &ogg[0][0] );
+ 			int i;
+@@ -9845,28 +9861,28 @@
+ 	vector unsigned char vecPerm1;
+ 	vector unsigned char vecPerm2;
+ 
+-	vector unsigned char vecOneTwo = (vector unsigned char)(0,1,2,3,0,1,2,3,4,5,6,7,4,5,6,7);
+-	vector unsigned char vecThreeFour = (vector unsigned char)(8,9,10,11,8,9,10,11,12,13,14,15,12,13,14,15);
+-	vector unsigned char vecFirst = (vector unsigned char)(0,1,2,3,16,17,18,19,0,1,2,3,16,17,18,19);
+-	vector unsigned char vecSecond = (vector unsigned char)(4,5,6,7,20,21,22,23,4,5,6,7,20,21,22,23);
+-	vector unsigned char vecThird = (vector unsigned char)(8,9,10,11,24,25,26,27,8,9,10,11,24,25,26,27);
+-	vector unsigned char vecFourth = (vector unsigned char)(12,13,14,15,28,29,30,31,12,13,14,15,28,29,30,31);
++	vector unsigned char vecOneTwo = (vector unsigned char){0,1,2,3,0,1,2,3,4,5,6,7,4,5,6,7};
++	vector unsigned char vecThreeFour = (vector unsigned char){8,9,10,11,8,9,10,11,12,13,14,15,12,13,14,15};
++	vector unsigned char vecFirst = (vector unsigned char){0,1,2,3,16,17,18,19,0,1,2,3,16,17,18,19};
++	vector unsigned char vecSecond = (vector unsigned char){4,5,6,7,20,21,22,23,4,5,6,7,20,21,22,23};
++	vector unsigned char vecThird = (vector unsigned char){8,9,10,11,24,25,26,27,8,9,10,11,24,25,26,27};
++	vector unsigned char vecFourth = (vector unsigned char){12,13,14,15,28,29,30,31,12,13,14,15,28,29,30,31};
+ 
+ 	vector unsigned char storePerm;
+ 
+-	constVec = (vector float)(32768.0f);
+-	zeroVector = (vector float)(0.0);
++	constVec = ((vector float)vec_splats((float)(32768.0f)));
++	zeroVector = ((vector float)vec_splats((float)(0.0)));
+ 
+ 	 // calculate perm vector and masks for stores
+-	 storePerm = vec_sub( vec_lvsr( 15, &dest[0] ), (vector unsigned char)(1) );
++	 storePerm = vec_sub( vec_lvsr( 15, &dest[0] ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 	 // original values of dest
+ 	 vector float vecDest = vec_ld( 0, &dest[0] );
+-	 vector unsigned int mask = vec_perm( (vector unsigned int)(0), (vector unsigned int)(-1), storePerm );
++	 vector unsigned int mask = vec_perm( ((vector unsigned int)vec_splats((unsigned int)(0))), ((vector unsigned int)vec_splats((unsigned int)(-1))), storePerm );
+ 
+ 	if ( kHz == 11025 ) {
+ 		if ( numChannels == 1 ) {
+ 			 // calculate perm vector and do first load
+-			 vecPerm1 = vec_add( vec_lvsl( -1, (int*) &ogg[0][0] ), (vector unsigned char)(1) );
++			 vecPerm1 = vec_add( vec_lvsl( -1, (int*) &ogg[0][0] ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 			 v10 = vec_ld( 0, &ogg[0][0] );
+ 
+ 			 int i;
+@@ -9930,8 +9946,8 @@
+ 		} else {
+ 
+ 			// calculate perm vec for ogg
+-			vecPerm1 = vec_add( vec_lvsl( -1, (int*) &ogg[0][0] ), (vector unsigned char)(1) );
+-			vecPerm2 = vec_add( vec_lvsl( -1, (int*) &ogg[1][0] ), (vector unsigned char)(1) );
++			vecPerm1 = vec_add( vec_lvsl( -1, (int*) &ogg[0][0] ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++			vecPerm2 = vec_add( vec_lvsl( -1, (int*) &ogg[1][0] ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 			v7 = vec_ld( 0, &ogg[1][0] );
+ 			v9 = vec_ld( 0, &ogg[0][0] );
+ 			int i;
+@@ -10016,7 +10032,7 @@
+ 		if ( numChannels == 1 ) {
+ 
+ 		 // calculate perm vector and do first load
+-			 vecPerm1 = vec_add( vec_lvsl( -1, (int*) &ogg[0][0] ), (vector unsigned char)(1) );
++			 vecPerm1 = vec_add( vec_lvsl( -1, (int*) &ogg[0][0] ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 			 v10 = vec_ld( 0, &ogg[0][0] );
+ 
+ 			int i;
+@@ -10063,8 +10079,8 @@
+ 		} else {
+ 
+ 			// calculate perm vector and do first load
+-			vecPerm1 = vec_add( vec_lvsl( -1, (int*) &ogg[0][0] ), (vector unsigned char)(1) );
+-			vecPerm2 = vec_add( vec_lvsl( -1, (int*) &ogg[1][0] ), (vector unsigned char)(1) );
++			vecPerm1 = vec_add( vec_lvsl( -1, (int*) &ogg[0][0] ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++			vecPerm2 = vec_add( vec_lvsl( -1, (int*) &ogg[1][0] ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 			v7 = vec_ld( 0, &ogg[1][0] );
+ 			v9 = vec_ld( 0, &ogg[0][0] );
+ 
+@@ -10115,7 +10131,7 @@
+ 	} else if ( kHz == 44100 ) {
+ 		if ( numChannels == 1 ) {
+ 			// calculate perm vector and do first load
+-			vecPerm1 = vec_add( vec_lvsl( -1, (int*) &ogg[0][0] ), (vector unsigned char)(1) );
++			vecPerm1 = vec_add( vec_lvsl( -1, (int*) &ogg[0][0] ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 
+ 			v9 = vec_ld( 0, &ogg[0][0] );
+ 			int i;
+@@ -10153,8 +10169,8 @@
+ 		} else {
+ 
+ 			// calculate perm vector and do first load
+-			vecPerm1 = vec_add( vec_lvsl( -1, (int*) &ogg[0][0] ), (vector unsigned char)(1) );
+-			vecPerm2 = vec_add( vec_lvsl( -1, (int*) &ogg[1][0] ), (vector unsigned char)(1) );
++			vecPerm1 = vec_add( vec_lvsl( -1, (int*) &ogg[0][0] ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++			vecPerm2 = vec_add( vec_lvsl( -1, (int*) &ogg[1][0] ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 			v7 = vec_ld( 0, &ogg[1][0] );
+ 			v9 = vec_ld( 0, &ogg[0][0] );
+ 			int i;
+@@ -10216,14 +10232,14 @@
+ 	register vector float vecSamplesLd1, vecSamplesLd2;
+ 	register vector float vecSamples1, vecSamples2, vecSamples3, vecSamples4;
+ 
+-	register vector unsigned char permVec1 = (vector unsigned char)(0,1,2,3,0,1,2,3,4,5,6,7,4,5,6,7); //0,0,1,1
+-	register vector unsigned char permVec2 = (vector unsigned char)(8,9,10,11,8,9,10,11,12,13,14,15,12,13,14,15); //2,2,3,3
+-	register vector unsigned char permVec3 = (vector unsigned char)(16,17,18,19,16,17,18,19,20,21,22,23,20,21,22,23); //4,4,5,5
+-	register vector unsigned char permVec4 = (vector unsigned char)(24,25,26,27,24,25,26,27,28,29,30,31,28,29,30,31); //6,6,7,7
++	register vector unsigned char permVec1 = (vector unsigned char){0,1,2,3,0,1,2,3,4,5,6,7,4,5,6,7}; //0,0,1,1
++	register vector unsigned char permVec2 = (vector unsigned char){8,9,10,11,8,9,10,11,12,13,14,15,12,13,14,15}; //2,2,3,3
++	register vector unsigned char permVec3 = (vector unsigned char){16,17,18,19,16,17,18,19,20,21,22,23,20,21,22,23}; //4,4,5,5
++	register vector unsigned char permVec4 = (vector unsigned char){24,25,26,27,24,25,26,27,28,29,30,31,28,29,30,31}; //6,6,7,7
+ 
+ 	//constants
+-	vector float fourVec = (vector float)(4.0);
+-	vector float zeroVec = (vector float)(0.0);
++	vector float fourVec = ((vector float)vec_splats((float)(4.0)));
++	vector float zeroVec = ((vector float)vec_splats((float)(0.0)));
+ 
+ 	inc[0] = ( currentV[0] - lastV[0] ) / MIXBUFFER_SAMPLES;
+ 	inc[1] = ( currentV[1] - lastV[1] ) / MIXBUFFER_SAMPLES;
+@@ -10258,7 +10274,7 @@
+ 	vecSpeaker4 = vec_add( vecSpeaker3, vecInc );
+ 	vecInc = vec_madd( vecInc, fourVec, zeroVec );
+ 
+-	vector unsigned char samplesPerm = vec_add( vec_lvsl( -1, &samples[0] ), (vector unsigned char)(1) );
++	vector unsigned char samplesPerm = vec_add( vec_lvsl( -1, &samples[0] ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 	vector float vecSamplesLast = vec_ld( 0, &samples[0] );
+ 
+ 	//since MIXBUFFER_SAMPLES is a multiple of 8, we don't
+@@ -10321,14 +10337,14 @@
+ 	register vector float vecSamplesLd1, vecSamplesLd2;
+ 	register vector float vecSamples1, vecSamples2, vecSamples3, vecSamples4;
+ 
+-	register vector unsigned char permVec1 = (vector unsigned char)(0,1,2,3,0,1,2,3,4,5,6,7,4,5,6,7); //0,0,1,1
+-	register vector unsigned char permVec2 = (vector unsigned char)(8,9,10,11,8,9,10,11,12,13,14,15,12,13,14,15); //2,2,3,3
+-	register vector unsigned char permVec3 = (vector unsigned char)(16,17,18,19,16,17,18,19,20,21,22,23,20,21,22,23); //4,4,5,5
+-	register vector unsigned char permVec4 = (vector unsigned char)(24,25,26,27,24,25,26,27,28,29,30,31,28,29,30,31); //6,6,7,7
++	register vector unsigned char permVec1 = (vector unsigned char){0,1,2,3,0,1,2,3,4,5,6,7,4,5,6,7}; //0,0,1,1
++	register vector unsigned char permVec2 = (vector unsigned char){8,9,10,11,8,9,10,11,12,13,14,15,12,13,14,15}; //2,2,3,3
++	register vector unsigned char permVec3 = (vector unsigned char){16,17,18,19,16,17,18,19,20,21,22,23,20,21,22,23}; //4,4,5,5
++	register vector unsigned char permVec4 = (vector unsigned char){24,25,26,27,24,25,26,27,28,29,30,31,28,29,30,31}; //6,6,7,7
+ 
+ 	//constants
+-	vector float fourVec = (vector float)(4.0);
+-	vector float zeroVec = (vector float)(0.0);
++	vector float fourVec = ((vector float)vec_splats((float)(4.0)));
++	vector float zeroVec = ((vector float)vec_splats((float)(0.0)));
+ 
+ 	inc[0] = ( currentV[0] - lastV[0] ) / MIXBUFFER_SAMPLES;
+ 	inc[1] = ( currentV[1] - lastV[1] ) / MIXBUFFER_SAMPLES;
+@@ -10363,8 +10379,8 @@
+ 	vecSpeaker4 = vec_add( vecSpeaker3, vecInc );
+ 	vecInc = vec_madd( vecInc, fourVec, zeroVec );
+ 
+-	vector unsigned char samplesPerm = vec_add( vec_lvsl( -1, &samples[0] ), (vector unsigned char)(1) );
+-	vector unsigned char mixBufferPerm = vec_add( vec_lvsl( -1, &mixBuffer[0]), (vector unsigned char)(1) );
++	vector unsigned char samplesPerm = vec_add( vec_lvsl( -1, &samples[0] ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++	vector unsigned char mixBufferPerm = vec_add( vec_lvsl( -1, &mixBuffer[0]), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 	vector float vecSamplesLast = vec_ld( 0, &samples[0] );
+ 	vector float vecDest = vec_ld( 0, &mixBuffer[0] );
+ 
+@@ -10437,8 +10453,8 @@
+ 	register vector float vecSamples1, vecSamples2, vecSamples3, vecSamples4;
+ 	register vector float vecSpeaker1, vecSpeaker2, vecSpeaker3, vecSpeaker4;
+ 	register vector float vecInc;
+-	vector float fourVec = (vector float)(4.0);
+-	vector float zeroVec = (vector float)(0.0);
++	vector float fourVec = ((vector float)vec_splats((float)(4.0)));
++	vector float zeroVec = ((vector float)vec_splats((float)(0.0)));
+ 
+ 	assert( numSamples == MIXBUFFER_SAMPLES );
+ 
+@@ -10474,7 +10490,7 @@
+ 	vecSpeaker4 = vec_add( vecSpeaker3, vecInc );
+ 	vecInc = vec_madd( vecInc, fourVec, zeroVec );
+ 
+-	vector unsigned char samplesPerm = vec_add( vec_lvsl( -1, &samples[0] ), (vector unsigned char)(1) );
++	vector unsigned char samplesPerm = vec_add( vec_lvsl( -1, &samples[0] ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 	vector float vecSamplesLast = vec_ld( 0, &samples[0] );
+ 
+ 	//since MIXBUFFER_SAMPLES is a multiple of 8, we don't
+@@ -10532,8 +10548,8 @@
+ 	register vector float vecSamples1, vecSamples2, vecSamples3, vecSamples4;
+ 	register vector float vecSpeaker1, vecSpeaker2, vecSpeaker3, vecSpeaker4;
+ 	register vector float vecInc;
+-	vector float fourVec = (vector float)(4.0);
+-	vector float zeroVec = (vector float)(0.0);
++	vector float fourVec = ((vector float)vec_splats((float)(4.0)));
++	vector float zeroVec = ((vector float)vec_splats((float)(0.0)));
+ 
+ 	assert( numSamples == MIXBUFFER_SAMPLES );
+ 
+@@ -10569,8 +10585,8 @@
+ 	vecSpeaker4 = vec_add( vecSpeaker3, vecInc );
+ 	vecInc = vec_madd( vecInc, fourVec, zeroVec );
+ 
+-	vector unsigned char samplesPerm = vec_add( vec_lvsl( -1, &samples[0] ), (vector unsigned char)(1) );
+-	vector unsigned char mixBufferPerm = vec_add( vec_lvsl( -1, &mixBuffer[0] ), (vector unsigned char)(1) );
++	vector unsigned char samplesPerm = vec_add( vec_lvsl( -1, &samples[0] ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++	vector unsigned char mixBufferPerm = vec_add( vec_lvsl( -1, &mixBuffer[0] ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 	vector float vecSamplesLast = vec_ld( 0, &samples[0] );
+ 	vector float vecDest = vec_ld( 0, &mixBuffer[0] );
+ 
+@@ -10641,8 +10657,8 @@
+ 	vector float vecSamples1, vecSamples2, vecSamples3, vecSamples4, vecSamples5, vecSamples6;
+ 	vector float vecMixBuffer1, vecMixBuffer2, vecMixBuffer3, vecMixBuffer4, vecMixBuffer5, vecMixBuffer6;
+ 	// permute vectors for sample
+-	vector unsigned char samplePerm2 = (vector unsigned char)( 0,1,2,3,0,1,2,3,4,5,6,7,4,5,6,7);
+-	vector unsigned char samplePerm5 = (vector unsigned char)( 8,9,10,11,8,9,10,11,12,13,14,15,12,13,14,15);
++	vector unsigned char samplePerm2 = (vector unsigned char){0,1,2,3,0,1,2,3,4,5,6,7,4,5,6,7};
++	vector unsigned char samplePerm5 = (vector unsigned char){8,9,10,11,8,9,10,11,12,13,14,15,12,13,14,15};
+ 
+ 	assert( numSamples == MIXBUFFER_SAMPLES );
+ 	assert( SPEAKER_RIGHT == 1 );
+@@ -10676,8 +10692,8 @@
+ 	}
+ 
+ 	//load the data
+-	vector unsigned char incPerm = vec_add( vec_lvsl( -1, &incL[0] ), (vector unsigned char)(1) );
+-	vector unsigned char slPerm = vec_add( vec_lvsl( -1, &sL[0] ), (vector unsigned char)(1) );
++	vector unsigned char incPerm = vec_add( vec_lvsl( -1, &incL[0] ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++	vector unsigned char slPerm = vec_add( vec_lvsl( -1, &sL[0] ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 
+ 	vecIncl1 = vec_ld( 0, &incL[0] );
+ 	vecIncl2 = vec_ld( 15, &incL[0] );
+@@ -10710,7 +10726,7 @@
+ 	vecSL6 = vec_perm( vecSL6, vecSL7, slPerm );
+ 
+ 
+-	vector unsigned char samplesPerm = vec_add( vec_lvsl( -1, &samples[0] ), (vector unsigned char)(1) );
++	vector unsigned char samplesPerm = vec_add( vec_lvsl( -1, &samples[0] ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 	vector float vecSamplesLast = vec_ld( 0, &samples[0] );
+ 
+ 	//since MIXBUFFER_SAMPLES is a multiple of 4, we don't
+@@ -10779,8 +10795,8 @@
+ 	vector float vecSamples1, vecSamples2, vecSamples3, vecSamples4, vecSamples5, vecSamples6;
+ 	vector float vecMixBuffer1, vecMixBuffer2, vecMixBuffer3, vecMixBuffer4, vecMixBuffer5, vecMixBuffer6;
+ 	// permute vectors for sample
+-	register vector unsigned char samplePerm2 = (vector unsigned char)( 0,1,2,3,0,1,2,3,4,5,6,7,4,5,6,7);
+-	register vector unsigned char samplePerm5 = (vector unsigned char)( 8,9,10,11,8,9,10,11,12,13,14,15,12,13,14,15);
++	register vector unsigned char samplePerm2 = (vector unsigned char){0,1,2,3,0,1,2,3,4,5,6,7,4,5,6,7};
++	register vector unsigned char samplePerm5 = (vector unsigned char){8,9,10,11,8,9,10,11,12,13,14,15,12,13,14,15};
+ 
+ 	assert( numSamples == MIXBUFFER_SAMPLES );
+ 	assert( SPEAKER_RIGHT == 1 );
+@@ -10814,8 +10830,8 @@
+ 	}
+ 
+ 	// load the data
+-	vector unsigned char incPerm = vec_add( vec_lvsl( -1, &incL[0] ), (vector unsigned char)(1) );
+-	vector unsigned char slPerm = vec_add( vec_lvsl( -1, &sL[0] ), (vector unsigned char)(1) );
++	vector unsigned char incPerm = vec_add( vec_lvsl( -1, &incL[0] ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++	vector unsigned char slPerm = vec_add( vec_lvsl( -1, &sL[0] ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 
+ 	vecIncl1 = vec_ld( 0, &incL[0] );
+ 	vecIncl2 = vec_ld( 15, &incL[0] );
+@@ -10847,8 +10863,8 @@
+ 	vecSL5 = vec_perm( vecSL5, vecSL6, slPerm );
+ 	vecSL6 = vec_perm( vecSL6, vecSL7, slPerm );
+ 
+-	vector unsigned char samplesPerm = vec_add( vec_lvsl( -1, &samples[0] ), (vector unsigned char)(1) );
+-	vector unsigned char mixBufferPerm = vec_add( vec_lvsl( -1, &mixBuffer[0] ), (vector unsigned char)(1) );
++	vector unsigned char samplesPerm = vec_add( vec_lvsl( -1, &samples[0] ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++	vector unsigned char mixBufferPerm = vec_add( vec_lvsl( -1, &mixBuffer[0] ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 	vector float vecSamplesLast = vec_ld( 0, &samples[0] );
+ 	vector float vecDest = vec_ld( 0, &mixBuffer[0] );
+ 
+@@ -10931,8 +10947,8 @@
+ 	vector float vecSamples1, vecSamples2, vecSamples3;
+ 	vector float vecMixBuffer1, vecMixBuffer2, vecMixBuffer3;
+ 	// permute vectors for sample
+-	vector unsigned char samplePerm1 = (vector unsigned char)( 0,1,2,3,4,5,6,7,0,1,2,3,0,1,2,3);
+-	vector unsigned char samplePerm3 = (vector unsigned char)( 8,9,10,11,8,9,10,11,8,9,10,11,12,13,14,15);
++	vector unsigned char samplePerm1 = (vector unsigned char){0,1,2,3,4,5,6,7,0,1,2,3,0,1,2,3};
++	vector unsigned char samplePerm3 = (vector unsigned char){8,9,10,11,8,9,10,11,8,9,10,11,12,13,14,15};
+ 
+ 	assert( numSamples == MIXBUFFER_SAMPLES );
+ 	assert( SPEAKER_RIGHT == 1 );
+@@ -10975,8 +10991,8 @@
+ 	incL[11] *= 2;
+ 
+ 	//we aligned this data, so load it up
+-	vector unsigned char incPerm = vec_add( vec_lvsl( -1, &incL[0] ), (vector unsigned char)(1) );
+-	vector unsigned char slPerm = vec_add( vec_lvsl( -1, &sL[0] ), (vector unsigned char)(1) );
++	vector unsigned char incPerm = vec_add( vec_lvsl( -1, &incL[0] ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++	vector unsigned char slPerm = vec_add( vec_lvsl( -1, &sL[0] ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 	vecIncl1 = vec_ld( 0, &incL[0] );
+ 	vecIncl2 = vec_ld( 15, &incL[0] );
+ 	vecIncl3 = vec_ld( 31, &incL[0] );
+@@ -10995,7 +11011,7 @@
+ 	vecSL2 = vec_perm( vecSL2, vecSL3, slPerm );
+ 	vecSL3 = vec_perm( vecSL3, vecSL4, slPerm );
+ 
+-	vector unsigned char samplesPerm = vec_add( vec_lvsl( -1, &samples[0] ), (vector unsigned char)(1) );
++	vector unsigned char samplesPerm = vec_add( vec_lvsl( -1, &samples[0] ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 	vector float vecSamplesLast = vec_ld( 0, &samples[0] );
+ 
+ 	for( i = 0; i <= MIXBUFFER_SAMPLES - 2; i += 2 ) {
+@@ -11053,8 +11069,8 @@
+ 	vector float vecSamples1, vecSamples2, vecSamples3;
+ 	vector float vecMixBuffer1, vecMixBuffer2, vecMixBuffer3;
+ 	// permute vectors for sample
+-	vector unsigned char samplePerm1 = (vector unsigned char)( 0,1,2,3,4,5,6,7,0,1,2,3,0,1,2,3);
+-	vector unsigned char samplePerm3 = (vector unsigned char)( 8,9,10,11,8,9,10,11,8,9,10,11,12,13,14,15);
++	vector unsigned char samplePerm1 = (vector unsigned char){0,1,2,3,4,5,6,7,0,1,2,3,0,1,2,3};
++	vector unsigned char samplePerm3 = (vector unsigned char){8,9,10,11,8,9,10,11,8,9,10,11,12,13,14,15};
+ 
+ 	assert( numSamples == MIXBUFFER_SAMPLES );
+ 	assert( SPEAKER_RIGHT == 1 );
+@@ -11097,8 +11113,8 @@
+ 	incL[11] *= 2;
+ 
+ 	// load the data
+-	vector unsigned char incPerm = vec_add( vec_lvsl( -1, &incL[0] ), (vector unsigned char)(1) );
+-	vector unsigned char slPerm = vec_add( vec_lvsl( -1, &sL[0] ), (vector unsigned char)(1) );
++	vector unsigned char incPerm = vec_add( vec_lvsl( -1, &incL[0] ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++	vector unsigned char slPerm = vec_add( vec_lvsl( -1, &sL[0] ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 	vecIncl1 = vec_ld( 0, &incL[0] );
+ 	vecIncl2 = vec_ld( 15, &incL[0] );
+ 	vecIncl3 = vec_ld( 31, &incL[0] );
+@@ -11117,8 +11133,8 @@
+ 	vecSL2 = vec_perm( vecSL2, vecSL3, slPerm );
+ 	vecSL3 = vec_perm( vecSL3, vecSL4, slPerm );
+ 
+-	vector unsigned char samplesPerm = vec_add( vec_lvsl( -1, &samples[0] ), (vector unsigned char)(1) );
+-	vector unsigned char mixBufferPerm = vec_add( vec_lvsl( -1, &mixBuffer[0] ), (vector unsigned char)(1) );
++	vector unsigned char samplesPerm = vec_add( vec_lvsl( -1, &samples[0] ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
++	vector unsigned char mixBufferPerm = vec_add( vec_lvsl( -1, &mixBuffer[0] ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 	vector float vecSamplesLast = vec_ld( 0, &samples[0] );
+ 	vector float vecDest = vec_ld( 0, &mixBuffer[0] );
+ 
+@@ -11181,14 +11197,14 @@
+ 		samples[i] = mixBuffer[i] <= -32768.0f ? -32768 : mixBuffer[i] >= 32767.0f ? 32767 : (short) mixBuffer[i];
+ 	}
+ 
+-	constVec = (vector float)(65536.0f);
++	constVec = ((vector float)vec_splats((float)(65536.0f)));
+ 
+ 	//splat min/max into a vector
+-	minVec = (vector float)(-32768.0f);
+-	maxVec = (vector float)(32767.0f);
++	minVec = ((vector float)vec_splats((float)(-32768.0f)));
++	maxVec = ((vector float)vec_splats((float)(32767.0f)));
+ 
+ 	vector float vecOld = vec_ld( 0, &mixBuffer[i] );
+-	vector unsigned char permVec = vec_add( vec_lvsl( -1, &mixBuffer[i] ), (vector unsigned char)(1) );
++	vector unsigned char permVec = vec_add( vec_lvsl( -1, &mixBuffer[i] ), ((vector unsigned char)vec_splats((unsigned char)(1))) );
+ 
+ 	//vectorize!
+ 	for ( ; i+15 < numSamples; i += 16 ) {
+--- a/neo/idlib/math/Simd_AltiVec.h	2026-12-26 00:36:15.426129899 +0100
++++ b/neo/idlib/math/Simd_AltiVec.h	2026-12-26 01:29:00.806436917 +0100
+@@ -110,7 +110,7 @@
+ //#define DRAWVERT_PADDED
+ 
+ class idSIMD_AltiVec : public idSIMD_Generic {
+-#if defined(MACOS_X) && defined(__GNUC__) && defined(__ALTIVEC__)
++#if defined(__GNUC__) && defined(__ALTIVEC__) && D3_IS_BIG_ENDIAN
+ public:
+ 
+ 	virtual const char * VPCALL GetName( void ) const;
+@@ -232,7 +232,9 @@
+ 
+ #ifdef ENABLE_CREATE
+ 	virtual void VPCALL CreateTextureSpaceLightVectors( idVec3 *lightVectors, const idVec3 &lightOrigin, const idDrawVert *verts, const int numVerts, const int *indexes, const int numIndexes );
++#ifdef ENABLE_SPECULAR	// not accurate enough for the engine's own test (testSIMD), and only used by cards without programs
+ 	virtual void VPCALL CreateSpecularTextureCoords( idVec4 *texCoords, const idVec3 &lightOrigin, const idVec3 &viewOrigin, const idDrawVert *verts, const int numVerts, const int *indexes, const int numIndexes );
++#endif
+ 	virtual int  VPCALL CreateShadowCache( idVec4 *vertexCache, int *vertRemap, const idVec3 &lightOrigin, const idDrawVert *verts, const int numVerts );
+ 	virtual int  VPCALL CreateVertexProgramShadowCache( idVec4 *vertexCache, const idDrawVert *verts, const int numVerts );
+ #endif

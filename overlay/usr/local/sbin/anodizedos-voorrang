@@ -1,0 +1,5 @@
+#!/bin/sh
+# GeForce: the window manager copies the picture when the card says the screen is ready for it. X at normal priority was more than 1 ms late in 3 of 480 pictures while a film played (a tear each time),
+# with this 0 of 480 (6600 LE, 2026-12-26). The X1900 swaps whole pictures and does not need it. LightDM runs this as root each time X has started; a failure here would stop the login, so always 0.
+[ "$(cat /run/anodizedos-gpu 2>/dev/null)" = nouveau ] && for p in $(pgrep -x Xorg); do chrt -a --rr --reset-on-fork -p 5 "$p"; done
+exit 0

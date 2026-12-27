@@ -1,0 +1,2 @@
+# GTK 4 and WebKit need OpenGL 3, which the X1900 does not have: draw them on the processor
+set -a; . /etc/environment.d/60-anodizedos.conf; set +a

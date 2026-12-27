@@ -1,0 +1,6 @@
+#!/bin/bash
+# anodizedos-film ADDRESS [SECOND]: the button in Anode's address bar. Plays the film of a web page in mpv, and says so when that does not work (else the window would just go away).
+a=(--force-window=immediate '--osd-playing-msg=${media-title}'); [[ $2 =~ ^[0-9]+$ ]] && a+=("--start=$2")
+/usr/local/bin/mpv "${a[@]}" -- "$1"; s=$?; case $s in 1|2|3) ;; *) exit $s ;; esac
+case ${LANG:-} in nl*) t="Deze video speelt niet in mpv" m="De website geeft hem alleen aan de browser, of vraagt om in te loggen. Speel hem af op de pagina zelf." ;; *) t="This video does not play in mpv" m="The website only gives it to the browser, or asks you to log in. Play it on the page itself." ;; esac
+notify-send -a Anode -i mpv "$t" "$m"; exit $s

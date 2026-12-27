@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Screensaver
+Name[nl]=Schermbeveiliging
+Exec=/usr/local/bin/anodizedos-rust
+TryExec=xfce4-screensaver
+OnlyShowIn=XFCE;
+NoDisplay=true

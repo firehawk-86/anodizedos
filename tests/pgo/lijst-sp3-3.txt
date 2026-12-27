@@ -1,0 +1,6 @@
+http://localhost:8000/index.html?startAutomatically=true&iterationCount=1&suite=TodoMVC-WebComponents 150 K
+http://localhost:8000/index.html?startAutomatically=true&iterationCount=1&suite=TodoMVC-Angular 150 K
+http://localhost:8000/index.html?startAutomatically=true&iterationCount=1&suite=TodoMVC-Vue 150 K
+http://localhost:8000/index.html?startAutomatically=true&iterationCount=1&suite=TodoMVC-Preact 150 K
+http://localhost:8000/index.html?startAutomatically=true&iterationCount=1&suite=TodoMVC-React-Complex-DOM 150 K
+http://localhost:8000/index.html?startAutomatically=true&iterationCount=1&suite=TodoMVC-Backbone 150 K

@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Appearance…
+Name[nl]=Uiterlijk…
+Icon=preferences-desktop-theme-symbolic
+Exec=anodizedos-uiterlijk-venster
+Categories=X-P;

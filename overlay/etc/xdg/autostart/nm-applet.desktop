@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Network
+# --indicator: the newer kind of icon. The panel puts the older kind left of all newer ones, so VLC would land between the system's own icons
+# Wait for the bar: when this starts just before the place for the icons is ready (from the slow stick on a real G5), the icon stands there twice, in the old and in the new kind
+Exec=sh -c "gdbus wait --session --timeout 60 org.kde.StatusNotifierWatcher; exec nm-applet --indicator"
+NoDisplay=true
+NotShowIn=KDE;GNOME;

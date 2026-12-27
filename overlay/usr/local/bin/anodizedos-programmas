@@ -1,0 +1,155 @@
+#!/usr/bin/python3
+"""Programma's en updates: find, install and remove programs, and keep the system up to date. anodizedos-programmas [updates]"""
+import sys; sys.path.insert(0, "/usr/share/anodizedos"); import licht   # first: a quicker gi
+import gi, os, re, subprocess, sys, threading, warnings
+warnings.simplefilter("ignore")
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gtk, Gio, GLib, Pango
+L = (os.environ.get("LC_ALL") or os.environ.get("LC_MESSAGES") or os.environ.get("LANG") or "nl")[:2] != "nl"; t = lambda nl, en: en if L else nl
+D = "/usr/share/anodizedos/programmas.tsv"; HULP = "/usr/local/sbin/anodizedos-pakket"; LIVE = os.path.isdir("/run/live/medium"); ENV = {**os.environ, "LC_ALL": "C.UTF-8"}
+GROEP = (("muziek", t("Muziek", "Music")), ("beeld", t("Beeld", "Pictures and video")), ("internet", "Internet"), ("werk", t("Werk en systeem", "Work and system")), ("spel", t("Spelletjes", "Games")))
+# not shown when searching: parts that programs bring along themselves
+DEEL = re.compile(r"^(lib|gir1|python3?-|ruby-|node-|golang-|r-|fonts-|texlive-|linux-|haskell-|php-|elpa-|ocaml|rust-|gstreamer|gcc|g\+\+|cpp|binutils|clang|llvm|xserver|task-)|-(dev|doc|dbg|dbgsym|common|data|perl|l10n|headers|source|plugins?|locales?|bin|dkms|java|examples?|testsuite|tests|nox|cli|server|daemon)$|-(l10n|help|dev)-")
+def uit(*a, s=60):
+    try: return subprocess.run(a, capture_output=True, text=True, timeout=s, env=ENV, errors="replace").stdout
+    except (OSError, subprocess.TimeoutExpired): return ""
+def mb(b): return t("minder dan 1 MB", "less than 1 MB") if b < 1e6 else f"{b / 1e6:.0f} MB"
+class W(Gtk.Window):
+    def __init__(s):
+        super().__init__(title=t("Programma's en updates", "Programs and Updates"), icon_name="system-software-install", window_position=Gtk.WindowPosition.CENTER); s.set_default_size(720, 620); s.connect("delete-event", s.dicht)
+        s.bezig = False; s.er = {}; s.pak = s.vast = set(); s.zoekt = 0; s.rijen = []; s.theme = Gtk.IconTheme.get_default(); s.tip = [l.rstrip("\n").split("\t") for l in open(D) if l.strip() and l[0] != "#"]
+        s.erbij = {r[1].split()[0]: r[1].split()[1:] for r in s.tip}   # what a program needs beside it: an opponent for Chess, pictures for a game
+        for r in s.tip: r[1] = r[1].split()[0]
+        v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL); s.add(v); top = Gtk.Box(spacing=12, margin=14); v.pack_start(top, False, False, 0); s.st = Gtk.Stack(transition_type=Gtk.StackTransitionType.NONE)
+        top.pack_start(Gtk.StackSwitcher(stack=s.st), False, False, 0); s.q = Gtk.SearchEntry(placeholder_text=t("Zoek een programma", "Find a program"), hexpand=True); s.q.connect("search-changed", s.zoek); s.q.connect("activate", s.zoek); top.pack_start(s.q, True, True, 0)
+        s.lijst = {}
+        for k, n in (("aan", t("Aanbevolen", "Recommended")), ("er", t("Geïnstalleerd", "Installed"))): s.lijst[k] = s.blad(k, n)
+        s.up = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=20); s.st.add_titled(s.up, "up", "Updates"); s.upk = Gtk.Label(xalign=0); s.upt = Gtk.Label(xalign=0, wrap=True, max_width_chars=70); r = Gtk.Box(spacing=12); w = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        w.pack_start(s.upk, False, False, 0); w.pack_start(s.upt, False, False, 0); r.pack_start(w, True, True, 0); s.upb = Gtk.Button(label=t("Zoek updates", "Check for updates"), valign=Gtk.Align.CENTER); s.upb.get_style_context().add_class("suggested-action"); s.upb.connect("clicked", s.updates); r.pack_end(s.upb, False, False, 0)
+        s.up.pack_start(r, False, False, 0); s.ups = Gtk.TextView(editable=False, cursor_visible=False, left_margin=10, top_margin=8, wrap_mode=Gtk.WrapMode.WORD_CHAR); sw = Gtk.ScrolledWindow(shadow_type=Gtk.ShadowType.IN); sw.add(s.ups); s.up.pack_start(sw, True, True, 0)
+        x = Gtk.Label(xalign=0, wrap=True, max_width_chars=80); x.get_style_context().add_class("dim-label"); x.set_text(t("Anode, mpv en het beeldsysteem zijn speciaal voor deze Mac gebouwd. Die komen niet van Debian, maar met een nieuwe versie van AnodizedOS.", "Anode, mpv and the display system are built specially for this Mac. They do not come from Debian but with a new version of AnodizedOS.")); s.up.pack_start(x, False, False, 0)
+        s.zk = s.blad("zoek", ""); v.pack_start(s.st, True, True, 0)
+        s.voet = Gtk.Revealer(); b = Gtk.Box(spacing=12, margin=12); s.pt = Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.END); s.pb = Gtk.ProgressBar(valign=Gtk.Align.CENTER); s.pb.set_size_request(220, -1); b.pack_start(s.pt, True, True, 0); b.pack_end(s.pb, False, False, 0); s.voet.add(b); v.pack_end(s.voet, False, False, 0)
+        s.stand(None); s.st.connect("notify::visible-child-name", s.wissel); s.show_all(); threading.Thread(target=s.kijk, daemon=True).start()
+        if "updates" in sys.argv:
+            s.st.set_visible_child_name("up")
+            try: wacht = os.path.getsize("/var/lib/anodizedos/updates") > 0
+            except OSError: wacht = False
+            if wacht: s.upt.set_text(t("Even kijken wat er klaarstaat…", "Looking at what is ready…")); threading.Thread(target=s.tel, daemon=True).start()   # opened from the arrow in the bar: show them at once
+    def blad(s, k, n):
+        sw = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER); lb = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE); sw.add(lb); s.st.add_titled(sw, k, n) if n else s.st.add_named(sw, k); return lb
+    # what is installed: every program with a shortcut, and to which package it belongs
+    def kijk(s):
+        er = {}
+        for l in uit("sh", "-c", "dpkg -S '/usr/share/applications/*.desktop' 2>/dev/null").splitlines():
+            p, _, f = l.partition(": ")
+            if p.startswith(("local diversion", "diversion by")): continue   # our own version of a shortcut, not a package
+            for q in p.split(", "): er.setdefault(q.split(":")[0], []).append(os.path.basename(f))
+        ok = set(uit("dpkg-query", "-W", "-f", "${db:Status-Abbrev}|${binary:Package}\n").replace(":ppc64", "").splitlines()); s.pak = {l[4:] for l in ok if l.startswith("ii")} | {l[4:] for l in ok if l.startswith("hi")}; s.vast = {l[4:] for l in ok if l.startswith("hi")}
+        eigen = uit("apt-cache", "pkgnames", "anodizedos-").split(); s.tip = [r for r in s.tip if not r[1].startswith("anodizedos-") or r[1] in eigen]   # programs that only our own package source has: not in the list while that source is not there
+        GLib.idle_add(s.vul, er)
+    def vul(s, er):
+        s.er = er; lb = s.lijst["aan"]; [c.destroy() for c in lb.get_children()]
+        for g, n in GROEP:
+            s.kop(lb, n)
+            for r in s.tip:
+                if r[0] == g: s.rij(lb, r[1], r[2], (r[3].split("|") * 2)[1 if L else 0], r[5] if L else r[4])
+        lb = s.lijst["er"]; [c.destroy() for c in lb.get_children()]; R = []
+        for p, fs in er.items():
+            for f in fs:
+                try: a = Gio.DesktopAppInfo.new(f)
+                except TypeError: continue
+                if a and a.should_show(): R.append((a.get_display_name(), p, a)); break
+        s.beurt = z = getattr(s, "beurt", 0) + 1
+        def rest():   # the second page row by row, while the window already works
+            for n, p, a in sorted(R, key=lambda r: r[0].lower()):
+                if z != s.beurt: return
+                s.rij(lb, p, a.get_icon(), n, a.get_description() or "", a); lb.get_children()[-1].show_all(); yield True
+        g = rest(); GLib.idle_add(lambda: next(g, False), priority=GLib.PRIORITY_LOW); s.lijst["aan"].show_all(); s.wissel(); return False
+    def kop(s, lb, n): l = Gtk.Label(xalign=0, margin_start=16, margin_top=16, margin_bottom=4); l.set_markup(f"<b>{GLib.markup_escape_text(n)}</b>"); r = Gtk.ListBoxRow(activatable=False, selectable=False); r.add(l); lb.add(r)
+    def rij(s, lb, p, ic, n, d, app=None):
+        b = Gtk.Box(spacing=14, margin=8, margin_start=16, margin_end=16); i = Gtk.Image(pixel_size=40)
+        if isinstance(ic, str): i.set_from_icon_name(ic if s.theme.has_icon(ic) else "package-x-generic", Gtk.IconSize.DIALOG)
+        elif ic: i.set_from_gicon(ic, Gtk.IconSize.DIALOG)
+        i.set_pixel_size(40); b.pack_start(i, False, False, 0); w = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER); a = Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.END); a.set_text(n); w.pack_start(a, False, False, 0)
+        c = Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.END); c.set_markup(f"<small>{GLib.markup_escape_text(d)}</small>"); c.get_style_context().add_class("dim-label"); w.pack_start(c, False, False, 0); b.pack_start(w, True, True, 0); er = p in s.pak
+        if er:
+            if not app: app = next((x for x in map(s.app, s.er.get(p, [])) if x), None)
+            if app: o = Gtk.Button(label="Open", valign=Gtk.Align.CENTER); o.connect("clicked", lambda *_: app.launch([], None)); b.pack_end(o, False, False, 0)
+            if lb is not s.lijst.get("aan") or not app:
+                v = Gtk.Button(label=t("Verwijder", "Remove"), valign=Gtk.Align.CENTER); v.connect("clicked", lambda *_: s.weg(p, n)); s.rijen.append(v)
+                if p not in s.vast: b.pack_end(v, False, False, 0)
+        else: v = Gtk.Button(label=t("Installeer", "Install"), valign=Gtk.Align.CENTER); v.connect("clicked", lambda *_: s.doe("zet", p, t(f"{n} installeren…", f"Installing {n}…"), t(f"{n} is geïnstalleerd.", f"{n} is installed."))); v.set_sensitive(not s.bezig); s.rijen.append(v); b.pack_end(v, False, False, 0)
+        r = Gtk.ListBoxRow(activatable=False, selectable=False); r.add(b); lb.add(r)
+    def app(s, f):
+        try: a = Gio.DesktopAppInfo.new(f); return a if a and a.should_show() else None
+        except TypeError: return None
+    def wissel(s, *_):
+        if s.st.get_visible_child_name() != "zoek" and s.q.get_text() and not s.q.is_focus(): s.q.set_text("")
+    # searching: first our own list, then everything Debian has
+    def zoek(s, *_):
+        s.zoekt += 1; z = s.zoekt; q = s.q.get_text().strip()
+        if not q: s.st.set_visible_child_name("aan") if s.st.get_visible_child_name() == "zoek" else None; return
+        lb = s.zk; [c.destroy() for c in lb.get_children()]; h = q.lower(); T = [r for r in s.tip if h in " ".join(r[1:]).lower()]
+        for r in T: s.rij(lb, r[1], r[2], (r[3].split("|") * 2)[1 if L else 0], r[5] if L else r[4])
+        if len(q) > 2: s.kop(lb, t("Zoeken in alles…", "Searching everything…")); GLib.timeout_add(600, lambda: z == s.zoekt and threading.Thread(target=s.alles, args=(q, z, {r[1] for r in T}), daemon=True).start() and False)
+        lb.show_all(); s.st.set_visible_child_name("zoek")
+    def alles(s, q, z, al):
+        h = q.lower(); R = []
+        for l in uit("apt-cache", "search", "--", *(re.sub(r"([.+*?()\[\]^$|\\{}])", r"\\\1", w) for w in q.split())).splitlines():
+            p, _, d = l.partition(" - ")
+            if p not in al and not DEEL.search(p): R.append((0 if p == h else 1 if p.startswith(h) else 2 if h in p else 3, len(p), p, d))
+        GLib.idle_add(s.gevonden, z, sorted(R)[:50], bool(R) or bool(uit("sh", "-c", "ls /var/lib/apt/lists/*Packages* 2>/dev/null")))
+    def gevonden(s, z, R, lijst):
+        if z != s.zoekt: return False
+        lb = s.zk; lb.get_children()[-1].destroy(); s.kop(lb, t("Meer programma's", "More programs") if R else (t("Verder niets gevonden.", "Nothing else found.") if len(lb.get_children()) > 0 else t("Niets gevonden.", "Nothing found.")) if lijst else t("Klik eerst bij Updates op Zoek updates, daarna kan ik in alles zoeken.", "First click Check for updates under Updates, then I can search everything."))
+        for _, _, p, d in R: s.rij(lb, p, p, p, d)
+        lb.show_all(); return False
+    def weg(s, p, n):
+        d = Gtk.MessageDialog(transient_for=s, modal=True, message_type=Gtk.MessageType.QUESTION, text=t(f"{n} verwijderen?", f"Remove {n}?"), secondary_text=t("Je eigen bestanden blijven staan.", "Your own files stay.")); d.add_button(t("Annuleer", "Cancel"), 0); d.add_button(t("Verwijder", "Remove"), 1).get_style_context().add_class("destructive-action"); a = d.run(); d.destroy()
+        if a == 1: s.doe("weg", p, t(f"{n} verwijderen…", f"Removing {n}…"), t(f"{n} is verwijderd.", f"{n} is removed."))
+    # one job at a time, through the helper with system rights
+    def doe(s, k, p, tekst, klaar, daarna=None):
+        if s.bezig: return
+        s.bezig = True; s.knoppen(); s.pt.set_text(tekst); s.pb.set_fraction(0); s.pb.show(); s.voet.set_reveal_child(True); s.puls = GLib.timeout_add(400, lambda: s.pb.get_fraction() == 0 and (s.pb.pulse() or True)); threading.Thread(target=s.werk, args=(k, p, klaar, daarna), daemon=True).start()
+    def werk(s, k, p, klaar, daarna):
+        f = None; c = 1
+        try:
+            q = subprocess.Popen(["pkexec", HULP, k] + ([p] if p else []) + (s.erbij.get(p, []) if k == "zet" else []), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, errors="replace")
+            for l in q.stdout:
+                if l.startswith("P "): GLib.idle_add(s.pb.set_fraction, int(l.split()[1]) / 100)
+                elif l.startswith("FOUT"): f = l[5:].strip()
+            c = q.wait()
+        except (OSError, ValueError) as e: f = str(e)
+        GLib.idle_add(s.af, k, c, f, klaar, daarna)
+    def af(s, k, c, f, klaar, daarna):
+        s.bezig = False; s.pb.hide(); F = {"vast": t("Dit hoort bij het systeem en kan niet weg.", "This belongs to the system and cannot be removed."), "live": t("Updates kunnen pas als AnodizedOS op een schijf staat.", "Updates need AnodizedOS installed on a disk."), "absent": t("Dat programma is er niet meer.", "That program is no longer there."),
+            "ruimte": t("Dit past niet in het geheugen van de Mac. Als AnodizedOS op een schijf staat, lukt het wel.", "This does not fit in the memory of the Mac. It will once AnodizedOS is on a disk.") if LIVE else t("Er is te weinig ruimte op de schijf.", "There is not enough space on the disk.")}
+        if c in (126, 127) and not f: s.pt.set_text(t("Niet gedaan: geen wachtwoord ingevuld.", "Not done: no password given."))
+        elif c or f:
+            R = (("resolve|connect|fetch", t("Geen verbinding met internet?", "No internet connection?")), ("lock", t("Er wordt al iets anders geïnstalleerd. Probeer het zo nog eens.", "Something else is being installed. Try again in a moment.")),
+                 ("satisfy|unmet|conflict|held broken|remove is disabled", t("Dit programma past nu niet bij dit systeem.", "This program does not fit this system at the moment.")), ("free space|space left", t("Er is te weinig ruimte.", "There is not enough space.")))
+            s.pt.set_text(F.get(f) or t("Niet gelukt. ", "Failed. ") + next((z for r, z in R if re.search(r, f or "", re.I)), (f or "")[:140]))
+        else: s.pt.set_text(klaar); GLib.timeout_add(6000, lambda: not s.bezig and s.voet.set_reveal_child(False))
+        s.knoppen(); threading.Thread(target=s.kijk, daemon=True).start()
+        if daarna and not c: daarna()
+        if s.q.get_text(): GLib.timeout_add(1500, s.zoek)
+        return False
+    def knoppen(s):
+        s.rijen = [b for b in s.rijen if b.get_parent()]
+        for b in s.rijen + [s.upb]: b.set_sensitive(not s.bezig)
+    def stand(s, u, b=0):
+        kop = t("Updates", "Updates") if u is None else t("AnodizedOS is bijgewerkt", "AnodizedOS is up to date") if not u else f"{len(u)} update" + ("s" if len(u) != 1 else "") if len(u) > 1 else "1 update"
+        s.upk.set_markup(f"<big><b>{kop}</b></big>"); s.n = u; s.ups.get_buffer().set_text("\n".join(u or []))
+        s.upt.set_text(t("Je probeert AnodizedOS nu uit. Bijwerken kan als het op een schijf staat.", "You are trying AnodizedOS. Updating is possible once it is on a disk.") if LIVE and u else t("Kijk of er nieuwe versies van je programma's zijn.", "See if there are new versions of your programs.") if u is None else t(f"Downloaden: {mb(b)}. Je kunt gewoon doorwerken.", f"Download: {mb(b)}. You can go on working.") if u else t("Er is niets te doen.", "Nothing to do."))
+        s.upb.set_label(t("Werk bij", "Update") if u and not LIVE else t("Zoek updates", "Check for updates")); return False
+    def updates(s, *_):
+        if s.n and not LIVE: s.doe("bijwerken", None, t("Bijwerken… Zet de Mac niet uit.", "Updating… Do not switch off the Mac."), t("Alles is bijgewerkt. Start de Mac opnieuw als het uitkomt.", "Everything is up to date. Restart when it suits you."), lambda: s.stand([]))
+        else: s.doe("lijst", None, t("Zoeken naar updates…", "Checking for updates…"), t("Klaar met zoeken.", "Done."), lambda: threading.Thread(target=s.tel, daemon=True).start())
+    def tel(s):
+        o = uit("apt-get", "-s", "-o", "Debug::NoLocking=1", "--with-new-pkgs", "upgrade", s=180); u = [f"{m[0]}   {m[1]} → {m[2]}" if m[1] else f"{m[0]}   {m[2]}" for m in re.findall(r"^Inst (\S+)(?: \[(\S+)\])? \((\S+)", o, re.M)]
+        b = sum(int(x) for x in re.findall(r"^'\S+' \S+ (\d+) ", uit("apt-get", "-o", "Debug::NoLocking=1", "--print-uris", "-qq", "--with-new-pkgs", "-y", "upgrade", s=180), re.M)); GLib.idle_add(s.stand, u, b)
+    def dicht(s, *_):
+        if s.bezig: s.pt.set_text(t("Even wachten tot dit klaar is, dan kun je sluiten.", "Please wait until this is finished, then you can close.")); return True
+        Gtk.main_quit()
+if __name__ == "__main__": W(); Gtk.main()

@@ -1,0 +1,17 @@
+# AnodizedOS boot menu. Pictures by ontwerp-anodizedos/grub/maak.py; every place counts from the middle, so it fits every screen.
+title-text: ""
+desktop-color: "#000000"
+# While kernel and initrd load, GRUB shows its lines in this window: over the menu, so the A and the case stay in the picture. GRUB wants room for 80 x 24 characters: 24 x 16 = 384. Higher than that, and on a screen of 900 lines or less it moves up over the A.
+terminal-font: "JetMono Regular 14"
+terminal-left: "50%-360"
+terminal-top: "42%+176"
+terminal-width: "720"
+terminal-height: "384"
+terminal-border: "0"
++ circular_progress { id = "__timeout__" left = 50%-165 top = 42%-165 width = 330 height = 330 center_bitmap = "leeg.png" tick_bitmap = "gat-aan.png" num_ticks = 10 ticks_disappear = true start_angle = -64 }
++ boot_menu { left = 50%-330 top = 42%+186 width = 660 height = 58%-200
+  item_font = "InterM Regular 24" item_color = "#a8a8a8" selected_item_font = "InterM Regular 24" selected_item_color = "#fefefe"
+  item_height = 28 item_padding = 0 item_spacing = 28 item_icon_space = 0 icon_width = 0 icon_height = 0 item_pixmap_style = "rust_*.png" selected_item_pixmap_style = "keuze_*.png" scrollbar = false }
++ label { id = "__timeout__" left = 50%-260 top = 42%+396 width = 520 align = "center" font = "Inter Regular 20" color = "#a8a8a8" text = "Starts by itself in %d seconds" }
+# GRUB draws the last one first, so the background stands at the end
++ image { left = 50%-960 top = 42%-504 width = 1920 height = 1200 file = "achter.png" }

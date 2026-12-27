@@ -1,0 +1,128 @@
+#!/usr/bin/python3
+"""AnodizedOS installer. Erases one whole disk and installs the running system.
+anodizedos-install --list
+anodizedos-install --disk /dev/sdX --user NAME --fullname N --host H --password-stdin --yes [--image]
+"""
+import argparse, glob, json, os, re, subprocess, sys, time
+os.environ["PATH"] = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"   # pkexec (the window) leaves /usr/local out, sudo does not
+T = "/target"; LANGS = [l.split("|")[0] for l in open("/usr/share/anodizedos/talen") if "|" in l]
+EN = {"Schijf indelen": "Preparing the disk", "Bestandssystemen maken": "Formatting", "Systeem kopiëren": "Copying AnodizedOS", "Instellen": "Setting up", "Opstartbestanden maken": "Creating start-up files", "Opstarter plaatsen": "Installing the boot loader", "Klaar": "Done",
+  "deze schijf is niet te gebruiken": "this disk cannot be used", "de gekozen schijf is losgemaakt of gewisseld; kies opnieuw": "the chosen disk was disconnected or changed; choose again", "deze accountnaam gebruikt het systeem zelf; kies een andere": "the system itself uses this account name; choose another", "op deze schijf is nog een versleuteld of samengesteld volume in gebruik": "an encrypted or combined volume on this disk is still in use", "kopiëren mislukt": "copying failed (see the details)", "gebruikersnaam mag alleen kleine letters en cijfers bevatten": "the account name may only contain small letters and digits", "ongeldige computernaam": "invalid computer name", "geen wachtwoord": "no password", "installatiebestand niet gevonden": "installation file not found"}
+lang = "en"
+def sh(*a, inp=None, check=True, out=False):
+    print("+", " ".join(a), flush=True)
+    r = subprocess.run(a, input=inp, text=True, stdout=subprocess.PIPE if out else None)
+    if check and r.returncode: raise SystemExit(f"{'FOUT' if lang == 'nl' else 'ERROR'}: {' '.join(a)}: code {r.returncode}")
+    return r.stdout if out else r.returncode
+def step(p, t): print(f"@{p} {t if lang == 'nl' else EN.get(t, t)}", flush=True)
+def stop(t): raise SystemExit(("FOUT: " + t) if lang == "nl" else "ERROR: " + EN.get(t, t))
+def live_disk():
+    """the disks this system itself runs from"""
+    r = set()
+    for l in open("/proc/mounts"):
+        d, m = l.split()[:2]
+        if m in ("/run/live/medium", "/lib/live/mount/medium", "/usr/lib/live/mount/medium", "/") and d.startswith("/dev/"):
+            r |= {x.split()[0] for x in subprocess.run(["lsblk", "-lnspo", "NAME,TYPE", d], capture_output=True, text=True).stdout.splitlines() if x.split()[-1] == "disk"} | {d}
+    return r
+def diskid(path):
+    """a number the kernel gives to every disk that is connected, and never gives twice: /dev/sdb can become another disk, this cannot"""
+    try: return open("/sys/block/" + os.path.basename(path) + "/diskseq").read().strip()
+    except OSError: return ""
+def disks():
+    j = json.loads(subprocess.run(["lsblk", "-J", "-b", "-o", "NAME,PATH,SIZE,MODEL,TYPE,RO,TRAN,FSTYPE,LABEL,PARTTYPENAME"], capture_output=True, text=True).stdout)
+    r = []; live = live_disk()
+    for d in j["blockdevices"]:
+        if d["type"] != "disk" or d["ro"] or d["size"] < 14e9 or d["path"] in live or d["name"].startswith(("loop", "zram", "ram", "sr", "fd")): continue
+        parts = [" ".join(x for x in (c.get("label"), c.get("fstype"), "%.0f GB" % (c["size"] / 1e9)) if x) for c in d.get("children", []) if c["size"] > 2e8]
+        r.append(dict(id=diskid(d["path"]), path=d["path"], size=d["size"], model=(d["model"] or "Disk").strip(), tran=d.get("tran") or "", parts=parts))
+    return r
+def part(d, n): return f"{d}p{n}" if d[-1].isdigit() else f"{d}{n}"
+def SYSTEEM():
+    """account and group names that are taken by the system itself (not the live user)"""
+    f = lambda p: {l.split(":")[0] for l in open(p) if not 1000 <= int(l.split(":")[2]) < 60000}
+    return f("/etc/passwd") | f("/etc/group")
+def install(a):
+    if a.disk not in [d["path"] for d in disks()]: stop("deze schijf is niet te gebruiken")
+    zelfde = lambda: a.id and diskid(a.disk) != a.id and stop("de gekozen schijf is losgemaakt of gewisseld; kies opnieuw")
+    zelfde()
+    if a.user in SYSTEEM(): stop("deze accountnaam gebruikt het systeem zelf; kies een andere")
+    if not re.fullmatch(r"[a-z][a-z0-9_-]{0,30}", a.user): stop("gebruikersnaam mag alleen kleine letters en cijfers bevatten")
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]{0,62}", a.host): stop("ongeldige computernaam")
+    pw = sys.stdin.readline().rstrip("\n") if a.password_stdin else ""
+    if not pw or ":" in a.fullname: stop("geen wachtwoord")
+    sq = next((p for p in ("/run/live/medium/live/filesystem.squashfs", "/lib/live/mount/medium/live/filesystem.squashfs") if os.path.exists(p)), None)
+    if not sq: stop("installatiebestand niet gevonden")
+    step(2, "Schijf indelen")
+    tree = [l.split() for l in sh("lsblk", "-lnpo", "NAME,TYPE", a.disk, out=True).splitlines()]
+    if any(t not in ("disk", "part") for _, t in tree): stop("op deze schijf is nog een versleuteld of samengesteld volume in gebruik")
+    own = {n for n, _ in tree}
+    for m in reversed([l.split()[1] for l in open("/proc/mounts") if l.split()[0] in own]): sh("umount", re.sub(r"\\([0-7]{3})", lambda x: chr(int(x[1], 8)), m))
+    for l in open("/proc/swaps"):
+        if l.split()[0] in own: sh("swapoff", l.split()[0])
+    zelfde()   # the last moment before anything is erased
+    # Apple partition map: 1 = the map itself, 2 = boot (HFS), 3 = swap, 4 = system
+    sh("wipefs", "-a", a.disk); swap = 2 if a.image else 6
+    sh("parted", "-s", "-a", "optimal", a.disk, "mklabel", "mac", "mkpart", "boot", "hfs", "1MiB", "129MiB", "mkpart", "swap", "linux-swap", "129MiB", f"{129 + swap * 1024}MiB", "mkpart", "AnodizedOS", "ext4", f"{129 + swap * 1024}MiB", "100%", "set", "2", "boot", "on", "set", "3", "swap", "on", "set", "4", "root", "on")
+    sh("udevadm", "settle"); time.sleep(1); b, s, r = (part(a.disk, n) for n in (2, 3, 4))
+    step(5, "Bestandssystemen maken"); sh("mkswap", "-L", "anodizedos-swap", s); sh("mkfs.ext4", "-q", "-F", "-L", "AnodizedOS", "-O", "^metadata_csum_seed,^orphan_file", r)
+    # a mount table of our own from here on: otherwise services with a private one keep a copy of /target, and the new system is never really unmounted
+    os.unshare(os.CLONE_NEWNS); sh("mount", "--make-rprivate", "/")
+    os.makedirs(T, exist_ok=True); sh("mount", r, T); step(8, "Systeem kopiëren")
+    p = subprocess.Popen(["unsquashfs", "-f", "-percentage", "-d", T, sq], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True); last = -1; tail = []
+    for l in p.stdout:
+        l = l.strip(); tail = (tail + [l])[-5:]
+        if l.isdigit() and int(l) != last: last = int(l); step(8 + last * 74 // 100, "Systeem kopiëren")
+    if p.wait() not in (0, 2): print(" | ".join(tail)); stop("kopiëren mislukt")
+    # improvements that were added to the stick later (newer Firefox, 3D driver, ...) lie next to the base system; same order as live-boot stacks them
+    extra = [q for q in sorted(glob.glob(os.path.dirname(sq) + "/*.squashfs")) if q != sq]
+    for q in extra:
+        x = subprocess.run(["unsquashfs", "-f", "-no-progress", "-d", T, q], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        if x.returncode not in (0, 2): print(x.stdout[-300:]); stop("kopiëren mislukt")
+    step(83, "Instellen"); uid = lambda d: sh("blkid", "-s", "UUID", "-o", "value", d, out=True).strip()
+    w = lambda f, t: (os.makedirs(os.path.dirname(T + f), exist_ok=True), open(T + f, "w").write(t))
+    w("/etc/fstab", f"UUID={uid(r)} / ext4 noatime,errors=remount-ro 0 1\nUUID={uid(s)} none swap sw 0 0\ntmpfs /tmp tmpfs nosuid,nodev,size=2G 0 0\n")
+    w("/etc/hostname", a.host + "\n"); w("/etc/hosts", f"127.0.0.1\tlocalhost\n127.0.1.1\t{a.host}\n::1\tlocalhost ip6-localhost ip6-loopback\n")
+    os.path.lexists(T + "/etc/localtime") and os.remove(T + "/etc/localtime"); os.symlink("/usr/share/zoneinfo/" + a.timezone, T + "/etc/localtime"); w("/etc/timezone", a.timezone + "\n"); sh("/usr/local/sbin/anodizedos-zet-taal", a.lang, T)
+    w("/etc/ssh/sshd_config.d/anodizedos.conf", "PermitRootLogin no\nPermitEmptyPasswords no\nPasswordAuthentication yes\n"); k = (a.keymap + ":").split(":"); w("/etc/default/keyboard", f'XKBMODEL="pc105"\nXKBLAYOUT="{k[0]}"\nXKBVARIANT="{k[1]}"\nXKBOPTIONS="altwin:ctrl_win"\nBACKSPACE="guess"\n')
+    for f in glob.glob(T + "/etc/ssh/ssh_host_*"): os.remove(f)
+    w("/etc/machine-id", ""); w("/etc/anodizedos-disk", "image\n" if a.image else "installed\n")
+    for m in ("proc", "sys", "dev", "run"): sh("mount", "--rbind", "/" + m, f"{T}/{m}"); sh("mount", "--make-rslave", f"{T}/{m}")
+    c = lambda *x, **k: sh("chroot", T, *x, **k)
+    try:
+        c("ssh-keygen", "-A"); c("sh", "-c", "make-ssl-cert generate-default-snakeoil --force-overwrite && mkdir -p /var/lib/anodizedos && : > /var/lib/anodizedos/snakeoil.eigen", check=False)   # keys of its own for every computer
+        c("rm", "-rf", "/home/power"); c("userdel", "power", check=False); c("useradd", "-m", "-s", "/bin/bash", "-c", a.fullname or a.user, "-G", "sudo,audio,video,render,plugdev,netdev,cdrom,lpadmin,bluetooth,input", a.user); c("chpasswd", inp=f"{a.user}:{pw}\n")
+        h = f"/home/{a.user}/.config"; c("install", "-d", "-m700", "-o", a.user, "-g", a.user, h); c("install", "-d", "-o", a.user, "-g", a.user, h + "/anodizedos"); w(h + "/anodizedos/uiterlijk", a.look + "\n"); c("chown", f"{a.user}:{a.user}", h + "/anodizedos/uiterlijk")   # read by anodizedos-uiterlijk and the login screen
+        if a.look == "donker":   # also where a new user starts: the dock and the bar come before the user's own settings are read
+            for f in ("dconf/db/local.d/00-anodizedos", *("xdg/xfce4/xfconf/xfce-perchannel-xml/" + n + ".xml" for n in ("xsettings", "xfwm4"))):
+                f = f"{T}/etc/{f}"; t = open(f).read().replace("WhiteSur-Light", "WhiteSur-Dark").replace("AnodizedOS-Light", "AnodizedOS-Dark").replace("AnodizedOS-light", "AnodizedOS-dark"); open(f, "w").write(t)
+            c("dconf", "update")
+        k = "/usr/share/anodizedos/authorized_keys"
+        if os.path.exists(T + k): c("install", "-d", "-m700", "-o", a.user, "-g", a.user, f"/home/{a.user}/.ssh"); c("install", "-m600", "-o", a.user, "-g", a.user, k, f"/home/{a.user}/.ssh/authorized_keys")
+        c("rm", "-f", "/etc/lightdm/lightdm.conf.d/90-live.conf", "/etc/sudoers.d/live", "/usr/share/applications/anodizedos-install.desktop", check=False)
+        a.autologin and w("/etc/lightdm/lightdm.conf.d/60-autologin.conf", f"[Seat:*]\nautologin-user={a.user}\nautologin-user-timeout=0\n")
+        c("rm", "-f", "/etc/polkit-1/rules.d/90-live.rules", check=False); c("systemctl", "disable", "anodizedos-live.service", check=False); c("rm", "-f", "/etc/xdg/autostart/anodizedos-welkom.desktop", check=False); a.ssh or c("systemctl", "disable", "ssh.service", "ssh.socket", check=False); c("systemctl", "enable", "anodizedos-grow.service", check=False)
+        # the start file (initramfs) that came with the system fits every computer and holds nothing of this one; making it again took a G5 almost a minute. Only after improvements that were put on the stick later.
+        step(88, "Opstartbestanden maken"); kern = [f[len(T + "/boot/vmlinux-"):] for f in glob.glob(T + "/boot/vmlinux-*")]
+        if extra or not kern or not all(os.path.exists(f"{T}/boot/initrd.img-{k}") and os.path.getsize(f"{T}/boot/initrd.img-{k}") > 1 << 20 for k in kern): c("update-initramfs", "-u", "-k", "all")
+        w("/boot/grub/grub.cfg", open("/usr/share/anodizedos/grub.cfg").read().replace("@UUID@", uid(r)))
+        step(94, "Opstarter plaatsen"); c("anodizedos-opstart", b, uid(r))
+        if not a.image: nvram(a.disk, b)
+    finally:
+        sh("sync")
+        for m in ("run", "dev", "sys", "proc"): sh("umount", "-R", "-l", f"{T}/{m}", check=False)
+        sh("umount", T, check=False)
+    step(100, "Klaar")
+def nvram(disk, boot):
+    """Let Open Firmware start AnodizedOS by default; not fatal, the Option key always works."""
+    try:
+        of = subprocess.run(["ofpathname", os.path.basename(boot)], capture_output=True, text=True).stdout.strip()
+        for a, n in (("/k2-sata-root@c/@", "/k2-sata-root@c/k2-sata@"), ("/@0:", "/disk@0:")): of = of.replace(a, n)   # ofpathname leaves these names out for the SATA bays of the G5
+        if of: sh("nvsetenv", "boot-device", re.sub(r":\d+$", "", of) + ":2,\\\\:tbxi", check=False)
+        else: print("let op: Open Firmware-pad niet gevonden, gebruik de Option-toets")
+    except OSError as e: print("let op:", e)
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(); p.add_argument("--list", action="store_true"); p.add_argument("--disk"); p.add_argument("--id", default="", help="the id from --list: refuse when it is another disk by now"); p.add_argument("--user", default=""); p.add_argument("--fullname", default=""); p.add_argument("--host", default="powermac"); p.add_argument("--lang", choices=LANGS, default="en_US.UTF-8"); p.add_argument("--keymap", default="us"); p.add_argument("--timezone", default="Europe/Amsterdam"); p.add_argument("--password-stdin", action="store_true"); p.add_argument("--look", choices=("licht", "donker", "auto"), default="auto"); p.add_argument("--autologin", action="store_true"); p.add_argument("--ssh", action="store_true"); p.add_argument("--yes", action="store_true"); p.add_argument("--image", action="store_true"); a = p.parse_args()
+    if a.list or not a.disk: print(json.dumps(disks(), indent=1)); sys.exit()
+    if os.geteuid(): raise SystemExit("start dit als root")
+    if not a.yes: raise SystemExit(f"Dit wist {a.disk} volledig. Voeg --yes toe als dat de bedoeling is.")
+    lang = "nl" if a.lang.startswith("nl") else "en"; re.fullmatch(r"[a-z]{2,3}(:[a-z_-]*)?", a.keymap) and re.fullmatch(r"[A-Za-z_/+-]+", a.timezone) and os.path.exists("/usr/share/zoneinfo/" + a.timezone) or sys.exit("ERROR: keymap or timezone"); install(a)

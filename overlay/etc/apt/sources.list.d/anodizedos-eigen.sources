@@ -1,0 +1,5 @@
+# What AnodizedOS makes itself: the system, the browser, the kernel and the repaired programs. Signed with the key of AnodizedOS (EBDDE539386FBDD36C759377CC5C37C3314AF672).
+Types: deb
+URIs: https://github.com/firehawk-86/anodizedos/releases/download/packages/
+Suites: ./
+Signed-By: /usr/share/keyrings/anodizedos.gpg

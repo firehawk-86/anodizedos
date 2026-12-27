@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Graphics Card
+Name[nl]=Videokaart
+Comment=See whether 3D is on, and switch it on
+Comment[nl]=Kijk of 3D aanstaat, en zet het aan
+Icon=video-display
+Exec=anodizedos-videokaart
+Categories=Settings;HardwareSettings;
+StartupWMClass=anodizedos-videokaart

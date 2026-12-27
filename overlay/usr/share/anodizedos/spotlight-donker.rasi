@@ -1,0 +1,15 @@
+configuration {
+  drun-display-format: "{name}";
+  display-drun: "";
+  hover-select: false;   /* true keeps the line under the mouse chosen while you type, so Enter opened the wrong thing */
+  me-select-entry: "";
+  me-accept-entry: "MousePrimary";
+}
+* { font: "Inter 13"; background-color: transparent; text-color: #f5f5f7; }
+window { width: 600px; location: north; y-offset: 22%; border-radius: 14px; border: 1px; border-color: #ffffff28; background-color: #262628f2; }
+mainbox { padding: 0; } inputbar { padding: 14px 18px; spacing: 10px; children: [ entry ]; }
+icon-current-entry { expand: false; size: 24px; }
+entry { font: "Inter 18"; placeholder: "Search"; placeholder-color: #98989d; }
+listview { lines: 7; padding: 0 8px 8px 8px; spacing: 2px; scrollbar: false; fixed-height: false; }
+element { padding: 7px 10px; spacing: 12px; border-radius: 8px; } element-icon { size: 28px; } element-text { vertical-align: 0.5; text-color: inherit; }
+element selected { background-color: #2b68b0; text-color: #ffffff; }

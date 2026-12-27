@@ -1,0 +1,11 @@
+[Unit]
+Description=AnodizedOS live user
+ConditionKernelCommandLine=boot=live
+Before=display-manager.service systemd-user-sessions.service ssh.service
+After=local-fs.target
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/anodizedos-live
+[Install]
+WantedBy=multi-user.target

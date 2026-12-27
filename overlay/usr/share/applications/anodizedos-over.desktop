@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=About This Mac
+Name[nl]=Over deze Mac
+Icon=anodizedos
+Exec=anodizedos-over
+Categories=System;
+StartupWMClass=anodizedos-over

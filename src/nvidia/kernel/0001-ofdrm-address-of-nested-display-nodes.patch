@@ -1,0 +1,106 @@
+ofdrm: find the screen of Apple's cards with two outputs
+
+Written for this project, 2026-12-25. Not run on a Mac yet.
+The display node of these cards (NVDA,Parent@0/NVDA,Display-A@0) is not a PCI
+device itself, so the kernel gives it no memory ranges and ofdrm stops with
+-EINVAL: no text, no safe graphics, black until nouveau loads. The older offb
+used the firmware's address in that case. This does the same, but only if all
+pages that get mapped are inside one memory BAR of the card. The BAR is also tried
+when the node has a memory range that does not contain the address.
+The mapped size is now rounded once, after adding the offset in the first page;
+rounded apart it could be one page too much. For a screen that starts on a page,
+as on the X1900, nothing changes. The X1900 has its own route (patch_ofdrm.py) and
+never comes to the new check.
+
+--- a/drivers/gpu/drm/sysfb/ofdrm.c
++++ b/drivers/gpu/drm/sysfb/ofdrm.c
+@@ -470,6 +470,53 @@
+  *  OF display settings
+  */
+ 
++/*
++ * Apple's cards with two outputs (ATI and NVIDIA) have one display node per
++ * output below the node of the PCI function. The "reg" of such a node is a
++ * plain number, not a memory range, so the platform device has no resources.
++ * Accept the firmware's address if everything that will be mapped for it, in
++ * whole pages, is inside one memory BAR of the card.
++ */
++static bool ofdrm_address_in_pci_bar(struct ofdrm_device *odev, struct device_node *of_node,
++				     u64 address, resource_size_t size)
++{
++#ifdef CONFIG_PCI
++	struct device_node *np = of_node_get(of_node);
++	struct pci_dev *pcidev = NULL;
++	bool found = false;
++	u64 first = address & PAGE_MASK;
++	u64 last = (address + size - 1) | ~PAGE_MASK; /* the caller has checked for overflow */
++	int i;
++
++	/* the PCI function is the node itself or, on Apple's cards, its parent */
++	while (np && !pcidev) {
++		for_each_pci_dev(pcidev) {
++			if (pci_device_to_OF_node(pcidev) == np)
++				break; /* keeps the reference */
++		}
++		np = of_get_next_parent(np);
++	}
++	of_node_put(np);
++	if (!pcidev)
++		return false;
++
++	for (i = 0; i < PCI_STD_NUM_BARS && !found; ++i) {
++		if (!(pci_resource_flags(pcidev, i) & IORESOURCE_MEM) ||
++		    (pci_resource_flags(pcidev, i) & IORESOURCE_UNSET))
++			continue;
++		found = first >= pci_resource_start(pcidev, i) &&
++			last <= pci_resource_end(pcidev, i);
++	}
++	drm_info(&odev->sysfb.dev, "%pOF: %llx-%llx %s %s\n", of_node, first, last,
++		 found ? "is video memory of" : "is not inside", pci_name(pcidev));
++	pci_dev_put(pcidev);
++
++	return found;
++#else
++	return false;
++#endif
++}
++
+ static struct resource *ofdrm_find_fb_resource(struct ofdrm_device *odev,
+ 					       struct resource *fb_res)
+ {
+@@ -1244,14 +1291,22 @@
+ 		res = NULL; /* fb_base has been read from the hardware */
+ 	} else if (address != OF_BAD_ADDR) {
+ 		struct resource fb_res = DEFINE_RES_MEM(address, fb_size);
++		resource_size_t fb_last;
+ 
+-		res = ofdrm_find_fb_resource(odev, &fb_res);
+-		if (!res)
++		if (!fb_size || check_add_overflow((resource_size_t)address, fb_size - 1, &fb_last)) {
++			drm_err(dev, "invalid framebuffer address %llx\n", address);
+ 			return ERR_PTR(-EINVAL);
+-		if (resource_contains(res, &fb_res))
++		}
++
++		res = ofdrm_find_fb_resource(odev, &fb_res);
++		if (res && resource_contains(res, &fb_res))
+ 			fb_base = address;
+-		else
++		else if (ofdrm_address_in_pci_bar(odev, of_node, address, fb_size))
++			fb_base = address;
++		else if (res)
+ 			fb_base = res->start;
++		else
++			return ERR_PTR(-EINVAL);
+ 	} else {
+ 		struct resource fb_res = DEFINE_RES_MEM(0u, fb_size);
+ 
+@@ -1266,7 +1321,7 @@
+ 	 */
+ 
+ 	fb_pgbase = round_down(fb_base, PAGE_SIZE);
+-	fb_pgsize = fb_base - fb_pgbase + round_up(fb_size, PAGE_SIZE);
++	fb_pgsize = round_up(fb_base - fb_pgbase + fb_size, PAGE_SIZE);
+ 
+ 	ret = devm_aperture_acquire_for_platform_device(pdev, fb_pgbase, fb_pgsize);
+ 	if (ret) {

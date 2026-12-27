@@ -1,0 +1,13 @@
+configuration {
+  drun-display-format: "{name}";
+  hover-select: false;   /* true keeps the line under the mouse chosen while you type, so Enter opened the wrong thing */
+  me-select-entry: "";
+  me-accept-entry: "MousePrimary";
+}
+* { font: "Inter 12"; background-color: transparent; text-color: #ffffff; }
+window { fullscreen: true; background-color: #1c1c24ee; padding: 5% 8%; }
+inputbar { children: [ entry ]; margin: 0 30% 3% 30%; padding: 8px 14px; border-radius: 9px; border: 1px; border-color: #ffffff40; background-color: #ffffff18; }
+entry { placeholder: "Search"; placeholder-color: #ffffff90; horizontal-align: 0.5; }
+listview { columns: 7; lines: 5; spacing: 14px 8px; flow: horizontal; scrollbar: false; }
+element { orientation: vertical; padding: 14px 2px; spacing: 10px; border-radius: 14px; } element-icon { size: 80px; horizontal-align: 0.5; } element-text { font: "Inter 11"; horizontal-align: 0.5; text-color: inherit; }
+element selected { background-color: #ffffff22; }

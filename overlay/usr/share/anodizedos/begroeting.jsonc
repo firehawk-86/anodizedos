@@ -1,0 +1,17 @@
+// greeting of a new terminal window. bash.sh fills in the three words between < and > (weetje.sh) and leaves out what has no answer: one line per module, please
+{"logo": {"source": "/usr/share/anodizedos/logo-klein.txt", "type": "file-raw", "padding": {"top": 1, "left": 2, "right": 4}, "width": 24, "height": 10}, "display": {"separator": "  ", "color": {"keys": "blue", "title": "blue"}, "key": {"width": 12}}, "modules": [
+ "break",
+ {"type": "os", "key": "System", "format": "{pretty-name}"},
+ {"type": "kernel", "key": "Kernel", "format": "{release}"},
+ {"type": "host", "key": "Mac", "format": "{name} from <mac>"},
+ {"type": "cpu", "key": "Processor", "format": "{cores-logical} × {freq-max} PowerPC G5"},
+ {"type": "gpu", "key": "Graphics"},
+ {"type": "memory", "key": "Memory", "format": "{used} of {total}"},
+ {"type": "disk", "key": "Disk", "folders": "/", "format": "{size-free} free"},
+ {"type": "custom", "key": "Cooling", "format": "<koeling>"},
+ {"type": "custom", "key": "OS age", "format": "<leeftijd>"},
+ {"type": "uptime", "key": "Uptime"},
+ "break",
+ {"type": "colors", "symbol": "circle"},
+ "break"
+]}

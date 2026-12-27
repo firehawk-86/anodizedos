@@ -1,0 +1,8 @@
+<!doctype html><meta charset=utf-8><title>vid</title><body style="margin:0;background:#fff"><video id=v muted style="position:absolute;left:40px;top:90px"></video><script>
+// vid.html#file,file,...: plays each file for 7 s and reports how many pictures were really shown (rVFC) and how many Firefox dropped
+const v=document.getElementById('v'), W=ms=>new Promise(r=>setTimeout(r,ms)); let out='';
+(async()=>{ await W(+(new URLSearchParams(location.search).get('w')||0)*1000); for(const f of location.hash.slice(1).split(',')){ const [n,w,h]=f.split(':'); v.style.width=w+'px'; v.style.height=h+'px'; v.src=n; let c=0,on=true; let P=0,gap={},last=0; const k=(t,m)=>{c++; P=m.presentedFrames; const g=Math.round((m.mediaTime-last)*30); last=m.mediaTime; gap[g]=(gap[g]||0)+1; if(on) v.requestVideoFrameCallback(k);}; v.requestVideoFrameCallback(k); 
+ try { await v.play(); } catch(e){ out+=n+': '+e+'\n'; continue; } await W(+(new URLSearchParams(location.search).get('s')||2)*1000); gap={}; const P0=P, q0=v.getVideoPlaybackQuality(), c0=c, t0=v.currentTime, p0=performance.now(); fetch('/meet?'+n); await W(6000); const q=v.getVideoPlaybackQuality(), s=(performance.now()-p0)/1000; on=false;
+ out+=n.padEnd(14)+w+'x'+h+'  shown '+((c-c0)/s).toFixed(1)+'/s, decoded '+((q.totalVideoFrames-q0.totalVideoFrames)/s).toFixed(1)+'/s, dropped '+(q.droppedVideoFrames-q0.droppedVideoFrames)+', time ran '+((v.currentTime-t0)/s*100).toFixed(0)+'%, presented '+((P-P0)/s).toFixed(1)+'/s, steps in thirtieths '+JSON.stringify(gap)+'\n'; v.pause(); }
+ fetch('/uit',{method:'POST',body:out}); })();
+</script>

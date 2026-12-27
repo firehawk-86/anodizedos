@@ -1,0 +1,32 @@
+--- a/arch/powerpc/kernel/smp.c
++++ b/arch/powerpc/kernel/smp.c
+@@ -1431,6 +1431,19 @@
+ 	return cache;
+ }
+ 
++/*
++ * The two cores of a 970MP have an L2 cache each. Without any shared cache the
++ * scheduler never looks for an idle CPU at a wakeup (no sd_llc): a woken task
++ * then waits behind its waker while the other core idles, until a tick moves
++ * it. pair_cores=1 tells the scheduler that the two belong together.
++ */
++static bool pair_cores __ro_after_init;
++static int __init parse_pair_cores(char *p)
++{
++	return kstrtobool(p, &pair_cores);
++}
++early_param("pair_cores", parse_pair_cores);
++
+ static bool update_mask_by_l2(int cpu, cpumask_var_t *mask)
+ {
+ 	struct cpumask *(*submask_fn)(int) = cpu_sibling_mask;
+@@ -1487,7 +1500,8 @@
+ 		np = cpu_to_l2cache(i);
+ 
+ 		/* Skip all CPUs already part of current CPU l2-cache */
+-		if (np == l2_cache) {
++		if (np == l2_cache ||
++		    (pair_cores && pvr_version_is(PVR_970MP))) {
+ 			or_cpumasks_related(cpu, i, submask_fn, cpu_l2_cache_mask);
+ 			cpumask_andnot(*mask, *mask, submask_fn(i));
+ 		} else {

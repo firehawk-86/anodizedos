@@ -1,0 +1,4 @@
+#!/bin/bash
+# dumb.sh LABEL: orange screen through a plain (dumb) buffer on the fake card, measure the colour. Expected FF8000.
+cd ~/Work/poweros; export VM=pwr-kaart; tests/vssh 'sudo systemctl stop lightdm; printf "Section \"Device\"\nIdentifier \"d\"\nDriver \"modesetting\"\nOption \"AccelMethod\" \"none\"\nOption \"ShadowFB\" \"true\"\nEndSection\n" > /tmp/m.conf; sudo mv /etc/X11/xorg.conf.d/20-anodizedos-gpu.conf /tmp/ 2>/dev/null; (sudo setsid Xorg :5 -ac -noreset -config /tmp/m.conf vt8 >/tmp/x5.log 2>&1 &); for i in $(seq 1 25); do DISPLAY=:5 xsetroot -solid "#ff8000" 2>/dev/null && break; sleep 1; done; sleep 3; grep -c modeset /var/log/Xorg.5.log'
+podman exec pwr-kaart bash -c 'MON=mon-kaart bash /work/tests/shot.sh dumb'; echo "$1: $(magick tests/run/dumb.png -crop 20x20+300+300 +repage -scale 1x1 txt:- | tail -1 | grep -oE '#[0-9A-F]+')"; tests/vssh 'sudo pkill -f "Xorg :5"; sleep 1'

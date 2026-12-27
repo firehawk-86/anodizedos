@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Language & Region…
+Name[nl]=Taal en regio…
+Icon=preferences-desktop-locale-symbolic
+Exec=anodizedos-taal
+Categories=X-P;

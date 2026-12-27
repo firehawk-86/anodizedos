@@ -1,0 +1,3 @@
+# vlakjes.sh [SOURCEDIR]: builds vlakjes.cc for the G5
+cd /work; O=$(ls -d build/ff153/obj/powerpc64-unknown-linux-gnu/release/build/swgl-*/out | head -1); S=${1:-build/ff153/src/gfx/wr/swgl/src}; C=$(ls /usr/bin/clang++* | head -1)
+$C --target=powerpc64-linux-gnu --sysroot=/work/build/ffsrc/sysroot -mcpu=970 -maltivec -std=c++20 -O2 -g1 -fno-exceptions -fno-rtti -fno-math-errno -ffast-math -fno-finite-math-only -mrecip=none -D_GLIBCXX_USE_CXX11_ABI=0 -Dprivate=public -Isrc/swgl-proef/inc2 -I$S -I$O -w -static -o src/swgl-proef/vlakjes src/swgl-proef/vlakjes.cc 2>&1 | grep -E "error" | head -20

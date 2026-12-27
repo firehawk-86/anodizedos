@@ -1,0 +1,5 @@
+#!/bin/sh
+# Lock the screen (A menu, or Control+Option+Q or +L; Control+Command+Q cannot be used, the Command key works as Control). The live stick has no password that anyone knows: there it only shows the screensaver.
+pgrep -u "$(id -u)" -x xfce4-screensav >/dev/null || { /usr/local/bin/anodizedos-rust 0 >/dev/null 2>&1 & for i in 1 2 3 4 5 6 7 8 9 10; do sleep .5; xfce4-screensaver-command --query >/dev/null 2>&1 && break; done; }
+if grep -q boot=live /proc/cmdline; then exec xfce4-screensaver-command --activate; fi
+xfce4-screensaver-command --lock || exec dm-tool lock

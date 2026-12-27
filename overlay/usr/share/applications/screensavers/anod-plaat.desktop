@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Anodized: Plate
+Name[nl]=Anodized: Plaat
+Comment=Coloured light over a perforated plate
+Comment[nl]=Gekleurd licht over een geperforeerde plaat
+Exec=/usr/libexec/xfce4-screensaver/anodizedos-saver plaat
+TryExec=/usr/libexec/xfce4-screensaver/anodizedos-saver
+Categories=Screensaver;
+OnlyShowIn=XFCE;

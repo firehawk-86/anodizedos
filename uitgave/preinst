@@ -1,0 +1,11 @@
+#!/bin/sh
+# Our files in the place of a Debian file: Debian's own goes beside ours (NAME.debian), in the name of this package. Older images did it in the name of the computer.
+set -e
+[ "$1" = install ] || [ "$1" = upgrade ] || exit 0
+for f in @OVER@; do
+  o=$(dpkg-divert --listpackage "$f")
+  [ "$o" = anodizedos-system ] && continue
+  if [ "$o" = LOCAL ]; then dpkg-divert --quiet --local --no-rename --remove "$f"; r=--no-rename; elif [ -e "$f.debian" ]; then r=--no-rename; else r=--rename; fi
+  dpkg-divert --quiet --package anodizedos-system $r --divert "$f.debian" --add "$f"
+done
+exit 0

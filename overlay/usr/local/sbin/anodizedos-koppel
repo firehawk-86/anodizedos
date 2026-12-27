@@ -1,0 +1,27 @@
+#!/usr/bin/python3
+"""Root helper of 'Verbind met server': mounts an NFS or SMB share. JSON on stdin."""
+import json, os, re, subprocess, sys
+r = json.load(sys.stdin); kind, host, share, keep = r["kind"], r["host"], r["share"], bool(r.get("keep")); uid = int(os.environ.get("PKEXEC_UID") or os.environ.get("SUDO_UID") or 1000)
+bad = lambda s: any(ord(c) < 32 for c in s)
+if kind not in ("nfs", "smb") or not re.fullmatch(r"[A-Za-z0-9._:-]+", host) or bad(share) or bad(r.get("user", "")) or bad(r.get("password", "")): sys.exit("invalid input")
+name = re.sub(r"[^\w .-]", "", share.rstrip("/").split("/")[-1]).strip(". ") or "server"; dest = f"/media/{name}"; os.makedirs(dest, exist_ok=True)
+if subprocess.run(["mountpoint", "-q", dest]).returncode == 0: print(dest); sys.exit()
+src = f"{host}:{share}" if kind == "nfs" else f"//{host}/{share}"; esc = lambda s: s.replace("\\", "\\134").replace(" ", "\\040")
+if kind == "nfs": opt = "rw,noatime,soft,timeo=100,x-gvfs-show"
+else:
+    os.makedirs("/etc/anodizedos", mode=0o700, exist_ok=True); c = f"/etc/anodizedos/smb-{re.sub(r'[^A-Za-z0-9]', '_', host + '-' + name)}.cred"
+    old = open(c).read() if os.path.exists(c) else None   # of a folder that is connected at every start
+    with os.fdopen(os.open(c, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f: f.write(f"username={r.get('user', '')}\npassword={r.get('password', '')}\n")
+    opt = f"credentials={c},uid={uid},gid={uid},iocharset=utf8,noatime,soft,x-gvfs-show"
+def weg():
+    """a password stays on the disk only when the folder must come back at every start"""
+    if kind != "smb": return
+    if old is None: os.remove(c)
+    else: open(c, "w").write(old)
+p = subprocess.run(["mount", "-t", "nfs" if kind == "nfs" else "cifs", "-o", opt, src, dest], capture_output=True, text=True)
+if p.returncode: weg(); os.rmdir(dest); sys.exit(p.stderr.strip() or "mount failed")
+if keep:
+    tab = [l for l in open("/etc/fstab") if f" {esc(dest)} " not in l]; tab.append(f"{esc(src)} {esc(dest)} {'nfs' if kind == 'nfs' else 'cifs'} {opt},nofail,_netdev,x-systemd.automount,x-systemd.mount-timeout=15 0 0\n")
+    open("/etc/fstab.new", "w").writelines(tab); os.replace("/etc/fstab.new", "/etc/fstab"); subprocess.run(["systemctl", "daemon-reload"])
+else: weg()
+print(dest)

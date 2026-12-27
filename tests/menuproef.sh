@@ -1,0 +1,5 @@
+#!/bin/bash
+# menuproef.sh NAME true|false: (on the PC) open the text editor in emulator NAME with old-style-menu on or off and take pictures of a menu in the bar and of the right-click menu
+N=$1; O=$2; cd "$(dirname "$0")/.."; s() { VM=$N timeout 25 tests/vssh "export DISPLAY=:0 LANG=nl_NL.UTF-8; $1"; }; p() { podman exec $N bash /work/tests/shot.sh menu-$O-$1; }
+s "pkill -x mousepad; gsettings set org.xfce.mousepad.preferences.window old-style-menu $O; printf 'een\ntwee\n' > /tmp/proef.txt; (setsid mousepad --disable-server /tmp/proef.txt >/tmp/mp.log 2>&1 &); sleep 9; W=\$(wmctrl -lx | awk '/ousepad/{print \$1; exit}'); wmctrl -ia \$W; sleep 1; xdotool getwindowgeometry \$W | xargs"
+p venster; s "xdotool mousemove ${X:-300} 12 click 1; sleep 3"; p balk; s "xdotool key Escape; sleep 1; xdotool key Escape; W=\$(wmctrl -lx | awk '/ousepad/{print \$1; exit}'); eval \$(xdotool getwindowgeometry --shell \$W); xdotool mousemove \$((X+20)) \$((Y+200)) click 3; sleep 3"; p rechts; s "xdotool key Escape; grep -v dbus /tmp/mp.log | head -4"

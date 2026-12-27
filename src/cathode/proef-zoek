@@ -1,0 +1,7 @@
+#!/usr/bin/python3
+"""proef-zoek: in the place of cathode-zoek (CATHODE_HULP) while testing: every film is the local file CATHODE_FILM (or in that folder the file ID-HEIGHT.mp4), so that nothing is asked of YouTube."""
+import json, os, sys
+W = os.environ["CATHODE_FILM"]
+for r in sys.stdin:
+    v = json.loads(r); f = os.path.join(W, f"{v['id']}-{v['hoogte']}.mp4") if os.path.isdir(W) else W
+    print(json.dumps({"nr": v["nr"], "stukken": ["file://" + f], "hoogte": v["hoogte"], "hoogtes": [480, 720], "duur": 0, "live": False, "ondertitels": []}), flush=True)

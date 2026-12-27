@@ -1,0 +1,12 @@
+[qt]
+qt-privacy-ask=0
+
+[avcodec]
+# the G5 decodes on its own processors
+avcodec-hw=none
+avcodec-threads=4
+avcodec-skiploopfilter=2
+
+[core]
+# the graphics card scales the picture (xv); plain drawing when there is no 3D
+vout=xcb_xv,xcb_x11

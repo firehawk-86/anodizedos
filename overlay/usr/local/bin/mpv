@@ -1,0 +1,6 @@
+#!/bin/sh
+# mpv with the video libraries made for the G5 (AltiVec, see /usr/lib/poweros-video); without them it is the normal program
+export LD_LIBRARY_PATH=/usr/lib/poweros-video${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
+# opens the window in one piece instead of a small block in the corner first; the helper takes itself out of the environment again
+V=/usr/lib/anodizedos/mpv-venster.so; [ -e $V ] && export LD_PRELOAD=$V
+exec /usr/bin/mpv "$@"

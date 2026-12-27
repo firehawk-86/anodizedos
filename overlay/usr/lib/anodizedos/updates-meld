@@ -1,0 +1,7 @@
+#!/bin/sh
+# A while after login: are there updates this user has not been told about? One message, with a button to the window.
+f=/var/lib/anodizedos/updates; g=${XDG_CONFIG_HOME:-$HOME/.config}/anodizedos/updates-gezien; [ -s $f ] || exit 0
+h=$(sha256sum < $f); [ "$h" = "$(cat "$g" 2>/dev/null)" ] && exit 0; n=$(wc -l < $f); mkdir -p "${g%/*}"
+case ${LC_ALL:-${LC_MESSAGES:-$LANG}} in nl*) k="Updates voor je Mac"; t="Er staan $n updates klaar."; [ "$n" = 1 ] && t="Er staat 1 update klaar."; b="Bekijk";; *) k="Updates for your Mac"; t="$n updates are ready."; [ "$n" = 1 ] && t="1 update is ready."; b="Show";; esac
+echo "$h" > "$g"; [ "$(notify-send -a AnodizedOS -i system-software-install -A "show=$b" "$k" "$t" 2>/dev/null)" = show ] && exec anodizedos-programmas updates
+exit 0

@@ -1,0 +1,15 @@
+[Unit]
+Description=Quiet fan on Apple's Radeon X1900
+DefaultDependencies=no
+# as early as possible, and always before the radeon driver: both use the I2C pads of the card
+After=systemd-remount-fs.service
+Before=anodizedos-gpu.service
+ConditionArchitecture=ppc64
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=-/usr/local/sbin/anodizedos-gpufan
+
+[Install]
+WantedBy=graphical.target

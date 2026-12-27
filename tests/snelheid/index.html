@@ -1,0 +1,17 @@
+<!doctype html><meta charset=utf-8><title>bezig</title>
+<!-- browser speed test for the G5: each part a few seconds, results in the window title and in #uit -->
+<style>body{margin:0;font:14px sans-serif;background:#fff}#lijst{height:900px;overflow:hidden;position:relative}#rol{will-change:transform}.r{display:flex;gap:8px;padding:6px 12px;border-bottom:1px solid #ddd;background:linear-gradient(#fff,#eef);border-radius:6px;box-shadow:0 1px 3px #0003}.r b{color:#1456b8}#uit{white-space:pre;font:14px monospace;padding:8px}canvas{position:absolute;right:0;top:0}</style>
+<div id=uit>bezig</div><div id=lijst><div id=rol></div></div><canvas id=c width=400 height=300></canvas>
+<script>
+const U={},t=()=>performance.now(),wait=ms=>new Promise(r=>setTimeout(r,ms)),raf=()=>new Promise(r=>requestAnimationFrame(r));
+function js(){let s=t(),h=0;for(let i=0;i<400000;i++){h=(h*31+(i^(h>>>7)))|0}U.js_loop=t()-s;
+ s=t();let o=[];for(let i=0;i<6000;i++)o.push({id:i,n:'item '+i,v:[i,i*2,{a:i%7}]});let j=JSON.stringify(o),p=JSON.parse(j);p.sort((a,b)=>b.v[2].a-a.v[2].a||a.id-b.id);U.js_json_sort=t()-s;
+ s=t();let x=0;for(let i=0;i<300;i++)x+=j.slice(0,20000).replace(/item (\d+)/g,(m,a)=>a*2).length;U.js_regex=t()-s;return h+x}
+async function dom(){let s=t(),r=document.getElementById('rol');for(let i=0;i<1200;i++){let d=document.createElement('div');d.className='r';d.innerHTML='<b>Regel '+i+'</b><span>De snelle bruine vos springt over de luie hond, en nog een keer.</span><i>€ '+(i*1.21).toFixed(2)+'</i>';r.append(d)}r.offsetHeight;U.dom_build=t()-s;
+ s=t();for(let i=0;i<8;i++){r.style.width=(900+i*20)+'px';r.offsetHeight}U.dom_reflow=t()-s;r.style.width=''}
+async function scroll(){let r=document.getElementById('rol');await raf();await raf();let s=t(),n=0;while(t()-s<6000){r.style.transform='translateY(-'+(n*9)+'px)';await raf();n++}U.scroll_fps=n/((t()-s)/1000)}
+async function echt(){let l=document.getElementById('lijst');l.style.overflow='auto';document.getElementById('rol').style.transform='';await wait(600);let s=t(),n=0;while(t()-s<6000){l.scrollTop=n*20;await raf();n++}U.real_scroll_fps=n/((t()-s)/1000)}
+async function paint(){let e=document.getElementById('lijst');await raf();let s=t(),n=0;while(t()-s<5000){e.style.background='hsl('+(n*20%360)+',40%,80%)';document.getElementById('rol').style.letterSpacing=(n%2)+'px';await raf();n++}U.repaint_fps=n/((t()-s)/1000)}
+function canvas(){let g=document.getElementById('c').getContext('2d',{willReadFrequently:true}),s=t();for(let i=0;i<600;i++){g.fillStyle='rgba('+(i%255)+',80,160,.5)';g.beginPath();g.arc(i%400,(i*7)%300,40,0,7);g.fill();g.fillText('AnodizedOS '+i,i%300,(i*3)%300)}g.getImageData(0,0,400,300);U.canvas=t()-s}
+(async()=>{await wait(1500);js();await wait(200);canvas();await wait(200);await dom();await wait(1500);document.title='bezig scroll';await echt();await scroll();document.title='bezig paint';await paint();let o=Object.entries(U).map(([k,v])=>k+'='+v.toFixed(k.endsWith('fps')?1:0)).join(' ');document.getElementById('uit').textContent=o;document.title='KLAAR '+o})()
+</script>

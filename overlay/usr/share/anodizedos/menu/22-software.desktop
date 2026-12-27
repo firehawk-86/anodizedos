@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Programs and Updates…
+Name[nl]=Programma's en updates…
+Icon=system-software-install-symbolic
+Exec=anodizedos-programmas
+Categories=X-P;

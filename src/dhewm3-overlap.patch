@@ -1,0 +1,98 @@
+diff -ru a/x/neo/renderer/RenderSystem.cpp b/x/neo/renderer/RenderSystem.cpp
+--- a/neo/renderer/RenderSystem.cpp	2026-12-26 12:24:25.316603287 +0100
++++ a/neo/renderer/RenderSystem.cpp	2026-12-26 12:24:25.399838015 +0100
+@@ -698,7 +698,9 @@
+ 	R_CheckCvars();
+ 
+ 	// check for errors
+-	GL_CheckErrors();
++	if ( !r_ignoreGLErrors.GetBool() ) {	// asking makes the driver finish everything first
++		GL_CheckErrors();
++	}
+ 
+ 	// add the swapbuffers command
+ 	cmd = (emptyCommand_t *)R_GetCommandBuffer( sizeof( *cmd ) );
+diff -ru a/x/neo/renderer/RenderSystem_init.cpp b/x/neo/renderer/RenderSystem_init.cpp
+--- a/neo/renderer/RenderSystem_init.cpp	2026-12-26 12:24:25.316670986 +0100
++++ a/neo/renderer/RenderSystem_init.cpp	2026-12-26 12:24:25.399762795 +0100
+@@ -1348,6 +1348,7 @@
+ 				tr.EndFrame( NULL, NULL );
+ 			} else {
+ 				session->UpdateScreen(false);
++				RB_FinishSwap();
+ 			}
+ 
+ 			int w = oldWidth;
+@@ -2160,6 +2161,7 @@
+ 	Sys_ShutdownInput();
+ 	globalImages->PurgeAllImages();
+ 	// free the context and close the window
++	RB_FinishSwap();
+ 	GLimp_Shutdown();
+ 	glConfig.isInitialized = false;
+ 
+@@ -2506,6 +2508,7 @@
+ 	Sys_ShutdownInput();
+ 
+ 	// free the context and close the window
++	RB_FinishSwap();
+ 	GLimp_Shutdown();
+ 
+ 	glConfig.isInitialized = false;
+diff -ru a/x/neo/renderer/tr_backend.cpp b/x/neo/renderer/tr_backend.cpp
+--- a/neo/renderer/tr_backend.cpp	2026-12-26 12:24:25.317340563 +0100
++++ a/neo/renderer/tr_backend.cpp	2026-12-26 12:24:25.399435227 +0100
+@@ -30,6 +30,19 @@
+ 
+ #include "renderer/tr_local.h"
+ 
++// Swapping waits until the driver has done the whole frame. When the driver has its own thread (mesa_glthread=true),
++// that thread would have nothing to do while the game prepares the next frame, and the game nothing while the driver works.
++// So the swap waits until the next frame is ready to be drawn: both processors work at the same time.
++static idCVar r_swapLate( "r_swapLate", "0", CVAR_RENDERER | CVAR_BOOL, "swap buffers just before the next frame is drawn, for a driver with its own thread" );
++static bool swapPending = false;
++
++void RB_FinishSwap( void ) {
++	if ( swapPending ) {
++		swapPending = false;
++		GLimp_SwapBuffers();
++	}
++}
++
+ static idCVar r_fillWindowAlphaChan( "r_fillWindowAlphaChan", "-1", CVAR_SYSTEM | CVAR_NOCHEAT | CVAR_ARCHIVE, "Make sure alpha channel of windows default framebuffer is completely opaque at the end of each frame. Needed at least when using Wayland with older drivers.\n 1: do this, 0: don't do it, -1: let dhewm3 decide (default)" );
+ 
+ frameData_t		*frameData;
+@@ -607,7 +620,12 @@
+ 
+ 	// don't flip if drawing to front buffer
+ 	if ( !r_frontBuffer.GetBool() ) {
+-		GLimp_SwapBuffers();
++		if ( r_swapLate.GetBool() ) {
++			qglFlush();	// the driver goes on by itself with what is in its queue
++			swapPending = true;
++		} else {
++			GLimp_SwapBuffers();
++		}
+ 	}
+ }
+ 
+@@ -651,6 +669,8 @@
+ 
+ 	backEndStartTime = Sys_Milliseconds();
+ 
++	RB_FinishSwap();
++
+ 	// needed for editor rendering
+ 	RB_SetDefaultGLState();
+ 
+diff -ru a/x/neo/renderer/tr_local.h b/x/neo/renderer/tr_local.h
+--- a/neo/renderer/tr_local.h	2026-12-26 12:24:25.317522272 +0100
++++ a/neo/renderer/tr_local.h	2026-12-26 12:24:25.399574456 +0100
+@@ -1096,6 +1096,7 @@
+ // and resets the gamma ramps.
+ 
+ void		GLimp_SwapBuffers( void );
++void		RB_FinishSwap( void );	// the swap that r_swapLate has put off
+ // Calls the system specific swapbuffers routine, and may also perform
+ // other system specific cvar checks that happen every frame.
+ // This will not be called if 'r_drawBuffer GL_FRONT'

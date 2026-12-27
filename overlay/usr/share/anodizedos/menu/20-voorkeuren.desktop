@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=System Settings…
+Name[nl]=Systeeminstellingen…
+Icon=preferences-system-symbolic
+Exec=xfce4-settings-manager
+Categories=X-P;

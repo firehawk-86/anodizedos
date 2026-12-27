@@ -1,0 +1,11 @@
+#!/bin/bash
+# bouw-gdk.sh (in pwr-bureau, after chroot.sh and the build needs of gtk+3.0): only libgdk-3.so.0 of GTK, from the Debian source + patches/gtk-pauze.patch,
+# put into Debian's own package libgtk-3-0t64 (same version + poweros1), so that everything else in the package stays exactly as Debian built it
+set -e; export QEMU_CPU=power7 LC_ALL=C.UTF-8; R=/tmp/r; V=3.24.52; H=/work/build/bureau2; W=/b/gtk+3.0-$V; L=usr/lib/powerpc64-linux-gnu; c() { chroot $R "$@"; }
+export DEB_CFLAGS_APPEND='-mcpu=970 -maltivec' DEB_BUILD_MAINT_OPTIONS=hardening=+all DEB_LDFLAGS_MAINT_APPEND=-Wl,-O1
+mkdir -p $R$W; rsync -a --exclude=.pc $H/bron/gtk+3.0-$V.orig/ $R$W/; patch -s -N -p1 -d $R$W < $H/patches/gtk-pauze.patch
+[ -f $R$W/b/build.ninja ] || c sh -c "cd $W && eval \$(dpkg-buildflags --export=sh) && meson setup b --wrap-mode=nodownload --buildtype=plain --prefix=/usr --sysconfdir=/etc --libdir=lib/powerpc64-linux-gnu --default-library=shared -Dx11_backend=true -Dwayland_backend=true -Dbroadway_backend=true -Dprofiler=true -Dcolord=yes -Dcloudproviders=true -Dprint_backends=file -Dintrospection=false -Dman=false -Dgtk_doc=false -Dtests=false -Dexamples=false -Ddemos=false -Dinstalled_tests=false"
+S=$(cd $R$W/b && ls gdk/*.symbols 2>/dev/null; chroot $R sh -c "cd $W/b && ninja -t targets all" | grep -oE '^gdk/libgdk-3\.so\.0\.[0-9.]*[0-9]' | head -1); echo "target $S"; c sh -c "cd $W/b && ninja -j3 $S"
+powerpc64-linux-gnu-strip --strip-unneeded -o /tmp/libgdk.so $R$W/b/$S; mkdir -p $H/los $H/debs; cp /tmp/libgdk.so $H/los/libgdk-3.so.0; ls -la $H/los
+D=$(ls $R/var/cache/apt/archives/libgtk-3-0t64_*_ppc64.deb 2>/dev/null | tail -1 || :); [ -n "$D" ] || { c sh -c "cd /var/cache/apt/archives && apt-get download libgtk-3-0t64"; D=$(ls $R/var/cache/apt/archives/libgtk-3-0t64_*_ppc64.deb | tail -1); }
+rm -rf /tmp/p; dpkg-deb -R $D /tmp/p; ls -la /tmp/p/$L/libgdk-3*; install -m644 /tmp/libgdk.so /tmp/p/$L/$(basename $S); sed -i 's/^\(Version: .*\)$/\1+poweros1/' /tmp/p/DEBIAN/control; (cd /tmp/p; find usr -type f | LC_ALL=C sort | xargs md5sum > DEBIAN/md5sums); dpkg-deb --root-owner-group -b /tmp/p $H/debs/libgtk-3-0t64_poweros1_ppc64.deb; dpkg-deb -I $H/debs/libgtk-3-0t64_poweros1_ppc64.deb | sed -n 1,14p; echo "gdk klaar"

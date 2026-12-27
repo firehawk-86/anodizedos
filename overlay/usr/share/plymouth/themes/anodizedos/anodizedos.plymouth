@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=AnodizedOS
+Description=AnodizedOS boot screen
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/anodizedos
+ScriptFile=/usr/share/plymouth/themes/anodizedos/anodizedos.script

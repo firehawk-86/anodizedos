@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=First Steps…
+Name[nl]=Eerste stappen…
+Icon=anodizedos-symbolic
+Exec=anodizedos-begin
+Categories=X-P;

@@ -1,0 +1,14 @@
+--- a/src/frame.c
++++ b/src/frame.c
+@@ -290,7 +290,10 @@
+                 hoffset = w3 - logical_rect.width - screen_info->params->title_horizontal_offset;
+                 break;
+             case ALIGN_CENTER:
+-                hoffset = (w3 / 2) - (logical_rect.width / 2);
++                /* In the middle of the whole window, not of what the buttons on one side leave free;
++                 * a long title that would run into the right-hand buttons moves to the left. */
++                hoffset = (width / 2) - (logical_rect.width / 2) - w1 - w2;
++                hoffset = MIN (hoffset, w3 - logical_rect.width);
+                 break;
+         }
+         if (hoffset < screen_info->params->title_horizontal_offset)

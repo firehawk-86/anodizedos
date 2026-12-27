@@ -1,0 +1,10 @@
+# installed by customize.sh on top of the base
+python3-gi-cairo python3-cairo gir1.2-gdkpixbuf-2.0 gir1.2-glib-2.0 pkexec xfonts-base libxcb-xv0 shared-mime-info desktop-file-utils at-spi2-core nfs-common cifs-utils smbclient sshfs mesa-utils wsdd2 squashfs-tools mc git tree tmux strace net-tools traceroute bind9-dnsutils nmap ncdu jq ripgrep cron btrfs-progs xclip avahi-utils build-essential simple-scan gimp transmission-gtk xfburn audacious filezilla fonts-crosextra-carlito fonts-crosextra-caladea fonts-dejavu unrar-free imagemagick lshw whois python3-venv claws-mail login liblua5.2-0
+# music player: Debian's comes first for what it needs, ours from build/debs goes over it (src/gapless). Strawberry (Subsonic) is in Programs and Updates; it needs the same plugins
+gapless gstreamer1.0-plugins-good gstreamer1.0-plugins-ugly gstreamer1.0-libav gstreamer1.0-pulseaudio
+wsdd
+# backups like Time Machine: only what changed takes room, every day can be opened. Not Deja Dup: it needs restic, which is built for POWER8 and stops on a G5
+backintime-qt
+xfce4-screensaver
+# the eject key of the Mac keyboard (xfce4-keyboard-shortcuts.xml)
+eject

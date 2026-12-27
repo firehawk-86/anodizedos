@@ -1,0 +1,8 @@
+[Unit]
+Description=Use the whole disk
+After=local-fs.target
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/anodizedos-grow
+[Install]
+WantedBy=multi-user.target

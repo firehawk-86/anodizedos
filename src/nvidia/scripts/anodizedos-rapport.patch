@@ -1,0 +1,11 @@
+--- a/overlay/usr/local/sbin/anodizedos-rapport
++++ b/overlay/usr/local/sbin/anodizedos-rapport
+@@ -2,7 +2,7 @@
+ # Collects everything needed to debug the machine into one file.
+ [ "$(id -u)" = 0 ] || exec sudo "$0" "$@"
+ D=$(mktemp -d); N=anodizedos-rapport-$(date +%Y%m%d-%H%M); R=$D/$N; mkdir $R; cd $R
+-dmesg > dmesg.txt; journalctl -b --no-pager > journal.txt 2>&1; lspci -vvnn > lspci.txt 2>&1; lspci -xxxx -d 1002: > lspci-ati.txt 2>&1; lsmod > lsmod.txt; cat /proc/cpuinfo /proc/meminfo /proc/cmdline /proc/interrupts > proc.txt; cat /var/lib/anodizedos/gpu.log > gpu.log 2>&1
++dmesg > dmesg.txt; journalctl -b --no-pager > journal.txt 2>&1; lspci -vvnn > lspci.txt 2>&1; lspci -xxxx -d 1002: > lspci-ati.txt 2>&1; lspci -xxxx -d 10de: > lspci-nvidia.txt 2>&1; lsmod > lsmod.txt; cat /proc/cpuinfo /proc/meminfo /proc/cmdline /proc/interrupts > proc.txt; cat /var/lib/anodizedos/gpu.log > gpu.log 2>&1
+ cp /var/log/Xorg.0.log* . 2>/dev/null; for d in /sys/class/drm/card*-*; do echo "== $d"; cat $d/status $d/modes 2>/dev/null; done > outputs.txt
+ lsprop -R /proc/device-tree > device-tree.txt 2>&1 || (cd /proc/device-tree && tar chf $R/device-tree.tar . 2>/dev/null)
+ sensors > sensors.txt 2>&1; for f in /sys/devices/platform/windfarm*/*; do [ -f $f ] && echo "$(basename $f): $(cat $f 2>/dev/null)"; done > fans.txt

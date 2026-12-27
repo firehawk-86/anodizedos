@@ -1,0 +1,43 @@
+# Which Macs and which graphics cards
+
+One machine has really run AnodizedOS: a Power Mac G5 Dual Core 2.0 (Late 2005) with a Radeon X1900. For everything else this page says what the software contains, not what has been seen. **If you try one of the others, please report it**, also when it simply works: *Create Report* in the menu collects the facts.
+
+## Macs
+All of them have the same 64-bit processor family, and the kernel has the drivers for each: disks, network, sound, fans and processor speed.
+
+| Mac | Model name | Bus for the card | Status |
+|---|---|---|---|
+| Power Mac G5, Late 2005 (Dual Core 2.0 / 2.3, Quad 2.5) | PowerMac11,2 | PCI Express | **tested** (Dual Core 2.0) |
+| Power Mac G5, June 2003 (single 1.6 and 1.8, dual 2.0) | PowerMac7,2 | AGP | not tested |
+| Power Mac G5, late 2003 to early 2005 (dual 1.8 to 2.7) | PowerMac7,3 (some 7,2) | AGP | not tested |
+| Power Mac G5, Late 2004 (single 1.8) | PowerMac9,1 | AGP | not tested |
+| iMac G5, 2004 | PowerMac8,1 | built in | not tested |
+| iMac G5, 2005 with ambient light sensor | PowerMac8,2 | built in | not tested |
+| iMac G5, late 2005 with iSight | PowerMac12,1 | built in | not tested; the camera and the remote control are not looked at |
+| Xserve G5 | RackMac3,1 | PCI, often no card at all | not tested; needs a card for the desktop, or use it over SSH |
+| Power Mac G4, iMac G4, eMac, Mac mini G4, iBook, PowerBook | | | **no**: these are 32-bit |
+
+**Starting from a USB stick** does not work on every G5 of before late 2005; that is the firmware of the Mac, not the stick. On the tested Mac the screen of the Option key (⌥) shows the disk and a DVD, but not the stick; the stick starts with Cmd+Option+O+F and `boot ud:2,\\:tbxi`. Does that not work either? Burn the ISO to a DVD and choose it with the Option key: that works on the tested Mac (with a DVD+RW), and every one of these Macs came with a drive that reads it.
+
+**Memory:** 2 GB or more. Many early models came with 256 or 512 MB: add memory first.
+
+**Listen to the fans.** On a Mac that has not been tested: do they become and stay loud, or does the Mac get hot while they stay silent? Switch it off and report it.
+
+## Graphics cards
+"3D" means the desktop, films and the browser are drawn by the card. Without it everything works, but slower.
+
+| Card | Came with | Driver | What to expect |
+|---|---|---|---|
+| Radeon X1900 G5 Edition (R580) | sold separately, Late 2005 | radeon | **tested, 3D works** (a PC card flashed as the Mac one). The card has no BIOS that Linux can read; AnodizedOS brings its own free one. *About This Mac* calls the tested card Radeon X1950 XT, because the public PCI list gives that name to its number, 1002:7244 |
+| Radeon 9600, 9600 Pro, 9600 XT, 9650 | AGP models | radeon | the driver knows Apple's card by name. 3D should work, not tested |
+| Radeon 9800 Pro, 9800 XT | AGP models | radeon | the driver supports the chip but has no wiring table for this Mac card: the picture may come out on the wrong connector. Not tested |
+| Radeon X800 XT | AGP models | radeon | the driver knows Apple's card by name. 3D should work, not tested |
+| Radeon X850 XT | sold separately | radeon | as the 9800: chip supported, not tested |
+| Radeon 9600 in the iMac G5 (2005), X600 in the iMac with iSight | built in | radeon | the iMac with iSight is known by name, the other is not. Not tested |
+| GeForce 6600 LE, 6600 | Late 2005 | nouveau | **6600 LE tested, 3D works** (NV43, OpenGL 2.1), with repairs of our own. Slower than the X1900. The 6600 is not tested |
+| GeForce 7800 GT, Quadro FX 4500 | Late 2005 | nouveau | same driver family as the 6600. Not tested; wrong 3D pictures have been reported by others |
+| GeForce 6800 GT / Ultra DDL | AGP models | nouveau | same driver family. Not tested |
+| GeForce FX 5200 Ultra | AGP models, iMac G5 | nouveau | an old chip with little memory (64 MB): expect a plain desktop, no more. Not tested |
+| Radeon 7000 and other PCI cards | Xserve | radeon | picture, no useful 3D |
+
+If a card does not work, the next start uses **safe graphics** by itself: the plain screen that the Mac's own firmware leaves. You can also choose it in the start menu.

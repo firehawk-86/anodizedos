@@ -1,0 +1,9 @@
+[Unit]
+Description=Count the updates of AnodizedOS that are waiting
+ConditionKernelCommandLine=!boot=live
+
+[Service]
+Type=oneshot
+Nice=19
+IOSchedulingClass=idle
+ExecStart=/usr/lib/anodizedos/updates-kijk tel

@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=About This Mac
+Name[nl]=Over deze Mac
+Icon=computer-symbolic
+Exec=anodizedos-over
+Categories=X-P;

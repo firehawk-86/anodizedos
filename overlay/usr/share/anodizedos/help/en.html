@@ -1,0 +1,77 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>AnodizedOS Help</title><link rel="stylesheet" href="help.css">
+<main>
+<h1>AnodizedOS Help</h1>
+<p class="lead">The short version. This page is on your Mac, so it also works without the internet.</p>
+<nav><a href="#screen">Finding your way</a><a href="#keys">Keys</a><a href="#programs">Programs and updates</a><a href="#files">Files, disks and servers</a><a href="#film">Films and YouTube</a><a href="#music">Music, photos, office and mail</a><a href="#backup">Backup</a><a href="#remote">Remote login</a><a href="#trouble">When something goes wrong</a><a href="#limits">What does not work</a></nav>
+
+<h2 id="screen">Finding your way</h2>
+<ul>
+<li>The <b>A</b> at the top left is the menu of your Mac: settings, updates, lock, restart and shut down.</li>
+<li>The <b>dock</b> at the bottom holds your programs. It slides away when a window reaches it. Move the mouse to the bottom edge to see it again.</li>
+<li><b>Search</b> with the magnifier in the bar: type the first letters of a program.</li>
+<li>The half circle in the bar switches between <b>light and dark</b>. In <i>Appearance</i> you can let the clock decide.</li>
+<li>Double-click an empty part of the bar to change its background.</li>
+<li>Meters, the weather and the screensaver are in <i>First Steps</i>, in the A menu.</li>
+</ul>
+
+<h2 id="keys">Keys</h2>
+<p>On an Apple keyboard <kbd>⌘</kbd> does what you expect: <kbd>⌘</kbd> <kbd>C</kbd> copies, <kbd>⌘</kbd> <kbd>V</kbd> pastes. On another keyboard use Ctrl for ⌘ and Alt for ⌥.</p>
+<table>
+<tr><td><kbd>⌘</kbd> <kbd>Space</kbd></td><td>Search</td></tr>
+<tr><td><kbd>F4</kbd></td><td>All programs</td></tr>
+<tr><td><kbd>F3</kbd></td><td>Show the desktop</td></tr>
+<tr><td><kbd>⌥</kbd> <kbd>Tab</kbd></td><td>Next window</td></tr>
+<tr><td><kbd>⌥</kbd> <kbd>F4</kbd></td><td>Close the window</td></tr>
+<tr><td><kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>3</kbd></td><td>Picture of the whole screen</td></tr>
+<tr><td><kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>4</kbd></td><td>Picture of a part you draw</td></tr>
+<tr><td><kbd>⌘</kbd> <kbd>⌥</kbd> <kbd>L</kbd></td><td>Lock the screen</td></tr>
+<tr><td><kbd>⌘</kbd> <kbd>⌥</kbd> <kbd>Esc</kbd></td><td>Force quit: click the window that hangs</td></tr>
+<tr><td><kbd>⌘</kbd> <kbd>⌥</kbd> <kbd>T</kbd></td><td>Terminal</td></tr>
+<tr><td><kbd>⌘</kbd> <kbd>⌥</kbd> <kbd>←</kbd> <kbd>→</kbd></td><td>Other desktop</td></tr>
+</table>
+
+<h2 id="programs">Programs and updates</h2>
+<p>Open <i>Programs and Updates</i> in the A menu to find, install and remove programs. Once a day your Mac looks whether there is something new. If so, a small arrow appears in the bar. Nothing is installed until you say so, and settings you changed stay as they are.</p>
+
+<h2 id="files">Files, disks and servers</h2>
+<ul>
+<li>A USB stick or disk appears on the desktop. Eject it there before you pull it out.</li>
+<li>Disks with Mac OS X can be read. Most of them cannot be written to, because Mac OS X keeps a journal that Linux leaves alone.</li>
+<li>For a NAS or another computer choose <i>Connect to Server</i> in the A menu. It finds NFS and SMB shares and can connect them each time you start.</li>
+</ul>
+
+<h2 id="film">Films and YouTube</h2>
+<ul>
+<li>Films from your disk play best in <b>mpv</b>, up to 1080p. <b>VLC</b> plays them too and has menus and buttons.</li>
+<li>YouTube in the browser is heavy for a G5: 480p is the most it can do. Click the button left of the star in the address bar and the same film plays in mpv.</li>
+</ul>
+
+<h2 id="music">Music, photos, office and mail</h2>
+<ul>
+<li><b>Gapless</b> plays the music in your Music folder. You can choose another folder in its settings.</li>
+<li><b>Ristretto</b> shows photos, <b>GIMP</b> edits them.</li>
+<li><b>LibreOffice</b> opens and saves Word, Excel and PowerPoint files.</li>
+<li><b>Claws Mail</b> is there for mail. It asks for the servers of your mail provider.</li>
+</ul>
+
+<h2 id="backup">Backup</h2>
+<p><b>Back In Time</b> copies your files to another disk or a server, and can do so by itself every day. You reach it from <i>First Steps</i>. Set it up before you need it.</p>
+
+<h2 id="remote">Remote login</h2>
+<p>Remote login (SSH) is off unless you ticked it during installation. Switch it on and off with <b>Remote login</b> in <b>First Steps</b> (A menu). It also shows what to type on the other computer. When you start from the stick there is a password with it that lasts until the next start. Anyone on your network can then try to log in, so choose a good password.</p>
+
+<h2 id="trouble">When something goes wrong</h2>
+<ul>
+<li><b>The screen stays black or looks wrong:</b> restart and choose <i>Safe graphics, if the screen stays black</i> in the start menu.</li>
+<li><b>It does not start after an update:</b> choose <i>Previous kernel</i> in the start menu.</li>
+<li><b>3D is off:</b> open <i>Graphics Card</i>. It says what is wrong and what you can do.</li>
+<li><b>A program hangs:</b> <kbd>⌘</kbd> <kbd>⌥</kbd> <kbd>Esc</kbd>, then click its window.</li>
+<li><b>You want to ask for help:</b> <i>Create Report</i> puts the facts about your Mac in one file, without serial numbers or names. Read it through first, then add it to your question at <a href="https://github.com/firehawk-86/anodizedos/issues">github.com/firehawk-86/anodizedos</a>, which everybody can read.</li>
+</ul>
+
+<h2 id="limits">What does not work</h2>
+<ul>
+<li>Sleep. The screensaver makes the screen black, but the Mac stays on. Shut it down when you are done.</li>
+<li>Netflix and Spotify in the browser, and other sites with copy protection. There is no such module for this processor.</li>
+</ul>
+</main></html>

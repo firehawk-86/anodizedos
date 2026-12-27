@@ -1,0 +1,6 @@
+http://localhost:8000/index.html?startAutomatically=true&iterationCount=1&suite=TodoMVC-React 150 K
+http://localhost:8000/index.html?startAutomatically=true&iterationCount=1&suite=NewsSite-Next 150 K
+http://localhost:8000/index.html?startAutomatically=true&iterationCount=1&suite=Editor-TipTap 150 K
+http://localhost:8000/index.html?startAutomatically=true&iterationCount=1&suite=Charts-chartjs 150 K
+http://localhost:8000/index.html?startAutomatically=true&iterationCount=1&suite=TodoMVC-jQuery-Complex-DOM 150 K
+http://localhost:8000/index.html?startAutomatically=true&iterationCount=1&suite=Perf-Dashboard 150 K

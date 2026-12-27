@@ -1,0 +1,38 @@
+[net/launchpad/plank/docks/dock1]
+theme='AnodizedOS-Light'
+icon-size=52
+position='bottom'
+alignment='center'
+hide-mode='intelligent'
+zoom-enabled=true
+zoom-percent=135
+show-dock-item=false
+lock-items=false
+dock-items=['01-finder.dockitem','02-launchpad.dockitem','03-firefox.dockitem','04-cathode.dockitem','04-vlc.dockitem','05-mpv.dockitem','06-libreoffice.dockitem','07-foto.dockitem','08-terminal.dockitem','09-btop.dockitem','10-instellingen.dockitem','90-trash.dockitem']
+
+[org/gnome/desktop/interface]
+gtk-theme='WhiteSur-Light'
+icon-theme='AnodizedOS-light'
+cursor-theme='WhiteSur-cursors'
+font-name='Inter 10'
+monospace-font-name='JetBrains Mono 10'
+color-scheme='default'
+
+[org/gnome/desktop/wm/preferences]
+button-layout='close,minimize,maximize:'
+
+[org/gnome/epiphany]
+ask-for-default=false
+
+[org/gnome/epiphany/web]
+default-zoom-level=1.0
+
+[org/gnome/nm-applet]
+disable-connected-notifications=true
+disable-disconnected-notifications=true
+disable-vpn-notifications=true
+suppress-wireless-networks-available=true
+
+# the old alignment rebuilds every item of every menu at each start: 1576 ms of processor time, 1203 without it (G5)
+[org/xfce/mousepad/preferences/window]
+old-style-menu=false

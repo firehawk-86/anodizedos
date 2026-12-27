@@ -1,0 +1,9 @@
+# The one of systemd without the wait for the swap space: on a G5 the disk that holds it is announced only 1.5 s after everything else is ready.
+# The swap space itself comes along with multi-user.target (multi-user.target.d/anodizedos.conf).
+[Unit]
+Description=System Initialization
+Documentation=man:systemd.special(7)
+Wants=local-fs.target
+After=local-fs.target
+Conflicts=emergency.service emergency.target
+Before=emergency.service emergency.target

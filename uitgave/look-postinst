@@ -1,0 +1,21 @@
+#!/bin/sh
+# Unpack the look over the old one, then remove what the new one no longer has. In the image itself everything is already in place.
+[ "$1" = configure ] || exit 0
+A=/usr/share/anodizedos; S=/var/lib/anodizedos; mkdir -p $S; T=$A/look.tar
+if [ -s $T ]; then
+  if [ -z "$ANODIZEDOS_IMAGE" ]; then
+    tar xf $T -C / --no-same-owner --unlink-first || { echo "AnodizedOS: the look could not be unpacked (is the disk full?)"; exit 1; }
+    [ -s $S/look.lst ] && python3 -I - <<'P'
+import os
+n = set(open("/usr/share/anodizedos/look.lst").read().split("\n"))
+for p in open("/var/lib/anodizedos/look.lst").read().split("\n"):
+    if p and p not in n and p.startswith(("usr/share/icons/", "usr/share/themes/", "usr/share/backgrounds/")):
+        try: os.remove("/" + p)
+        except OSError: pass
+P
+    # unpacking touched the folders: the lists of icons would count as old
+    for i in /usr/share/icons/WhiteSur* /usr/share/icons/AnodizedOS*; do [ -e $i/icon-theme.cache ] && touch $i/icon-theme.cache; done
+  fi
+  : > $T   # 100 MB that nobody needs any more
+fi
+cp $A/look.lst $S/look.lst; exit 0

@@ -1,0 +1,4 @@
+#!/bin/sh
+# voorproef glans|plaat|tekst|klok|alle: show a screensaver until the mouse or a key moves
+[ "$1" = alle ] && set -- "$(shuf -n1 -e glans plaat tekst klok)"
+exec /usr/libexec/xfce4-screensaver/anodizedos-saver "$1" 5 kijk

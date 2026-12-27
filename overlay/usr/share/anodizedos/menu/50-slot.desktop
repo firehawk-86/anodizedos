@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Lock Screen
+Name[nl]=Vergrendel scherm
+Icon=system-lock-screen-symbolic
+Exec=anodizedos-slot
+Categories=X-P;

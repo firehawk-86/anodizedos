@@ -1,0 +1,34 @@
+http://localhost:8888/snelheid/index.html 60 K
+http://localhost:8888/snelheid/canvas.html 12
+http://localhost:8888/snelheid/alfa.html 12
+http://localhost:8888/snelheid/kan.html 30 K
+http://localhost:8888/snelheid/rand.html 6
+http://localhost:8888/snelheid/avif.html 5
+http://localhost:8888/snelheid/schaduw.html 6
+http://localhost:8888/tests/webkit/PerformanceTests/StyleBench/index.html?gecko 60 K
+http://localhost:8888/tests/webkit/PerformanceTests/Speedometer/index.html?gecko 60 K
+http://localhost:8888/tests/scroll/reader.htm 20 wk
+http://localhost:8888/tests/scroll/tiled.html 12 w
+http://localhost:8888/tests/scroll/iframe.svg 10 w
+http://localhost:8888/tests/svgx/hixie-001.xml 5
+http://localhost:8888/tests/svgx/hixie-002.xml 5
+http://localhost:8888/tests/svgx/hixie-003.xml 5
+http://localhost:8888/tests/svgx/hixie-004.xml 5
+http://localhost:8888/tests/svgx/hixie-005.xml 5
+http://localhost:8888/tests/svgx/hixie-006.xml 5
+http://localhost:8888/tests/svgx/hixie-007.xml 5
+http://localhost:8888/tests/layout/benchmarks/displaylist_mutate.html 12
+http://localhost:8888/tests/gfx/benchmarks/rasterflood_gradient.html 8
+http://localhost:8888/tests/gfx/benchmarks/rasterflood_svg.html 8
+http://localhost:8888/tests/dromaeo/cssquery-jquery.html 15
+http://localhost:8888/tests/dromaeo/dom-attr.html 15
+http://localhost:8888/tests/dromaeo/dom-modify.html 15
+http://localhost:8888/tests/dromaeo/dom-query.html 15
+http://localhost:8888/tests/dromaeo/dom-traverse.html 15
+http://localhost:8888/tests/webkit/PerformanceTests/MotionMark/developer.html?test-interval=5&display=minimal&tiles=big&controller=fixed&frame-rate=30&time-measurement=performance&suite-name=HTMLsuite 45
+http://localhost:8888/tests/webkit/PerformanceTests/MotionMark/developer.html?test-interval=5&display=minimal&tiles=big&controller=fixed&frame-rate=30&time-measurement=performance&suite-name=Animometer 45
+about:preferences 10 wk
+about:addons 6 w
+http://localhost:8888/blueprint/forms.html 15 tkxr
+http://localhost:8888/snelheid/rond.html?f=h264-480.mp4#r,p 24 K
+http://localhost:8888/snelheid/vid.html#t720.mp4:1280:720 16 K

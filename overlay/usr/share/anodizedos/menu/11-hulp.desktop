@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Help
+Name[nl]=Hulp
+Icon=help-browser-symbolic
+Exec=anodizedos-hulp
+Categories=X-P;

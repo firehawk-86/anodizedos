@@ -1,0 +1,3 @@
+<!doctype html><title>bezig</title><img id=a src=/tmp/fmt/avif444.avif><canvas id=c></canvas><script>
+onload=async()=>{let u=[];for(let f of ['b.png','avif444.avif']){let i=new Image;i.src='../fmt/'+f;await i.decode();for(let m of ['none','default']){let b=await createImageBitmap(i,{colorSpaceConversion:m});let c=document.createElement('canvas');c.width=b.width;c.height=b.height;let g=c.getContext('2d');g.drawImage(b,0,0);let w=b.width/6,s=[];for(let k=0;k<6;k++){let d=g.getImageData(w*k+w/2,b.height/2,1,1).data;s.push([...d].map(x=>x.toString(16).padStart(2,'0')).join(''))}u.push(f.slice(0,5)+' '+m+' '+s.join(' '))}}document.title='KLAAR '+u.join(' | ')}
+</script>

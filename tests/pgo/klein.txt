@@ -1,0 +1,2 @@
+http://localhost:8888/blueprint/sample.html 5 wk
+http://localhost:8888/snelheid/canvas.html 10

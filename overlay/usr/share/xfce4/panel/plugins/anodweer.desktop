@@ -1,0 +1,12 @@
+[Xfce Panel]
+Type=X-XFCE-PanelPlugin
+Encoding=UTF-8
+Name=Weather
+Name[nl]=Weer
+Comment=The weather in your town
+Comment[nl]=Het weer in je woonplaats
+Icon=weather-few-clouds
+X-XFCE-Module=anodweer
+X-XFCE-Internal=true
+X-XFCE-API=2.0
+X-XFCE-Unique=TRUE

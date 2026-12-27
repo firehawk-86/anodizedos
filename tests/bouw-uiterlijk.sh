@@ -1,0 +1,4 @@
+#!/bin/bash
+# bouw-uiterlijk.sh: only the light/dark program for the G5 (2 s; src/widgets/bouw.sh builds everything)
+cd "$(dirname "$0")/.."; podman run --rm -v "$PWD":/work localhost/poweros-build bash -c 'Y=/work/build/ffsrc/sysroot; A=$Y/usr/lib/powerpc64-linux-gnu; I=$Y/usr/include; L=/tmp/l; mkdir $L; for l in glib-2.0 gobject-2.0 gio-2.0 X11 Xrandr Xdamage Xfixes; do cp -L $(ls $A/lib$l.so.[0-9]* | head -1) $L/lib$l.so; done
+powerpc64-linux-gnu-gcc -O2 -mcpu=970 -Wall -Wno-misleading-indentation -I$I/glib-2.0 -I$A/glib-2.0/include -I$I/gio-unix-2.0 -idirafter $I -o /work/build/widgets/anodizedos-uiterlijk /work/src/widgets/uiterlijk.c -L$L -Wl,-rpath-link,$L -Wl,--allow-shlib-undefined -Wl,--as-needed -lgio-2.0 -lgobject-2.0 -lglib-2.0 -lX11 -lXrandr -lXdamage -lXfixes && powerpc64-linux-gnu-strip /work/build/widgets/anodizedos-uiterlijk'

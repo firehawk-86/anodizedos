@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=AnodizedOS videokaart
+Exec=sh -c "sleep 25; exec anodizedos-videokaart --melding"
+OnlyShowIn=XFCE;
+NoDisplay=true

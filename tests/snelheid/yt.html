@@ -1,0 +1,8 @@
+<!doctype html><meta charset=utf-8><title>yt</title><body style="margin:0;background:#222"><iframe id=f style="border:0;position:absolute;left:40px;top:90px" allow="autoplay" referrerpolicy="strict-origin-when-cross-origin"></iframe><script>
+// yt.html#VIDEOID: plays a public YouTube video in YouTube's own player and asks it (over its public message interface) how far it got and which quality it chose
+const f=document.getElementById("f"), z=(new URLSearchParams(location.search).get("z")||"854x480").split("x"); f.width=z[0]; f.height=z[1]; let last={},ev=[]; f.src='https://www.youtube-nocookie.com/embed/'+location.hash.slice(1)+'?autoplay=1&mute=1&enablejsapi=1&origin='+encodeURIComponent(location.origin);
+const t0=performance.now(), s=()=>((performance.now()-t0)/1000).toFixed(1); f.onload=()=>{ev.push('loaded '+s()); setInterval(()=>f.contentWindow.postMessage(JSON.stringify({event:'listening',id:1,channel:'widget'}),'*'),500);};
+let st=null,t1=0,c1=0; onmessage=e=>{let d;try{d=JSON.parse(e.data)}catch(x){return} const i=d.info; if(!i||typeof i!='object') return; Object.assign(last,i); if(i.playerState!==undefined&&i.playerState!==st){st=i.playerState;ev.push('state '+st+' at '+s());}
+ if(!t1&&last.currentTime>0.3){t1=performance.now();c1=last.currentTime;ev.push('plays at '+s());setTimeout(()=>fetch('/meet?yt'),+(new URLSearchParams(location.search).get('m')||6)*1000);} };
+setTimeout(()=>fetch('/uit',{method:'POST',body:ev.join(', ')+'\nquality '+last.playbackQuality+' of '+last.availableQualityLevels+', played '+(last.currentTime-c1).toFixed(1)+' s in '+((performance.now()-t1)/1000).toFixed(1)+' s, buffered '+last.videoLoadedFraction+'\n'}),+(new URLSearchParams(location.search).get('t')||35)*1000);
+</script>

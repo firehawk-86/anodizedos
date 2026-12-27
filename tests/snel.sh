@@ -1,0 +1,5 @@
+#!/bin/bash
+# snel.sh [KERNEL ARGS]: new live system with the plain emulated card at 1920x1200, kernel loaded directly (no slow firmware reads), plus an empty 20 GB disk
+cd ~/Work/poweros; podman stop -t 1 pwr-vm >/dev/null 2>&1; rm -f tests/run/mon tests/run/doel.qcow2; podman run --rm -v $PWD:/work localhost/poweros-build qemu-img create -q -f qcow2 /work/tests/run/doel.qcow2 20G; L=build/${LIVE:-live-prive}
+podman run -d --rm --name pwr-vm -e RES=${RES:-1920x1200} -v $PWD:/work localhost/poweros-build bash /work/tests/vm.sh -kernel /work/$L/vmlinux -initrd /work/$L/initrd.img -append "boot=live noeject username=power quiet splash modprobe.blacklist=bochs $*" -cdrom /work/build/AnodizedOS-1.0-g5${SUF--prive}.iso -drive file=/work/tests/run/doel.qcow2,format=qcow2,if=ide,index=0 >/dev/null; s=$SECONDS
+until timeout 8 tests/vssh 'pgrep -x plank >/dev/null' 2>/dev/null; do [ $((SECONDS-s)) -gt ${MAX:-240} ] && { echo "desktop NOT reached"; break; }; sleep 3; done; sleep 6; podman exec pwr-vm bash /work/tests/shot.sh live; echo "desktop after $((SECONDS-s)) s"

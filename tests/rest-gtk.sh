@@ -1,0 +1,6 @@
+#!/bin/bash
+# rest-gtk.sh (runs on the G5): what does the start of a GTK 3 program cost? A tiny window (yad) with our theme, with GTK's own theme, and without the extra modules
+export DISPLAY=:0 XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus; T=$(gsettings get org.gnome.desktop.interface gtk-theme 2>/dev/null)
+m() { local n=$1 s; shift; for i in 1 2 3; do s=$(date +%s%N); env "$@" yad --text=resttest --timeout=0 --no-buttons & p=$!; for k in $(seq 400); do xdotool search --onlyvisible --name '^YAD$' >/dev/null 2>&1 && break; sleep .01; done; e=$(date +%s%N); read -r l < /proc/$p/stat; set -- "$@"; l=${l##*) }; c=($l); echo "$n: visible after $(((e-s)/1000000)) ms, cpu $(((${c[11]}+${c[12]})*10)) ms"; kill $p; wait $p 2>/dev/null; sleep .2; done; }
+m "ours" A=1; m "Adwaita" GTK_THEME=Adwaita; m "ours, no a11y" NO_AT_BRIDGE=1 GTK_A11Y=none; m "ours, no modules" GTK_MODULES= NO_AT_BRIDGE=1
+echo "GTK_MODULES=$GTK_MODULES"; du -shL /usr/share/themes/WhiteSur-Light/gtk-3.0/*.css /usr/share/themes/WhiteSur-Light/gtk-3.0/gtk.gresource 2>/dev/null; ls -la /usr/share/icons/WhiteSur-light/icon-theme.cache /usr/share/icons/WhiteSur/icon-theme.cache /usr/share/icons/hicolor/icon-theme.cache | cut -c20-

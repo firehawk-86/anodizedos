@@ -1,0 +1,8 @@
+#!/bin/bash
+# firefox-sysroot.sh: G5 libraries and headers that Firefox is compiled against (runs under qemu user emulation) -> build/ffsrc/sysroot.tar
+set -e; export QEMU_CPU=power7 LC_ALL=C.UTF-8 DEBIAN_FRONTEND=noninteractive; R=/tmp/r; mkdir -p $R
+tar xf /work/build/rootfs-base.tar --exclude='./dev/*' --exclude='./usr/lib/libreoffice' --exclude='./usr/lib/firefox' --exclude='./usr/share/doc' --exclude='./usr/share/icons' --exclude='./usr/share/locale' -C $R; for m in proc sys dev; do mount --rbind /$m $R/$m; done; rm -f $R/etc/resolv.conf; cat /etc/resolv.conf > $R/etc/resolv.conf
+rm -f $R/etc/apt/sources.list $R/etc/apt/sources.list.d/*; cp /work/overlay/etc/apt/sources.list.d/anodizedos.sources $R/etc/apt/sources.list.d/; mkdir -p $R/var/cache/apt/archives /work/build/devcache; cp -n /work/build/devcache/*.deb $R/var/cache/apt/archives/ 2>/dev/null || :
+c() { chroot $R "$@"; }; c apt-get update -qq; c apt-get install -y -qq --no-install-recommends gcc g++ libc6-dev libx11-dev libx11-xcb-dev libxt-dev libgtk-3-dev libglib2.0-dev libdrm-dev libstartup-notification0-dev libjpeg-dev zlib1g-dev libnspr4-dev libnss3-dev libvpx-dev libdbus-1-dev libffi-dev libevent-dev libpulse-dev libasound2-dev libpipewire-0.3-dev libxtst-dev libpci-dev
+cp -n $R/var/cache/apt/archives/*.deb /work/build/devcache/ || :; c dpkg -l | grep -E '^.i +lib(vpx|nss3|nspr4|gtk-3|event|ffi|c6)' | awk '{print $2,$3}'
+cd $R; tar cf /work/build/ffsrc/sysroot.tar usr/include usr/lib lib64 usr/lib64 usr/share/pkgconfig 2>/dev/null || tar cf /work/build/ffsrc/sysroot.tar --ignore-failed-read usr/include usr/lib usr/share/pkgconfig; ls -la /work/build/ffsrc/sysroot.tar; echo "sysroot done"

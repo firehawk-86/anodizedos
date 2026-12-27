@@ -1,0 +1,41 @@
+--- o/src/mesa/main/glthread.c	2026-12-26 12:39:29.241508129 +0100
++++ c/src/mesa/main/glthread.c	2026-12-26 12:39:29.248464458 +0100
+@@ -354,6 +354,17 @@
+    glthread->LastBindBuffer2 = NULL;
+ }
+ 
++#include "util/os_time.h"
++#include <stdio.h>
++static void tel_tijd(const char *f, int64_t t0)
++{
++   static struct { const char *f; unsigned n; int64_t t; } tel[64]; static int64_t vorig; int64_t nu = os_time_get();
++   for (unsigned i = 0; i < 64; i++) { if (!tel[i].f) tel[i].f = f; if (!strcmp(tel[i].f, f)) { tel[i].n++; tel[i].t += nu - t0; break; } }
++   if (nu - vorig < 3000000) return;
++   for (unsigned i = 0; i < 64 && tel[i].f; i++) { if (tel[i].t > 3000) fprintf(stderr, "WACHT %-24s %5u times %7.1f ms/s\n", tel[i].f, tel[i].n, tel[i].t / ((nu - vorig) / 1000.0)); tel[i].n = 0; tel[i].t = 0; }
++   fprintf(stderr, "WACHT --\n"); vorig = nu;
++}
++
+ void
+ _mesa_glthread_flush_batch(struct gl_context *ctx)
+ {
+@@ -374,8 +385,10 @@
+ 
+    struct glthread_batch *next = glthread->next_batch;
+ 
++   int64_t t0 = os_time_get();
+    util_queue_add_job(&glthread->queue, next, &next->fence,
+                       glthread_unmarshal_batch, NULL, 0);
++   if (os_time_get() - t0 > 50) tel_tijd("(queue full)", t0);
+    glthread->last = glthread->next;
+    glthread->next = (glthread->next + 1) % MARSHAL_MAX_BATCHES;
+    glthread->next_batch = &glthread->batches[glthread->next];
+@@ -436,7 +449,9 @@
+ void
+ _mesa_glthread_finish_before(struct gl_context *ctx, const char *func)
+ {
++   int64_t t0 = os_time_get();
+    _mesa_glthread_finish(ctx);
++   tel_tijd(func, t0);
+ 
+    /* Uncomment this if you want to know where glthread syncs. */
+    /*printf("fallback to sync: %s\n", func);*/

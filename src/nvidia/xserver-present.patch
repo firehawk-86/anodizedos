@@ -1,0 +1,21 @@
+nouveau (X driver): send the drawing to the card before a page flip
+
+XPresentPixmap can swap the picture in the same round of requests that drew it. The
+driver never sent its waiting commands first, so the kernel swapped to a picture that
+missed the last things drawn: with xfwm4 the see-through top bar, which flickered on a
+GeForce 6600 LE (Power Mac G5, 2026-12-26) each time a program was starting. Other X
+drivers send their commands at this place.
+
+--- a/src/nouveau_present.c
++++ b/src/nouveau_present.c
+@@ -191,6 +191,10 @@
+ 	void *token;
+ 	int ret;
+ 
++	/* what was drawn must reach the card before it shows the picture */
++	if (pNv->Flush)
++		pNv->Flush(scrn);
++
+ 	ret = drmModeAddFB(pNv->dev->fd, pixmap->drawable.width,
+ 			   pixmap->drawable.height, pixmap->drawable.depth,
+ 			   pixmap->drawable.bitsPerPixel, pixmap->devKind,

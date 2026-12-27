@@ -1,0 +1,340 @@
+--- a/src/xfdesktop-application.c
++++ b/src/xfdesktop-application.c
+@@ -758,10 +758,21 @@
+ 
+     g_object_get(settings, "gtk-theme-name", &theme, NULL);
+ 
+-    provider = gtk_css_provider_get_named(theme, NULL);
+-    css = gtk_css_provider_to_string (provider);
++    /* AnodizedOS: writing out the whole theme to look for one word takes a G5 0.1 s and gives the same answer every time */
++    static GHashTable *has_section = NULL;
++    gpointer known = NULL;
++    if (has_section == NULL) {
++        has_section = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
++    }
++    if (!g_hash_table_lookup_extended(has_section, theme, NULL, &known)) {
++        provider = gtk_css_provider_get_named(theme, NULL);
++        css = gtk_css_provider_to_string (provider);
++        known = GINT_TO_POINTER(g_strrstr (css, "XfdesktopIconView") != NULL);
++        g_free(css);
++        g_hash_table_insert(has_section, g_strdup(theme), known);
++    }
+ 
+-    if (g_strrstr (css, "XfdesktopIconView") != NULL) {
++    if (GPOINTER_TO_INT(known)) {
+         DBG("XfdesktopIconView section found in theme %s", theme);
+         if (custom_provider != NULL) {
+             gtk_style_context_remove_provider_for_screen (gdk_screen_get_default (),
+@@ -784,7 +795,6 @@
+                                                    GTK_STYLE_PROVIDER(custom_provider),
+                                                    GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+     }
+-    g_free(css);
+     g_free(theme);
+ }
+ 
+--- a/src/xfdesktop-backdrop-renderer.c
++++ b/src/xfdesktop-backdrop-renderer.c
+@@ -22,6 +22,10 @@
+  *     Copyright (C) 2003 Benedikt Meurer <benedikt.meurer@unix-ag.uni-siegen.de>
+  */
+ 
++#include <stdlib.h>
++#include <string.h>
++#include <unistd.h>
++#include <glib/gstdio.h>
+ #include <math.h>
+ 
+ #include <gdk-pixbuf/gdk-pixbuf.h>
+@@ -65,8 +69,69 @@
+ 
+     RenderCompleteCallback callback;
+     gpointer callback_user_data;
++
++    gchar *keep_key;  // under which the result may be kept, or NULL
+ } ImageData;
+ 
++/* AnodizedOS: the last two finished pictures stay in memory (9 MB each on a 1920x1200 screen), so that going back from
++ * the dark to the light wallpaper does not read and scale the file again: 0.35 s on a G5. The key holds everything the
++ * picture depends on, also the size and the time of the file. Not on a computer with less than 1 GB. */
++#define KEPT_PICTURES 2
++static struct {
++    gchar *key;
++    cairo_surface_t *surface;
++} kept[KEPT_PICTURES];  // the newest first
++
++static gchar *
++kept_key(GFile *image_file, XfceBackdropColorStyle color_style, GdkRGBA *color1, GdkRGBA *color2,
++         XfceBackdropImageStyle image_style, gint width, gint height)
++{
++    const gchar *path = g_file_peek_path(image_file);
++    GStatBuf st;
++
++    if (path == NULL || width > 4096 || height > 4096
++        || (gint64)sysconf(_SC_PHYS_PAGES) * sysconf(_SC_PAGESIZE) < G_GINT64_CONSTANT(900) << 20
++        || g_stat(path, &st) != 0)
++    {
++        return NULL;
++    }
++
++    gchar *c1 = gdk_rgba_to_string(color1), *c2 = gdk_rgba_to_string(color2);
++    gchar *key = g_strdup_printf("%d %d %dx%d %s %s %" G_GINT64_FORMAT " %" G_GINT64_FORMAT " %" G_GINT64_FORMAT " %s",
++                                 (gint)color_style, (gint)image_style, width, height, c1, c2,
++                                 (gint64)st.st_size, (gint64)st.st_mtime, (gint64)st.st_ctime, path);
++    g_free(c1);
++    g_free(c2);
++    return key;
++}
++
++static cairo_surface_t *
++kept_get(const gchar *key) {
++    for (gint i = 0; key != NULL && i < KEPT_PICTURES; ++i) {
++        if (g_strcmp0(kept[i].key, key) == 0) {
++            return cairo_surface_reference(kept[i].surface);
++        }
++    }
++    return NULL;
++}
++
++static void
++kept_add(const gchar *key, cairo_surface_t *surface) {
++    if (key == NULL || surface == NULL || cairo_surface_status(surface) != CAIRO_STATUS_SUCCESS) {
++        return;
++    }
++
++    gint i = 0;
++    while (i < KEPT_PICTURES - 1 && kept[i].key != NULL && strcmp(kept[i].key, key) != 0) {
++        ++i;
++    }
++    g_free(kept[i].key);
++    g_clear_pointer(&kept[i].surface, cairo_surface_destroy);
++    memmove(&kept[1], &kept[0], i * sizeof(kept[0]));
++    kept[0].key = g_strdup(key);
++    kept[0].surface = cairo_surface_reference(surface);
++}
++
+ static void
+ image_data_complete(ImageData *image_data, cairo_surface_t *surface) {
+     image_data->callback(surface, image_data->width, image_data->height, NULL, image_data->callback_user_data);
+@@ -118,6 +183,7 @@
+     g_object_unref(image_data->cancellable);
+     g_object_unref(image_data->canvas);
+     g_free(image_data->image_buffer);
++    g_free(image_data->keep_key);
+     g_free(image_data);
+ }
+ 
+@@ -480,6 +546,7 @@
+ 
+             if (!g_cancellable_is_cancelled(image_data->cancellable)) {
+                 cairo_surface_t *surface = gdk_cairo_surface_create_from_pixbuf(final_image, 1, NULL);
++                kept_add(image_data->keep_key, surface);
+                 image_data_complete(image_data, surface);
+             } else {
+                 image_data_cancelled(image_data);
+@@ -598,6 +665,104 @@
+     }
+ }
+ 
++/* AnodizedOS: half a minute after logging in, when the computer is quiet, the picture of the other look (light or dark) is
++ * made as well and only kept. Otherwise the first change of the day has to read and scale it: 0.7 s on a G5. */
++#define PREPARE_AFTER 25  // seconds
++typedef struct {
++    XfceBackdropColorStyle color_style;
++    GdkRGBA color1, color2;
++    XfceBackdropImageStyle image_style;
++    gchar *path;
++    gint width, height;
++} Prepare;
++
++static void
++prepared_cb(cairo_surface_t *surface, gint width, gint height, GError *error, gpointer user_data) {
++    if (surface != NULL) {
++        cairo_surface_destroy(surface);  // the kept one has its own reference
++    }
++}
++
++static gchar *
++other_picture(const gchar *now) {
++    gchar *dir = g_build_filename(g_get_user_config_dir(), "anodizedos", NULL);
++    gchar *file = g_build_filename(dir, "actief", NULL), *look = NULL, *path = NULL, *name;
++
++    if (g_file_get_contents(file, &look, NULL, NULL)) {
++        const gchar *other = g_str_has_prefix(look, "donker") ? "licht" : "donker";
++
++        name = g_strconcat("achtergrond-", other, NULL);
++        g_free(file);
++        file = g_build_filename(dir, name, NULL);
++        g_free(name);
++        if (g_file_get_contents(file, &path, NULL, NULL)) {
++            g_strstrip(path);
++        }
++        if (path == NULL || *path == '\0') {
++            // the names in the settings are the real ones, so follow the link
++            gchar *link = g_strdup_printf("/usr/share/backgrounds/anodizedos-%s.jpg", other);
++            char *real = realpath(link, NULL);
++            g_free(path);
++            path = g_strdup(real);
++            free(real);
++            g_free(link);
++        }
++    }
++    g_free(look);
++    g_free(file);
++    g_free(dir);
++
++    if (path != NULL && (strcmp(path, now) == 0 || !g_file_test(path, G_FILE_TEST_IS_REGULAR))) {
++        g_clear_pointer(&path, g_free);
++    }
++    return path;
++}
++
++static gboolean
++prepare_cb(gpointer data) {
++    Prepare *p = data;
++    gchar *path = other_picture(p->path);
++
++    if (path != NULL) {
++        GFile *file = g_file_new_for_path(path);
++        gchar *key = kept_key(file, p->color_style, &p->color1, &p->color2, p->image_style, p->width, p->height);
++
++        // without a key it would not be kept, and all the work would be for nothing
++        if (key != NULL) {
++            GCancellable *cancellable = g_cancellable_new();
++            xfdesktop_backdrop_render(cancellable, p->color_style, &p->color1, &p->color2, p->image_style, file,
++                                      p->width, p->height, prepared_cb, NULL);
++            g_object_unref(cancellable);
++        }
++        g_free(key);
++        g_object_unref(file);
++        g_free(path);
++    }
++    g_free(p->path);
++    g_free(p);
++    return G_SOURCE_REMOVE;
++}
++
++static void
++prepare_later(XfceBackdropColorStyle color_style, const GdkRGBA *color1, const GdkRGBA *color2,
++              XfceBackdropImageStyle image_style, GFile *image_file, gint width, gint height)
++{
++    static gboolean done = FALSE;  // once for every start of the program
++
++    if (!done && g_file_peek_path(image_file) != NULL) {
++        Prepare *p = g_new0(Prepare, 1);
++        done = TRUE;
++        p->color_style = color_style;
++        p->color1 = *color1;
++        p->color2 = *color2;
++        p->image_style = image_style;
++        p->path = g_strdup(g_file_peek_path(image_file));
++        p->width = width;
++        p->height = height;
++        g_timeout_add_seconds_full(G_PRIORITY_LOW, PREPARE_AFTER, prepare_cb, p, NULL);
++    }
++}
++
+ void
+ xfdesktop_backdrop_render(GCancellable *cancellable,
+                           XfceBackdropColorStyle color_style,
+@@ -627,6 +792,20 @@
+         image_style = XFCE_BACKDROP_IMAGE_ZOOMED;
+     }
+ 
++    gchar *keep_key = NULL;
++    if (image_style != XFCE_BACKDROP_IMAGE_NONE && image_file != NULL) {
++        keep_key = kept_key(image_file, color_style, color1, color2, image_style, width, height);
++        if (keep_key != NULL) {
++            prepare_later(color_style, color1, color2, image_style, image_file, width, height);
++        }
++        cairo_surface_t *surface = kept_get(keep_key);
++        if (surface != NULL) {
++            g_free(keep_key);
++            callback(surface, width, height, NULL, callback_user_data);
++            return;
++        }
++    }
++
+     GdkPixbuf *canvas = generate_canvas(color_style, color1, color2, width, height);
+ 
+     if (image_style == XFCE_BACKDROP_IMAGE_NONE) {
+@@ -652,6 +831,7 @@
+         image_data->height = height;
+         image_data->callback = callback;
+         image_data->callback_user_data = callback_user_data;
++        image_data->keep_key = keep_key;
+ 
+         image_data->loader = gdk_pixbuf_loader_new();
+         image_data->image_buffer = g_new0(guchar, XFCE_BACKDROP_BUFFER_SIZE);
+--- a/settings/xfdesktop-background-settings.c
++++ b/settings/xfdesktop-background-settings.c
+@@ -107,6 +107,7 @@
+     GtkTreeIter *iter;
+     GdkPixbuf *pix;
+     gint scale_factor;
++    gchar *thumbnail;  // or NULL: make it from the picture itself
+ } PreviewData;
+ 
+ typedef struct {
+@@ -248,6 +249,7 @@
+         g_object_unref(pdata->pix);
+     }
+ 
++    g_free(pdata->thumbnail);
+     g_free(pdata);
+ }
+ 
+@@ -258,11 +260,9 @@
+     GtkTreeModel *model = pdata->model;
+     GtkTreeIter *iter = pdata->iter;
+ 
+-    gchar *filename = NULL, *thumbnail = NULL;
+-    gtk_tree_model_get(model, iter,
+-                       COL_FILENAME, &filename,
+-                       COL_THUMBNAIL, &thumbnail,
+-                       -1);
++    gchar *filename = NULL;
++    const gchar *thumbnail = pdata->thumbnail;
++    gtk_tree_model_get(model, iter, COL_FILENAME, &filename, -1);
+ 
+     /* If we didn't create a thumbnail there might not be a thumbnailer service
+      * or it may not support that format */
+@@ -277,7 +277,6 @@
+         pix = gdk_pixbuf_new_from_file_at_scale(thumbnail,
+                                                 PREVIEW_WIDTH * pdata->scale_factor, PREVIEW_HEIGHT * pdata->scale_factor,
+                                                 TRUE, NULL);
+-        g_free(thumbnail);
+     }
+ 
+     g_free(filename);
+@@ -307,7 +306,13 @@
+         PreviewData *pdata = g_async_queue_try_pop(background_settings->preview_queue);
+ 
+         if (pdata != NULL) {
+-            xfdesktop_settings_do_single_preview(pdata);
++            /* AnodizedOS: a handful at a time. Every new preview makes the whole list be measured and drawn again, and
++             * with one for each round that was more work on a G5 than the previews themselves. */
++            gint64 until = g_get_monotonic_time() + 200 * G_TIME_SPAN_MILLISECOND;
++            do {
++                xfdesktop_settings_do_single_preview(pdata);
++            } while (g_get_monotonic_time() < until
++                     && (pdata = g_async_queue_try_pop(background_settings->preview_queue)) != NULL);
+             /* Continue on the next idle time */
+             return TRUE;
+         } else {
+@@ -363,14 +368,11 @@
+ 
+             /* We're looking for the src_file */
+             if (g_strcmp0(filename, src_file) == 0) {
+-                /* Add the thumb_file to it */
+-                gtk_list_store_set(background_settings->preview_model, &iter,
+-                                   COL_THUMBNAIL, thumb_file, -1);
+-
+                 PreviewData *pdata = g_new0(PreviewData, 1);
+                 pdata->model = g_object_ref(model);
+                 pdata->iter = gtk_tree_iter_copy(&iter);
+                 pdata->pix = NULL;
++                pdata->thumbnail = g_strdup(thumb_file);  /* not into the list: that would draw all of it for nothing */
+                 pdata->scale_factor = gtk_widget_get_scale_factor(GTK_WIDGET(background_settings->image_iconview));
+ 
+                 /* Create the preview image */

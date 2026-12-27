@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Appearance
+Name[nl]=Uiterlijk
+Icon=preferences-desktop-theme
+Exec=anodizedos-uiterlijk-venster
+Categories=Settings;DesktopSettings;
+Comment=Light, dark or automatic, and the wallpaper
+Comment[nl]=Licht, donker of automatisch, en de achtergrond
+Keywords=dark;light;thema;
+StartupWMClass=anodizedos-uiterlijk-venster

@@ -1,0 +1,4 @@
+cd /tmp; ls -la /usr/share/qemu/openbios-ppc /usr/share/qemu/qemu_vga.ndrv /usr/share/qemu/vgabios-stdvga.bin 2>&1 | cut -c1-140; file -L /usr/share/qemu/openbios-ppc; qemu-system-ppc64 --version | head -1
+V=$(ls /work/build/kdeb/boot/vmlinux-*); file $V | cut -c1-150
+t() { n=$1; shift; timeout 25 qemu-system-ppc64 "$@" -nographic -monitor none -serial file:/tmp/$n.ser </dev/null >/tmp/$n.out 2>&1; echo "=== $n (rc $?)"; tail -4 /tmp/$n.out | cut -c1-160; tr -d '\r' < /tmp/$n.ser | tail -6 | cut -c1-160; }
+t fw970 -M mac99,via=pmu -cpu 970fx -m 1024 > r1 & t fw970b -M mac99 -m 1024 > r2 & t fwg4 -M mac99 -cpu 7450 -m 512 > r3 & t kern -M mac99,via=pmu -cpu 970fx -m 1024 -kernel $V -append "console=ttyPZ0" > r4 & t kern2 -M mac99 -cpu 970fx -m 1024 -kernel $V -append "console=ttyPZ0" > r5 & wait; cat r1 r2 r3 r4 r5

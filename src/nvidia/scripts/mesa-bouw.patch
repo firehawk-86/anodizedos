@@ -1,0 +1,40 @@
+--- a/src/mesa-licht.sh
++++ b/src/mesa-licht.sh
+@@ -2,12 +2,15 @@
+ # mesa-licht.sh: Mesa's driver library for the ATI X1900 (r300) without LLVM -> build/mesa-licht/libgallium-VERSION.so. Runs in the container poweros-build.
+ # Debian's libgallium pulls in libLLVM (160 MB) and libz3 (35 MB) for the software drivers and newer cards: 52 MB of private memory in every program with 3D and 2.5 s from the stick at start.
+ # Same Debian source and version as the package, so it fits the other Mesa files; anodizedos-gpu switches to it when the ATI card works, everything else keeps Debian's.
+-set -e; V=26.3.3; D=/work/build/mesa-licht; X=/work/build/xsrc; T=powerpc64-linux-gnu; rm -f $D/libgallium-*.so; mkdir -p $D /tmp/m; cd /tmp/m
++# mesa-licht.sh nv30: the same for the NVIDIA cards of these Macs (GeForce 6600, 7800, Quadro FX 4500) -> build/mesa-nv30/, with the patches in src/nvidia/mesa. Another card than r300, so another file: the first one stays byte for byte what was tested.
++W=${1:-r300}; case $W in r300) MAP=mesa-licht GD=r300;; nv30) MAP=mesa-nv30 GD=nouveau;; *) echo "r300 or nv30"; exit 1;; esac
++set -e; V=26.3.3; D=/work/build/$MAP; X=/work/build/xsrc; T=powerpc64-linux-gnu; rm -f $D/libgallium-*.so; mkdir -p $D /tmp/m; cd /tmp/m
+ export DEBIAN_FRONTEND=noninteractive; (apt-get update -qq; apt-get install -y -qq --no-install-recommends meson ninja-build python3-mako python3-yaml python3-packaging pkgconf glslang-tools g++-$T libwayland-bin zstd xz-utils) >/dev/null 2>&1
+ S=/tmp/m/s; mkdir -p $S; tar xf /work/build/ffsrc/sysroot.tar -C $S; ln -sfn usr/lib $S/lib; [ -e $S/lib64 ] || ln -sfn usr/lib64 $S/lib64
+ for p in libxcb-dri2-0-dev libxcb-dri3-dev libxcb-present-dev libxcb-sync-dev libxcb-glx0-dev libxcb-randr0-dev libxcb-xfixes0-dev libxcb-shape0-dev libxcb-keysyms1-dev libxshmfence-dev libxxf86vm-dev libglvnd-core-dev libglvnd-dev libudev-dev libxcb-dri2-0 libxcb-dri3-0 libxcb-present0 libxcb-sync1 libxcb-glx0 libxcb-randr0 libxcb-xfixes0 libxcb-shape0 libxcb-keysyms1 libxshmfence1 libxxf86vm1; do
+  f=$(awk -v RS= -v p="$p" '$0 ~ "^Package: "p"\n"' /work/build/Packages-sid | sed -n 's/^Filename: //p' | head -1); [ -n "$f" ] || { echo "not found: $p"; continue; }; curl -sfL http://ftp.ports.debian.org/debian-ports/$f -o p.deb && dpkg-deb -x p.deb $S; done
+ tar xf $X/mesa_$V.orig.tar.xz; cd mesa-$V; tar xf $X/mesa_$V-1.debian.tar.xz; for p in $(grep -v '^#' debian/patches/series); do patch -s -p1 < debian/patches/$p; done
++[ $W != nv30 ] || for p in /work/src/nvidia/mesa/*.patch; do patch -s -p1 < $p; done
+ # Plain -O2 as Debian uses it, no AltiVec: GCC 16.2 with -O3 -maltivec translates the swizzle loops in nir_lower_vec_to_regs.c wrongly (const[0].xz became .xx), which garbled the whole
+ # desktop on the real G5 (2026-12-25). tests/shaderproef.sh catches it without the card.
+ F="'--sysroot=$S','-O2'"
+@@ -33,6 +36,6 @@
+ endian='big'
+ C
+ echo "$V-1" > VERSION   # as debian/rules does: the version is part of the file name
+-meson setup b --cross-file /tmp/m/cross --buildtype=plain -Dplatforms=x11 -Dgallium-drivers=r300,softpipe -Dvulkan-drivers= -Dllvm=disabled -Dglx=dri -Degl=enabled -Dgbm=enabled -Dglvnd=enabled -Dgles1=disabled -Dgles2=enabled -Dgallium-va=disabled -Dvalgrind=disabled -Dlibunwind=disabled -Dlmsensors=disabled -Dbuild-tests=false -Dvideo-codecs= -Db_ndebug=true > $D/meson.log 2>&1 || { tail -15 $D/meson.log; exit 1; }
++meson setup b --cross-file /tmp/m/cross --buildtype=plain -Dplatforms=x11 -Dgallium-drivers=$GD,softpipe -Dvulkan-drivers= -Dllvm=disabled -Dglx=dri -Degl=enabled -Dgbm=enabled -Dglvnd=enabled -Dgles1=disabled -Dgles2=enabled -Dgallium-va=disabled -Dvalgrind=disabled -Dlibunwind=disabled -Dlmsensors=disabled -Dbuild-tests=false -Dvideo-codecs= -Db_ndebug=true > $D/meson.log 2>&1 || { tail -15 $D/meson.log; exit 1; }
+ nice ninja -C b -j${J:-5} src/gallium/targets/dri/libgallium-$V-1.so > $D/ninja.log 2>&1 || nice ninja -C b -j${J:-5} > $D/ninja.log 2>&1 || { grep -A6 -m3 "error" $D/ninja.log; tail -5 $D/ninja.log; exit 1; }
+ L=$(find b -name 'libgallium-*.so' | head -1); cp $L $D/heel.so; cp $L $D/${L##*/}; $T-strip --strip-unneeded $D/${L##*/}; ls -la $D; $T-readelf -d $D/${L##*/} | grep -E 'NEEDED|SONAME'
+--- a/rootfs/customize.sh
++++ b/rootfs/customize.sh
+@@ -31,7 +31,9 @@
+ c dpkg --purge libgepub-0.7-0 libwebkit2gtk-4.1-0 libjavascriptcoregtk-4.1-0 libjs-mathjax fonts-mathjax || echo '!! something still needs webkit 4.1'
+ # Mesa for the ATI cards without LLVM (src/mesa-licht.sh), only when it is from the same version as Debian's; anodizedos-gpu switches the link
+ G=$R/usr/lib/anodizedos/gl; mkdir -p $G/r300; for l in /work/build/mesa-licht/libgallium-*.so; do n=${l##*/}; [ -e $R/usr/lib/powerpc64-linux-gnu/$n ] || { echo "!! Mesa: $n does not fit Debian's version"; continue; }
+- install -m 644 $l $G/r300/$n; ln -sfn ../../powerpc64-linux-gnu/$n $G/$n; done; cp /work/build/mesa-licht/cards $G/r300/cards; echo /usr/lib/anodizedos/gl > $R/etc/ld.so.conf.d/00-anodizedos-gl.conf; c ldconfig; c ldconfig -p | grep libgallium
++ install -m 644 $l $G/r300/$n; ln -sfn ../../powerpc64-linux-gnu/$n $G/$n; done; cp /work/build/mesa-licht/cards $G/r300/cards
++for l in /work/build/mesa-nv30/libgallium-*.so; do n=${l##*/}; [ -e $l ] && [ -e $G/r300/$n ] && install -D -m 644 $l $G/nv30/$n; done || :   # the same for NVIDIA (mesa-licht.sh nv30)
++ echo /usr/lib/anodizedos/gl > $R/etc/ld.so.conf.d/00-anodizedos-gl.conf; c ldconfig; c ldconfig -p | grep libgallium
+ # Firefox's own video library with AltiVec (it does not know the libavcodec 63 of the system)
+ for f in libavcodec.so.62 libavutil.so.60 libswresample.so.6; do L=$(readlink -f $R/usr/lib/powerpc64-linux-gnu/$f); cp --remove-destination /work/overlay/usr/lib/powerpc64-linux-gnu/$f $R/usr/lib/powerpc64-linux-gnu/$f; done; [ -x $R/usr/bin/login ] || echo "BROKEN login"
+ c python3 -I /usr/share/anodizedos/licht.py > /tmp/gi.stand && [ "$(wc -w < /tmp/gi.stand)" = 5 ] && install -m644 /tmp/gi.stand $R/usr/share/anodizedos/gi.stand || echo '!! licht.py: our own windows start the slow way'

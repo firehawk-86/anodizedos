@@ -1,0 +1,370 @@
+--- a/glib/gatomic.h
++++ b/glib/gatomic.h
+@@ -106,12 +106,42 @@
+ /* We prefer the new C11-style atomic extension of GCC if available */
+ #if defined(__ATOMIC_SEQ_CST)
+ 
++/* PowerOS: on the PowerPC 970 the full barrier ("hwsync", about 95 ns = 190 cycles) which GCC puts in front of every
++ * __ATOMIC_SEQ_CST operation is by far the most expensive part of them, and GLib asks for one with every look at a
++ * reference count or a source flag. Keep the same guarantees with fewer full barriers:
++ *   get                     acquire. No full barrier needed before it, because ...
++ *   set, exchange, and, ... release (acquire) with the full barrier BEHIND it, so a later get can not overtake it.
++ *   inc, dec_and_test, add  counters: acquire + release, without a full barrier.
++ * The get is only strong enough between GLib's own variables. When a program sets a flag of its own and then asks GLib
++ * for a state (cancelled? still running?), the full barrier has to come before the get: files with such a question
++ * define G_ATOMIC_STRICT before including this header and keep the original operations.
++ * A compare_and_exchange_full() of a reference count is a counter as well: files which use it for nothing else
++ * define G_ATOMIC_CAS_FULL_IS_COUNTER before including this header. */
++#if defined(__powerpc64__) && !defined(__LITTLE_ENDIAN__) && !defined(G_ATOMIC_STRICT)
++#define _G_ATOMIC_GET     __ATOMIC_ACQUIRE
++#define _G_ATOMIC_SET     __ATOMIC_RELEASE
++#define _G_ATOMIC_RMW     __ATOMIC_ACQ_REL
++#define _G_ATOMIC_CASFAIL __ATOMIC_ACQUIRE
++#define _G_ATOMIC_AFTER() __atomic_thread_fence (__ATOMIC_SEQ_CST)
++#else
++#define _G_ATOMIC_GET     __ATOMIC_SEQ_CST
++#define _G_ATOMIC_SET     __ATOMIC_SEQ_CST
++#define _G_ATOMIC_RMW     __ATOMIC_SEQ_CST
++#define _G_ATOMIC_CASFAIL __ATOMIC_SEQ_CST
++#define _G_ATOMIC_AFTER() ((void) 0)
++#endif
++#ifdef G_ATOMIC_CAS_FULL_IS_COUNTER
++#define _G_ATOMIC_AFTER_CAS_FULL() ((void) 0)
++#else
++#define _G_ATOMIC_AFTER_CAS_FULL() _G_ATOMIC_AFTER ()
++#endif
++
+ #define g_atomic_int_get(atomic) \
+   (G_GNUC_EXTENSION ({                                                       \
+     G_STATIC_ASSERT (sizeof *(atomic) == sizeof (gint));                     \
+     gint gaig_temp;                                                          \
+     (void) (0 ? *(atomic) ^ *(atomic) : 1);                                  \
+-    __atomic_load ((gint *)(atomic), &gaig_temp, __ATOMIC_SEQ_CST);          \
++    __atomic_load ((gint *)(atomic), &gaig_temp, _G_ATOMIC_GET);          \
+     (gint) gaig_temp;                                                        \
+   }))
+ #define g_atomic_int_set(atomic, newval) \
+@@ -119,7 +149,8 @@
+     G_STATIC_ASSERT (sizeof *(atomic) == sizeof (gint));                     \
+     gint gais_temp = (gint) (newval);                                        \
+     (void) (0 ? *(atomic) ^ (newval) : 1);                                   \
+-    __atomic_store ((gint *)(atomic), &gais_temp, __ATOMIC_SEQ_CST);         \
++    __atomic_store ((gint *)(atomic), &gais_temp, _G_ATOMIC_SET); \
++    _G_ATOMIC_AFTER (); \
+   }))
+ 
+ #if defined(glib_typeof)
+@@ -128,7 +159,7 @@
+     G_STATIC_ASSERT (sizeof *(atomic) == sizeof (gpointer));               \
+     glib_typeof (*(atomic)) gapg_temp_newval;                              \
+     glib_typeof ((atomic)) gapg_temp_atomic = (atomic);                    \
+-    __atomic_load (gapg_temp_atomic, &gapg_temp_newval, __ATOMIC_SEQ_CST); \
++    __atomic_load (gapg_temp_atomic, &gapg_temp_newval, _G_ATOMIC_GET); \
+     gapg_temp_newval;                                                      \
+   }))
+ #define g_atomic_pointer_set(atomic, newval)                                \
+@@ -137,7 +168,8 @@
+     glib_typeof ((atomic)) gaps_temp_atomic = (atomic);                     \
+     glib_typeof (*(atomic)) gaps_temp_newval = (newval);                    \
+     (void) (0 ? (gpointer) * (atomic) : NULL);                              \
+-    __atomic_store (gaps_temp_atomic, &gaps_temp_newval, __ATOMIC_SEQ_CST); \
++    __atomic_store (gaps_temp_atomic, &gaps_temp_newval, _G_ATOMIC_SET); \
++    _G_ATOMIC_AFTER (); \
+   }))
+ #else /* if !(defined(glib_typeof) */
+ #define g_atomic_pointer_get(atomic) \
+@@ -145,7 +177,7 @@
+     G_STATIC_ASSERT (sizeof *(atomic) == sizeof (gpointer));                 \
+     gpointer gapg_temp_newval;                                               \
+     gpointer *gapg_temp_atomic = (gpointer *)(atomic);                       \
+-    __atomic_load (gapg_temp_atomic, &gapg_temp_newval, __ATOMIC_SEQ_CST);   \
++    __atomic_load (gapg_temp_atomic, &gapg_temp_newval, _G_ATOMIC_GET);   \
+     gapg_temp_newval;                                                        \
+   }))
+ #define g_atomic_pointer_set(atomic, newval) \
+@@ -154,7 +186,8 @@
+     gpointer *gaps_temp_atomic = (gpointer *)(atomic);                       \
+     gpointer gaps_temp_newval = (gpointer)(newval);                          \
+     (void) (0 ? (gpointer) *(atomic) : NULL);                                \
+-    __atomic_store (gaps_temp_atomic, &gaps_temp_newval, __ATOMIC_SEQ_CST);  \
++    __atomic_store (gaps_temp_atomic, &gaps_temp_newval, _G_ATOMIC_SET); \
++    _G_ATOMIC_AFTER (); \
+   }))
+ #endif /* if defined(glib_typeof) */
+ 
+@@ -162,13 +195,13 @@
+   (G_GNUC_EXTENSION ({                                                       \
+     G_STATIC_ASSERT (sizeof *(atomic) == sizeof (gint));                     \
+     (void) (0 ? *(atomic) ^ *(atomic) : 1);                                  \
+-    (void) __atomic_fetch_add ((atomic), 1, __ATOMIC_SEQ_CST);               \
++    (void) __atomic_fetch_add ((atomic), 1, _G_ATOMIC_RMW);               \
+   }))
+ #define g_atomic_int_dec_and_test(atomic) \
+   (G_GNUC_EXTENSION ({                                                       \
+     G_STATIC_ASSERT (sizeof *(atomic) == sizeof (gint));                     \
+     (void) (0 ? *(atomic) ^ *(atomic) : 1);                                  \
+-    __atomic_fetch_sub ((atomic), 1, __ATOMIC_SEQ_CST) == 1;                 \
++    __atomic_fetch_sub ((atomic), 1, _G_ATOMIC_RMW) == 1;                 \
+   }))
+ #if defined(glib_typeof) && defined(G_CXX_STD_VERSION)
+ /* See comments below about equivalent g_atomic_pointer_compare_and_exchange()
+@@ -178,7 +211,9 @@
+     glib_typeof (*(atomic)) gaicae_oldval = (oldval);                        \
+     G_STATIC_ASSERT (sizeof *(atomic) == sizeof (gint));                     \
+     (void) (0 ? *(atomic) ^ (newval) ^ (oldval) : 1);                        \
+-    __atomic_compare_exchange_n ((atomic), &gaicae_oldval, (newval), FALSE, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST) ? TRUE : FALSE; \
++    gboolean gaXcae_ok = __atomic_compare_exchange_n ((atomic), &gaicae_oldval, (newval), FALSE, _G_ATOMIC_RMW, _G_ATOMIC_CASFAIL) ? TRUE : FALSE; \
++    _G_ATOMIC_AFTER (); \
++    gaXcae_ok; \
+   }))
+ #else /* if !(defined(glib_typeof) && defined(G_CXX_STD_VERSION)) */
+ #define g_atomic_int_compare_and_exchange(atomic, oldval, newval) \
+@@ -186,7 +221,9 @@
+     gint gaicae_oldval = (oldval);                                           \
+     G_STATIC_ASSERT (sizeof *(atomic) == sizeof (gint));                     \
+     (void) (0 ? *(atomic) ^ (newval) ^ (oldval) : 1);                        \
+-    __atomic_compare_exchange_n ((atomic), (void *) (&(gaicae_oldval)), (newval), FALSE, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST) ? TRUE : FALSE; \
++    gboolean gaXcae_ok = __atomic_compare_exchange_n ((atomic), (void *) (&(gaicae_oldval)), (newval), FALSE, _G_ATOMIC_RMW, _G_ATOMIC_CASFAIL) ? TRUE : FALSE; \
++    _G_ATOMIC_AFTER (); \
++    gaXcae_ok; \
+   }))
+ #endif /* defined(glib_typeof) */
+ #define g_atomic_int_compare_and_exchange_full(atomic, oldval, newval, preval) \
+@@ -195,39 +232,48 @@
+     G_STATIC_ASSERT (sizeof *(preval) == sizeof (gint));                       \
+     (void) (0 ? *(atomic) ^ (newval) ^ (oldval) ^ *(preval) : 1);              \
+     *(preval) = (oldval);                                                      \
+-    __atomic_compare_exchange_n ((atomic), (preval), (newval), FALSE,          \
+-                                 __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST)           \
+-                                 ? TRUE : FALSE;                               \
++    gboolean gaXcae_ok = __atomic_compare_exchange_n ((atomic), (preval), (newval), FALSE,          \
++                                 _G_ATOMIC_RMW, _G_ATOMIC_CASFAIL) ? TRUE : FALSE; \
++    _G_ATOMIC_AFTER_CAS_FULL (); \
++    gaXcae_ok;                               \
+   }))
+ #define g_atomic_int_exchange(atomic, newval) \
+   (G_GNUC_EXTENSION ({                                                       \
+     G_STATIC_ASSERT (sizeof *(atomic) == sizeof (gint));                     \
+     (void) (0 ? *(atomic) ^ (newval) : 1);                                   \
+-    (gint) __atomic_exchange_n ((atomic), (newval), __ATOMIC_SEQ_CST);       \
++    gint gaXrmw_old = (gint) __atomic_exchange_n ((atomic), (newval), _G_ATOMIC_RMW); \
++    _G_ATOMIC_AFTER (); \
++    gaXrmw_old;       \
+   }))
+ #define g_atomic_int_add(atomic, val) \
+   (G_GNUC_EXTENSION ({                                                       \
+     G_STATIC_ASSERT (sizeof *(atomic) == sizeof (gint));                     \
+     (void) (0 ? *(atomic) ^ (val) : 1);                                      \
+-    (gint) __atomic_fetch_add ((atomic), (val), __ATOMIC_SEQ_CST);           \
++    (gint) __atomic_fetch_add ((atomic), (val), _G_ATOMIC_RMW);           \
+   }))
+ #define g_atomic_int_and(atomic, val) \
+   (G_GNUC_EXTENSION ({                                                       \
+     G_STATIC_ASSERT (sizeof *(atomic) == sizeof (gint));                     \
+     (void) (0 ? *(atomic) ^ (val) : 1);                                      \
+-    (guint) __atomic_fetch_and ((atomic), (val), __ATOMIC_SEQ_CST);          \
++    guint gaXrmw_old = (guint) __atomic_fetch_and ((atomic), (val), _G_ATOMIC_RMW); \
++    _G_ATOMIC_AFTER (); \
++    gaXrmw_old;          \
+   }))
+ #define g_atomic_int_or(atomic, val) \
+   (G_GNUC_EXTENSION ({                                                       \
+     G_STATIC_ASSERT (sizeof *(atomic) == sizeof (gint));                     \
+     (void) (0 ? *(atomic) ^ (val) : 1);                                      \
+-    (guint) __atomic_fetch_or ((atomic), (val), __ATOMIC_SEQ_CST);           \
++    guint gaXrmw_old = (guint) __atomic_fetch_or ((atomic), (val), _G_ATOMIC_RMW); \
++    _G_ATOMIC_AFTER (); \
++    gaXrmw_old;           \
+   }))
+ #define g_atomic_int_xor(atomic, val) \
+   (G_GNUC_EXTENSION ({                                                       \
+     G_STATIC_ASSERT (sizeof *(atomic) == sizeof (gint));                     \
+     (void) (0 ? *(atomic) ^ (val) : 1);                                      \
+-    (guint) __atomic_fetch_xor ((atomic), (val), __ATOMIC_SEQ_CST);          \
++    guint gaXrmw_old = (guint) __atomic_fetch_xor ((atomic), (val), _G_ATOMIC_RMW); \
++    _G_ATOMIC_AFTER (); \
++    gaXrmw_old;          \
+   }))
+ 
+ #if defined(glib_typeof) && defined(G_CXX_STD_VERSION)
+@@ -246,7 +292,9 @@
+     glib_typeof (*(atomic)) gapcae_oldval = (oldval);                        \
+     G_STATIC_ASSERT (sizeof *(atomic) == sizeof (gpointer));                 \
+     (void) (0 ? (gpointer) *(atomic) : NULL);                                \
+-    __atomic_compare_exchange_n ((atomic), &gapcae_oldval, (newval), FALSE, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST) ? TRUE : FALSE; \
++    gboolean gaXcae_ok = __atomic_compare_exchange_n ((atomic), &gapcae_oldval, (newval), FALSE, _G_ATOMIC_RMW, _G_ATOMIC_CASFAIL) ? TRUE : FALSE; \
++    _G_ATOMIC_AFTER (); \
++    gaXcae_ok; \
+   }))
+ #else /* if !(defined(glib_typeof) && defined(G_CXX_STD_VERSION) */
+ #define g_atomic_pointer_compare_and_exchange(atomic, oldval, newval) \
+@@ -255,7 +303,9 @@
+     gpointer gapcae_oldval = (gpointer)(oldval);                             \
+     G_STATIC_ASSERT (sizeof *(atomic) == sizeof (gpointer));                 \
+     (void) (0 ? (gpointer) *(atomic) : NULL);                                \
+-    __atomic_compare_exchange_n ((atomic), (void *) (&(gapcae_oldval)), (newval), FALSE, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST) ? TRUE : FALSE; \
++    gboolean gaXcae_ok = __atomic_compare_exchange_n ((atomic), (void *) (&(gapcae_oldval)), (newval), FALSE, _G_ATOMIC_RMW, _G_ATOMIC_CASFAIL) ? TRUE : FALSE; \
++    _G_ATOMIC_AFTER (); \
++    gaXcae_ok; \
+   }))
+ #endif /* defined(glib_typeof) */
+ #define g_atomic_pointer_compare_and_exchange_full(atomic, oldval, newval, preval) \
+@@ -265,22 +315,25 @@
+     (void) (0 ? (gpointer) *(atomic) : NULL);                                      \
+     (void) (0 ? (gpointer) *(preval) : NULL);                                      \
+     *(preval) = (oldval);                                                          \
+-    __atomic_compare_exchange_n ((atomic), (preval), (newval), FALSE,              \
+-                                 __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST) ?             \
+-                                 TRUE : FALSE;                                     \
++    gboolean gaXcae_ok = __atomic_compare_exchange_n ((atomic), (preval), (newval), FALSE,              \
++                                 _G_ATOMIC_RMW, _G_ATOMIC_CASFAIL) ? TRUE : FALSE; \
++    _G_ATOMIC_AFTER (); \
++    gaXcae_ok;                                     \
+   }))
+ #define g_atomic_pointer_exchange(atomic, newval) \
+   (G_GNUC_EXTENSION ({                                                       \
+     G_STATIC_ASSERT (sizeof *(atomic) == sizeof (gpointer));                 \
+     (void) (0 ? (gpointer) *(atomic) : NULL);                                \
+-    (gpointer) __atomic_exchange_n ((atomic), (newval), __ATOMIC_SEQ_CST);   \
++    gpointer gaXrmw_old = (gpointer) __atomic_exchange_n ((atomic), (newval), _G_ATOMIC_RMW); \
++    _G_ATOMIC_AFTER (); \
++    gaXrmw_old;   \
+   }))
+ #define g_atomic_pointer_add(atomic, val) \
+   (G_GNUC_EXTENSION ({                                                       \
+     G_STATIC_ASSERT (sizeof *(atomic) == sizeof (gpointer));                 \
+     (void) (0 ? (gpointer) *(atomic) : NULL);                                \
+     (void) (0 ? (val) ^ (val) : 1);                                          \
+-    (gintptr) __atomic_fetch_add ((atomic), (val), __ATOMIC_SEQ_CST);        \
++    (gintptr) __atomic_fetch_add ((atomic), (val), _G_ATOMIC_RMW);        \
+   }))
+ #define g_atomic_pointer_and(atomic, val) \
+   (G_GNUC_EXTENSION ({                                                       \
+@@ -289,7 +342,9 @@
+     G_STATIC_ASSERT (sizeof *(atomic) == sizeof (guintptr));                 \
+     (void) (0 ? (gpointer) *(atomic) : NULL);                                \
+     (void) (0 ? (val) ^ (val) : 1);                                          \
+-    (guintptr) __atomic_fetch_and (gapa_atomic, (val), __ATOMIC_SEQ_CST);    \
++    guintptr gaXrmw_old = (guintptr) __atomic_fetch_and (gapa_atomic, (val), _G_ATOMIC_RMW); \
++    _G_ATOMIC_AFTER (); \
++    gaXrmw_old;    \
+   }))
+ #define g_atomic_pointer_or(atomic, val) \
+   (G_GNUC_EXTENSION ({                                                       \
+@@ -298,7 +353,9 @@
+     G_STATIC_ASSERT (sizeof *(atomic) == sizeof (guintptr));                 \
+     (void) (0 ? (gpointer) *(atomic) : NULL);                                \
+     (void) (0 ? (val) ^ (val) : 1);                                          \
+-    (guintptr) __atomic_fetch_or (gapo_atomic, (val), __ATOMIC_SEQ_CST);     \
++    guintptr gaXrmw_old = (guintptr) __atomic_fetch_or (gapo_atomic, (val), _G_ATOMIC_RMW); \
++    _G_ATOMIC_AFTER (); \
++    gaXrmw_old;     \
+   }))
+ #define g_atomic_pointer_xor(atomic, val) \
+   (G_GNUC_EXTENSION ({                                                       \
+@@ -307,7 +364,9 @@
+     G_STATIC_ASSERT (sizeof *(atomic) == sizeof (guintptr));                 \
+     (void) (0 ? (gpointer) *(atomic) : NULL);                                \
+     (void) (0 ? (val) ^ (val) : 1);                                          \
+-    (guintptr) __atomic_fetch_xor (gapx_atomic, (val), __ATOMIC_SEQ_CST);    \
++    guintptr gaXrmw_old = (guintptr) __atomic_fetch_xor (gapx_atomic, (val), _G_ATOMIC_RMW); \
++    _G_ATOMIC_AFTER (); \
++    gaXrmw_old;    \
+   }))
+ 
+ #else /* defined(__ATOMIC_SEQ_CST) */
+--- a/glib/gmain.c
++++ b/glib/gmain.c
+@@ -31,6 +31,8 @@
+  * MT safe
+  */
+ 
++/* PowerOS: see gatomic.h; compare_and_exchange_full() is only used for reference counts here */
++#define G_ATOMIC_CAS_FULL_IS_COUNTER 1
+ #include "config.h"
+ 
+ /* We need to include this as early as possible, because on some
+@@ -3595,6 +3597,8 @@
+ {
+   g_return_val_if_fail (source != NULL, TRUE);
+   g_return_val_if_fail (g_atomic_int_get (&source->ref_count) > 0, TRUE);
++  /* PowerOS: see G_ATOMIC_STRICT in gatomic.h */
++  __atomic_thread_fence (__ATOMIC_SEQ_CST);
+   return SOURCE_DESTROYED (source);
+ }
+ 
+@@ -4925,6 +4929,8 @@
+   g_return_val_if_fail (loop != NULL, FALSE);
+   g_return_val_if_fail (g_atomic_int_get (&loop->ref_count) > 0, FALSE);
+ 
++  /* PowerOS: see G_ATOMIC_STRICT in gatomic.h */
++  __atomic_thread_fence (__ATOMIC_SEQ_CST);
+   return g_atomic_int_get (&loop->is_running);
+ }
+ 
+--- a/gobject/gclosure.c
++++ b/gobject/gclosure.c
+@@ -22,6 +22,8 @@
+  * MT safe with regards to reference counting.
+  */
+ 
++/* PowerOS: see gatomic.h; compare_and_exchange_full() is only used for reference counts here */
++#define G_ATOMIC_CAS_FULL_IS_COUNTER 1
+ #include "config.h"
+ 
+ #include "../glib/gvalgrind.h"
+--- a/gobject/gobject.c
++++ b/gobject/gobject.c
+@@ -21,6 +21,8 @@
+  * MT safe with regards to reference counting.
+  */
+ 
++/* PowerOS: see gatomic.h; compare_and_exchange_full() is only used for reference counts here */
++#define G_ATOMIC_CAS_FULL_IS_COUNTER 1
+ #include "config.h"
+ 
+ #include <signal.h>
+--- a/gio/gcancellable.c
++++ b/gio/gcancellable.c
+@@ -22,6 +22,8 @@
+  * Author: Marco Trevisan <marco.trevisan@canonical.com>
+  */
+ 
++/* PowerOS: see gatomic.h; programs compare these states with flags of their own */
++#define G_ATOMIC_STRICT 1
+ #include "config.h"
+ #include "glib.h"
+ #include <gioerror.h>
+--- a/glib/gatomic.c
++++ b/glib/gatomic.c
+@@ -19,6 +19,8 @@
+  * Author: Ryan Lortie <desrt@desrt.ca>
+  */
+ 
++/* PowerOS: see gatomic.h; programs compare these states with flags of their own */
++#define G_ATOMIC_STRICT 1
+ #include "config.h"
+ 
+ #include "gatomic.h"
+--- a/glib/gthreadpool.c
++++ b/glib/gthreadpool.c
+@@ -24,6 +24,8 @@
+  * MT safe
+  */
+ 
++/* PowerOS: see gatomic.h; programs compare these states with flags of their own */
++#define G_ATOMIC_STRICT 1
+ #include "config.h"
+ 
+ #include "gthreadpool.h"
+--- a/glib/gwakeup.c
++++ b/glib/gwakeup.c
+@@ -19,6 +19,8 @@
+  * Author: Ryan Lortie <desrt@desrt.ca>
+  */
+ 
++/* PowerOS: see gatomic.h; programs compare these states with flags of their own */
++#define G_ATOMIC_STRICT 1
+ #include "config.h"
+ 
+ #include <stdint.h>

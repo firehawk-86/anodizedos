@@ -1,0 +1,10 @@
+#!/bin/sh
+# anodizedos-grubkern MODULES EARLY.CFG PREFIX OUT.elf [more modules]: GRUB for Open Firmware with the graphical boot menu inside. Used for the stick (iso/mkusb.sh), the folder on a disk (iso/mkmap.sh) and an installed system (anodizedos-opstart).
+# The firmware of the G5 reads slowly and looks up every file again: pictures, letters and modules of the menu are therefore part of GRUB itself, one read in one go (some 260 KB).
+# EARLY.CFG is read by a very simple reader: one command a line, no "if", no ";". menu.cfg and grub.cfg may use everything.
+set -e; M=$1; E=$2; P=$3; O=$4; shift 4; T=$(mktemp -d); trap 'rm -rf $T' EXIT
+tar cf $T/menu.tar --format=ustar --sort=name --owner=0 --group=0 --mtime=@0 -C "${MENU:-/usr/share/anodizedos/opstartmenu}" .
+{ printf 'set m=(memdisk)\nsource (memdisk)/menu.cfg\n'; cat "$E"; } > $T/early.cfg
+grub-mkimage -O powerpc-ieee1275 -d "$M" -c $T/early.cfg -m $T/menu.tar -p "$P" -o "$O" \
+ part_apple part_msdos ext2 hfs hfsplus iso9660 search search_fs_uuid search_fs_file normal configfile linux gzio xzio echo test ls boot sleep minicmd ofnet regexp \
+ memdisk tar ieee1275_fb gfxterm gfxmenu png progress "$@"

@@ -1,0 +1,2 @@
+# the small start partition of the stick (kernel and initrd, iso/mkusb.sh) is not a disk for the user: no icon on the desktop or in Files
+SUBSYSTEM=="block", ENV{ID_FS_LABEL}=="ANODIZEDSTART", ENV{UDISKS_IGNORE}="1"

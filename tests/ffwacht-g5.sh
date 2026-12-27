@@ -1,0 +1,7 @@
+#!/bin/bash
+# ffwacht-g5.sh PAGE#HASH [SECONDS before] [THREAD]: (on the G5) what a thread of Firefox waits for: strace with times during 4 s, sorted by waiting time
+cd /tmp/kan; export DISPLAY=:0 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus XDG_RUNTIME_DIR=/run/user/1000 RADEON_DEBUG=nocmask
+rm -f uit.txt meet.txt meetstart wacht-*.txt; python3 sv.py 2>/dev/null & w=$!; ${FF:-/usr/bin/firefox} --kiosk --no-remote --profile /tmp/kan/${WARM:-warm} "http://127.0.0.1:8078/$1" >ffp.log 2>&1 & f=$!
+stop() { sudo pkill -x strace; kill $f $w 2>/dev/null; for i in $(seq 14); do kill -0 $f 2>/dev/null || return; sleep .5; done; kill -9 $f; }; trap stop EXIT; trap "exit 1" HUP TERM PIPE
+for i in $(seq ${2:-90}); do [ -e meetstart ] && break; sleep .5; done; N=0; for p in $(pgrep -f '[f]irefox'); do for x in /proc/$p/task/*; do n=$(cat $x/comm 2>/dev/null); if [[ ",${3:-Renderer}," == *",$n,"* ]]; then sudo timeout 4 strace -r -T -s 0 -p ${x##*/} -o wacht-$N.txt 2>/dev/null & echo "$N = $n ${x##*/}"; N=$((N+1)); fi; done; done; sleep 4.6
+for i in $(seq 8); do [ -s uit.txt ] && break; sleep 1; done; for i in $(seq 0 $((N-1))); do echo "== $i"; sed -E 's/^ *([0-9.]+) ([a-z0-9_]+)\((.*)<([0-9.]+)>$/\2 \4/' wacht-$i.txt | awk '{n[$1]++;t[$1]+=$2; if($2>m[$1])m[$1]=$2} END{for(k in n) printf "%-18s %5d calls %7.2f s, longest %.0f ms\n",k,n[k],t[k],m[k]*1000}' | sort -k4 -rn | head -6; done

@@ -1,0 +1,6 @@
+#!/bin/bash
+# zetpgo.sh: the trained Firefox to the G5 as /tmp/kan/ffpgo = a copy of /tmp/kan/ffeind with our own programs and libraries of build/ff153pgo/obj/dist/firefox in it (stripped, like in the .deb); makes the js shells js-eind and js-pgo for eindmeting.sh
+set -e; cd "$(dirname "$0")/../.."; W=build/ff153pgo; rm -rf $W/zet; mkdir -p $W/zet
+podman run --rm --name pwr-pgo -v $PWD:/work localhost/poweros-firefox bash -c 'cd /work/build/ff153pgo; S=powerpc64-linux-gnu-strip; $S -o js-pgo obj/dist/bin/js; $S -o js-eind ../ff153/obj/dist/bin/js; cd obj/dist/firefox; for f in $(find . -type f); do if head -c4 $f | grep -q ELF; then mkdir -p /work/build/ff153pgo/zet/$(dirname $f); $S --strip-unneeded -o /work/build/ff153pgo/zet/$f $f; fi; done'
+(cd $W/zet; find . -type f | xargs ls -la | awk '{print $5,$9}'); tar cf - -C $W/zet . | zstd -q -3 -T6 > $W/zet.tar.zst; ls -la $W/zet.tar.zst $W/js-*
+flock -w 2400 build/g5.lock timeout 58 tests/g5ssh 'set -e; cd /tmp/kan; free -m | sed -n 2p; [ $(df -m --output=avail /tmp | tail -1) -gt 600 ]; rm -rf ffpgo; cp -a ffeind ffpgo; zstd -dq | tar xf - -C ffpgo; diff -rq ffeind ffpgo || true; du -sm ffeind ffpgo; df -h /tmp | tail -1; free -m | sed -n 2p' < $W/zet.tar.zst; rm -rf $W/zet

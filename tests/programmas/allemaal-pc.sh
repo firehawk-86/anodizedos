@@ -1,0 +1,4 @@
+#!/bin/bash
+# allemaal-pc.sh [VM] [NAMES]: runs allemaal.sh in the emulator and takes the pictures (tests/run/app-NAME.png)
+cd ~/Work/poweros; export VM=${1:-prog}; shift; tests/vssh 'cat > /tmp/allemaal.sh; rm -f /tmp/foto-*; WACHT='${WACHT:-22}' nohup bash /tmp/allemaal.sh '"$*"' >/tmp/allemaal.log 2>&1 &' < tests/programmas/allemaal.sh
+for i in $(seq 3600); do sleep 2; r=$(timeout 10 tests/vssh 'ls /tmp/foto-* 2>/dev/null; tail -1 /tmp/allemaal.tsv' 2>/dev/null); for f in $(echo "$r" | grep -o "^/tmp/foto-.*"); do podman exec $VM env MON=$([ -S tests/run/mon-$VM ] && echo mon-$VM || echo mon) bash /work/tests/shot.sh app-${f#/tmp/foto-} >/dev/null 2>&1; timeout 10 tests/vssh "rm -f $f"; done; echo "$r" | grep -q "^KLAAR" && break; podman container exists $VM || { echo "emulator gone"; break; }; done; timeout 15 tests/vssh 'cat /tmp/allemaal.tsv' | tee build/meting/allemaal-$VM.tsv

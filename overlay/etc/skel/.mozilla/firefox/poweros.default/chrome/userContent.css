@@ -1,0 +1,6 @@
+/* AnodizedOS: YouTube's "Ambient mode" (only in the dark theme) draws a glow around the video that changes with
+   the picture. Firefox draws in software here and loses 4 of every 10 pictures of the film because of it.
+   Want the glow back? Remove the lines below and start Firefox again. */
+@-moz-document domain("youtube.com") {
+  #cinematics-container { display: none !important; }
+}

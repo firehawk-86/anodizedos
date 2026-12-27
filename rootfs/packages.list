@@ -1,0 +1,19 @@
+# base
+systemd systemd-sysv systemd-timesyncd udev dbus dbus-user-session libpam-systemd polkitd sudo apt apt-utils debian-ports-archive-keyring ca-certificates locales console-setup kbd tzdata less nano file curl wget rsync openssh-server openssh-client bash-completion man-db procps psmisc lsof pciutils usbutils kmod lm-sensors smartmontools i2c-tools hdparm
+initramfs-tools live-boot live-boot-initramfs-tools live-config live-config-systemd zstd xz-utils unzip zip
+grub-common grub2-common grub-ieee1275-bin hfsprogs hfsutils mac-fdisk parted e2fsprogs dosfstools exfatprogs ntfs-3g gdisk fdisk
+powerpc-utils powerpc-ibm-utils
+# net and sound
+network-manager network-manager-applet wpasupplicant wireless-regdb iproute2 iputils-ping bluez blueman avahi-daemon libnss-mdns
+pipewire pipewire-pulse pipewire-alsa wireplumber alsa-utils pavucontrol rtkit
+# X and 3D
+xserver-xorg-core xserver-xorg-video-radeon xserver-xorg-video-fbdev xserver-xorg-video-nouveau xserver-xorg-input-libinput xinit x11-xserver-utils x11-utils xauth xdg-user-dirs xdg-utils libgl1-mesa-dri libglx-mesa0 libegl-mesa0 mesa-utils glmark2-x11 xdotool wmctrl
+lightdm lightdm-gtk-greeter plymouth plymouth-label
+# desktop
+xfce4-session xfce4-panel xfwm4 xfdesktop4 xfce4-settings xfconf xfce4-appfinder xfce4-terminal xfce4-notifyd xfce4-power-manager xfce4-screenshooter xfce4-pulseaudio-plugin xfce4-appmenu-plugin appmenu-gtk3-module appmenu-registrar xfce4-whiskermenu-plugin xfce4-clipman-plugin thunar thunar-volman thunar-archive-plugin tumbler tumbler-plugins-extra gvfs gvfs-backends gvfs-fuse mate-polkit plank rofi libnotify-bin python3 python3-gi gir1.2-gtk-3.0 dconf-cli gsettings-desktop-schemas libglib2.0-bin gtk2-engines-pixbuf qt5-gtk-platformtheme qt6-gtk-platformtheme webp-pixbuf-loader yad
+fonts-inter fonts-noto-core fonts-noto-color-emoji fonts-jetbrains-mono fonts-liberation adwaita-icon-theme hicolor-icon-theme
+# programs
+firefox mpv vlc ffmpeg yt-dlp libreoffice-writer libreoffice-calc libreoffice-impress libreoffice-draw libreoffice-gtk3 libreoffice-l10n-nl hunspell-nl hunspell-en-us
+btop fastfetch htop mousepad ristretto atril file-roller galculator gnome-disk-utility gparted synaptic cups system-config-printer catfish
+libavcodec-extra gstreamer1.0-libav gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-gl
+liblua5.2-0

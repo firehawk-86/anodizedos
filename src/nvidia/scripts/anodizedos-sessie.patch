@@ -1,0 +1,10 @@
+--- a/overlay/usr/local/bin/anodizedos-sessie
++++ b/overlay/usr/local/bin/anodizedos-sessie
+@@ -8,5 +8,7 @@
+ case $R in *llvmpipe*|*softpipe*|"") V=off S=false;; *) V=glx S=true;; esac
+ # The radeon driver already shows only whole pictures (TearFree); a second wait in the compositor costs the G5 a third of the pictures while a window moves.
+ grep -qs 'TearFree" "on' /etc/X11/xorg.conf.d/20-anodizedos-gpu.conf && V=off
++# nouveau: no 3D program that draws the whole desktop, on big-endian that is where it hung (see src/nvidia/LEESMIJ.md)
++[ "$(cat /run/anodizedos-gpu 2>/dev/null)" = nouveau ] && V=off
+ xfconf-query -c xfwm4 -p /general/vblank_mode -n -t string -s $V; xfconf-query -c xfwm4 -p /general/show_frame_shadow -n -t bool -s $S
+ while sleep 300; do anodizedos-uiterlijk bijwerken; done

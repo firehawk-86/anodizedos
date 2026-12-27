@@ -1,0 +1,44 @@
+#!/usr/bin/python3
+"""Verbind met server: find the shares of a NAS (NFS and SMB) and open one."""
+import sys; sys.path.insert(0, "/usr/share/anodizedos"); import licht   # first: a quicker gi
+import gi, json, os, re, subprocess, threading
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gtk, GLib
+L = (os.environ.get("LANG") or "nl")[:2] != "nl"; t = lambda nl, en: en if L else nl
+def out(*a, inp=None):
+    try: p = subprocess.run(a, input=inp, capture_output=True, text=True, timeout=25, env={**os.environ, "LC_ALL": "C.UTF-8", "PATH": os.environ["PATH"] + ":/usr/sbin"}); return p.returncode, p.stdout, p.stderr
+    except (OSError, subprocess.TimeoutExpired) as e: return 1, "", str(e)
+class W(Gtk.Window):
+    def __init__(s):
+        super().__init__(title=t("Verbind met server", "Connect to Server"), window_position=Gtk.WindowPosition.CENTER, icon_name="network-server"); s.set_default_size(480, 440); s.connect("destroy", Gtk.main_quit); s.rows = []
+        v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin=20); s.add(v); h = Gtk.Box(spacing=8); v.pack_start(h, False, False, 0)
+        s.host = Gtk.Entry(placeholder_text=t("bijv. 192.168.1.10", "e.g. 192.168.1.10")); s.host.connect("activate", s.find); h.pack_start(Gtk.Label(label=t("Server", "Server")), False, False, 0); h.pack_start(s.host, True, True, 0)   # a label too: GTK hides the hint as soon as the field has the cursor
+        s.go = Gtk.Button(label=t("Zoek", "Find")); s.go.connect("clicked", s.find); h.pack_start(s.go, False, False, 0)
+        g = Gtk.Grid(row_spacing=8, column_spacing=10); s.user = Gtk.Entry(hexpand=True); s.pw = Gtk.Entry(visibility=False, hexpand=True); s.pw.connect("activate", s.find)
+        for y, (k, e) in enumerate(((t("Naam", "Name"), s.user), (t("Wachtwoord", "Password"), s.pw))): g.attach(Gtk.Label(label=k, xalign=1), 0, y, 1, 1); g.attach(e, 1, y, 1, 1)
+        x = Gtk.Expander(label=t("Naam en wachtwoord (voor SMB, zoals Windows en veel NAS-en)", "Name and password (for SMB, like Windows and many NASes)"), expanded=True); x.add(g); g.set_margin_top(8); v.pack_start(x, False, False, 0)
+        s.lb = Gtk.ListBox(); s.lb.connect("row-activated", s.mount); s.lb.connect("row-selected", lambda *_: s.ok.set_sensitive(bool(s.lb.get_selected_row()))); sw = Gtk.ScrolledWindow(shadow_type=Gtk.ShadowType.IN); sw.add(s.lb); v.pack_start(sw, True, True, 0)
+        s.keep = Gtk.CheckButton(label=t("Altijd verbinden als de Mac aanstaat", "Always connect when this Mac is on"), active=True); v.pack_start(s.keep, False, False, 0)
+        b = Gtk.Box(spacing=8); s.msg = Gtk.Label(xalign=0, wrap=True, max_width_chars=44); b.pack_start(s.msg, True, True, 0); s.ok = Gtk.Button(label=t("Verbind", "Connect"), sensitive=False); s.ok.get_style_context().add_class("suggested-action"); s.ok.connect("clicked", s.mount); b.pack_start(s.ok, False, False, 0); v.pack_start(b, False, False, 0); s.show_all()
+    def find(s, *_):
+        h = re.sub(r"^\w+://", "", s.host.get_text().strip()).split("/")[0]
+        if not h: return
+        s.host.set_text(h); s.msg.set_text(t("Zoeken…", "Searching…")); s.go.set_sensitive(False); a = (h, s.user.get_text(), s.pw.get_text()); threading.Thread(target=s.search, args=a, daemon=True).start()
+    def search(s, h, u, p):
+        r = [("nfs", l.split()[0]) for l in out("showmount", "--no-headers", "-e", h)[1].splitlines() if l.startswith("/")]
+        if u: c, o, e = out("sh", "-c", 'f=$(mktemp); chmod 600 $f; cat > $f; smbclient -g -A $f -L "//$1"; r=$?; rm -f $f; exit $r', "sh", h, inp=f"username={u}\npassword={p}\n")
+        else: c, o, e = out("smbclient", "-g", "-N", "-L", f"//{h}")
+        r += [("smb", l.split("|")[1]) for l in o.splitlines() if l.startswith("Disk|") and not l.split("|")[1].endswith("$")]
+        GLib.idle_add(s.show, h, r, "LOGON_FAILURE" in o + e, "ACCESS_DENIED" in o + e)
+    def show(s, h, r, bad, need):
+        for c in s.lb.get_children(): s.lb.remove(c)
+        s.rows = [(k, h, n) for k, n in r]; s.go.set_sensitive(True)
+        for k, n in r: b = Gtk.Box(spacing=10, margin=8); b.pack_start(Gtk.Image.new_from_icon_name("folder-remote", Gtk.IconSize.LARGE_TOOLBAR), False, False, 0); l = Gtk.Label(xalign=0); l.set_markup(f"<b>{GLib.markup_escape_text(n.rstrip('/').split('/')[-1])}</b>  <small>{k.upper()}  {GLib.markup_escape_text(n)}</small>"); b.pack_start(l, True, True, 0); s.lb.add(b)
+        s.lb.show_all(); s.msg.set_text(t("Naam of wachtwoord klopt niet.", "Wrong name or password.") if bad else t("Kies een map.", "Choose a folder.") + (t(" Voor SMB is een naam en wachtwoord nodig.", " SMB needs a name and password.") if need else "") if r else t("Niets gevonden. Vul naam en wachtwoord in en zoek opnieuw.", "Nothing found. Fill in name and password and search again."))
+    def mount(s, *_):
+        i = s.lb.get_selected_row()
+        if not i: return
+        k, h, n = s.rows[i.get_index()]; j = json.dumps(dict(kind=k, host=h, share=n, user=s.user.get_text(), password=s.pw.get_text(), keep=s.keep.get_active())); s.msg.set_text(t("Verbinden…", "Connecting…")); s.ok.set_sensitive(False)
+        threading.Thread(target=lambda: GLib.idle_add(s.done, *out("pkexec", "/usr/local/sbin/anodizedos-koppel", inp=j)), daemon=True).start()
+    def done(s, c, o, e): s.ok.set_sensitive(True); s.msg.set_text(t("Verbonden.", "Connected.") if not c else e.strip().splitlines()[-1][:160] if e.strip() else t("Niet gelukt.", "Failed.")); c or subprocess.Popen(["thunar", o.strip()])
+W(); Gtk.main()

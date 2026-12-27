@@ -1,0 +1,10 @@
+# what anodizedos-system needs besides the kernel; a program that a later version wants on every computer goes here
+curl
+python3-gi
+gir1.2-gtk-3.0
+libjson-glib-1.0-0
+libxss1
+xfce4-screensaver
+backintime-qt
+gapless
+eject

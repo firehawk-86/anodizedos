@@ -1,0 +1,10 @@
+#!/bin/sh
+# vlc with the video libraries made for the G5 (AltiVec, see /usr/lib/poweros-video); without them it is the normal program
+export LD_LIBRARY_PATH=/usr/lib/poweros-video${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
+# Radeon X1000 cards can draw pictures of any size, but Mesa does not say so. VLC then takes the road for old cards, and that one reads past the end of
+# the picture (upload_plane in converter_sw.c, 3.0.24): slanting stripes, or a crash. Tell VLC the card can do it, and let it draw with the 3D card.
+if [ "$(cat /run/anodizedos-gpu 2>/dev/null)" = radeon ]; then
+ export MESA_EXTENSION_OVERRIDE="+GL_ARB_texture_non_power_of_two${MESA_EXTENSION_OVERRIDE:+ $MESA_EXTENSION_OVERRIDE}"
+ exec /usr/bin/vlc --vout=gl,xcb_xv,xcb_x11 "$@"
+fi
+exec /usr/bin/vlc "$@"

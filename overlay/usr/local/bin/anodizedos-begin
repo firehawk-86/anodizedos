@@ -1,0 +1,122 @@
+#!/usr/bin/python3
+"""First steps: the few things people want to set on a new Mac, in one window. Opens by itself at the first login after installing, and from the A menu. Every choice works at once and is kept."""
+import sys; sys.path.insert(0, "/usr/share/anodizedos"); import licht   # first: a quicker gi
+import gi, json, os, subprocess, threading, urllib.parse
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gtk, Gdk, Gio, GLib
+L = (os.environ.get("LC_ALL") or os.environ.get("LC_MESSAGES") or os.environ.get("LANG") or "en")[:2] != "nl"
+t = lambda nl, en: en if L else nl
+C = os.path.join(GLib.get_user_config_dir(), "anodizedos", ""); INI = C + "widgets.ini"; os.makedirs(C, 0o700, exist_ok=True); eerste = "--eerste" in sys.argv
+live = "boot=live" in open("/proc/cmdline").read()
+app = Gtk.Application(application_id="org.anodizedos.Begin")
+def start(*a):
+    try: subprocess.Popen(a, start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError as e: print(e, file=sys.stderr)
+def xf(k, p, v=None, soort=None):   # one setting of Xfce: read, or write with its type
+    a = ["xfconf-query", "-c", k, "-p", p] + ([] if v is None else ["-n", "-t", soort, "-s", str(v).lower() if soort == "bool" else str(v)])
+    r = subprocess.run(a, capture_output=True, text=True); return r.stdout.strip() if not r.returncode else None
+class Ini:   # shared with the widgets in the bar (src/widgets/widget.h): they follow this file
+    def __init__(s): s.k = GLib.KeyFile(); s.lees()
+    def lees(s):
+        try: s.k.load_from_file(INI, GLib.KeyFileFlags.KEEP_COMMENTS)
+        except GLib.Error: pass
+    def get(s, g, n, d=None):
+        try: return s.k.get_boolean(g, n) if isinstance(d, bool) else s.k.get_string(g, n)
+        except GLib.Error: return d
+    def zet(s, g, **w):
+        s.lees(); [s.k.set_boolean(g, n, v) if isinstance(v, bool) else s.k.set_string(g, n, v) for n, v in w.items()]; s.k.save_to_file(INI)
+def in_de_balk(wat=("anodmeters", "anodweer")):
+    """who comes from an older version has a bar without the widgets: put them in, left of the small icons"""
+    ids = [int(x) for x in (xf("xfce4-panel", "/panels/panel-1/plugin-ids") or "").splitlines() if x.strip().isdigit()]   # the first line is a sentence with the number of items
+    if not ids: return
+    soort = {i: xf("xfce4-panel", f"/plugins/plugin-{i}") for i in ids}; nieuw = [w for w in wat if w not in soort.values()]
+    if not nieuw: return
+    vrij = max(ids) + 1; plek = next((n for n, i in enumerate(ids) if soort[i] == "systray"), len(ids))
+    for w in nieuw: xf("xfce4-panel", f"/plugins/plugin-{vrij}", w, "string"); ids.insert(plek, vrij); plek += 1; vrij += 1
+    subprocess.run(["xfconf-query", "-c", "xfce4-panel", "-p", "/panels/panel-1/plugin-ids", "-a"] + [x for i in ids for x in ("-t", "int", "-s", str(i))]); start("xfce4-panel", "-r")
+CSS = b""".kop{font-size:22px;font-weight:700}.zacht{opacity:.65}.groep{border-radius:10px;border:1px solid alpha(currentColor,.13);background:alpha(currentColor,.035)}.groep>box{padding:10px 14px}.groep separator{opacity:.5}.titel{font-weight:600}"""
+def regel(groep, titel, uitleg, *rechts):
+    if groep.get_children(): groep.pack_start(Gtk.Separator(margin_start=14), False, False, 0)
+    h = Gtk.Box(spacing=12); v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, valign=Gtk.Align.CENTER); a = Gtk.Label(label=titel, xalign=0); a.get_style_context().add_class("titel"); v.pack_start(a, False, False, 0)
+    b = Gtk.Label(label=uitleg, xalign=0, wrap=True, max_width_chars=46, width_chars=30); b.get_style_context().add_class("zacht"); v.pack_start(b, False, False, 0); h.pack_start(v, True, True, 0)
+    for r in rechts: r.set_valign(Gtk.Align.CENTER); h.pack_end(r, False, False, 0)
+    groep.pack_start(h, False, False, 0); return b
+def groep(ouder): g = Gtk.Box(orientation=Gtk.Orientation.VERTICAL); g.get_style_context().add_class("groep"); ouder.pack_start(g, False, False, 0); return g
+def schakel(aan, doe): s = Gtk.Switch(active=aan); s.connect("notify::active", lambda s, _: doe(s.get_active())); return s
+def venster(app):
+    if app.get_windows(): return app.get_windows()[0].present()
+    p = Gtk.CssProvider(); p.load_from_data(CSS); Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), p, 600); ini = Ini()
+    w = Gtk.ApplicationWindow(application=app, title=t("Eerste stappen", "First Steps"), icon_name="anodizedos", window_position=Gtk.WindowPosition.CENTER, resizable=False); v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=22); w.add(v)
+    h = Gtk.Box(spacing=16); i = Gtk.Image.new_from_icon_name("anodizedos", Gtk.IconSize.DIALOG); i.set_pixel_size(60); h.pack_start(i, False, False, 0); k = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, valign=Gtk.Align.CENTER)
+    a = Gtk.Label(label=t("Welkom bij AnodizedOS", "Welcome to AnodizedOS"), xalign=0); a.get_style_context().add_class("kop"); b = Gtk.Label(label=t("Maak er jouw Mac van. Alles is later te veranderen, via het A-menu linksboven.", "Make this Mac your own. You can change everything later, from the A menu at the top left."), xalign=0); b.get_style_context().add_class("zacht"); k.pack_start(a, False, False, 0); k.pack_start(b, False, False, 0); h.pack_start(k, True, True, 0); v.pack_start(h, False, False, 4)
+    # look
+    g = groep(v); s = Gtk.Box(); s.get_style_context().add_class("linked"); eerst = None
+    try: nu = open(C + "actief").read().strip()
+    except OSError: nu = "licht"
+    for n, l in (("licht", t("Licht", "Light")), ("donker", t("Donker", "Dark"))):
+        r = Gtk.RadioButton.new_with_label_from_widget(eerst, l); eerst = eerst or r; r.set_mode(False); r.set_active(n == nu); r.connect("toggled", lambda r, n=n: r.get_active() and start("anodizedos-uiterlijk", n)); s.pack_start(r, False, False, 0)
+    regel(g, t("Uiterlijk", "Look"), t("Vensters, balk en achtergrond", "Windows, bar and wallpaper"), s)
+    # bar
+    g = groep(v); regel(g, t("Meters in de balk", "Meters in the bar"), t("Processor, geheugen en temperatuur. Klik erop voor de rest", "Processor, memory and temperature. Click them for the rest"), schakel(ini.get("meters", "tonen", False), lambda x: (x and in_de_balk(), ini.zet("meters", tonen=x))))
+    veld = Gtk.SearchEntry(placeholder_text=t("Je woonplaats", "Your town"), width_chars=16); lijst = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE); pop = Gtk.Popover(relative_to=veld); pop.add(lijst); veld.set_text(ini.get("weer", "plaats", "") or ""); veld.klok = 0; veld.beurt = 0; veld.stil = False
+    def weer(x): x and in_de_balk(); ini.zet("weer", tonen=x); x and not ini.get("weer", "breedte") and veld.grab_focus()
+    ws = schakel(ini.get("weer", "tonen", False), weer)
+    def kies(_, rij): veld.stil = True; veld.set_text(rij.p["name"]); veld.stil = False; ini.zet("weer", plaats=rij.p["name"], breedte=f'{rij.p["latitude"]:.2f}', lengte=f'{rij.p["longitude"]:.2f}', tonen=True); in_de_balk(); ws.set_active(True); pop.popdown()
+    lijst.connect("row-activated", kies)
+    def laat(beurt, uit):
+        if beurt != veld.beurt: return
+        [c.destroy() for c in lijst.get_children()]
+        for q in (uit or [])[:5]:
+            r = Gtk.ListBoxRow(); r.p = q; r.add(Gtk.Label(label=", ".join(x for x in (q.get("name"), q.get("admin1"), q.get("country")) if x), xalign=0, margin=7)); lijst.add(r)
+        if not uit: lijst.add(Gtk.ListBoxRow(activatable=False, child=Gtk.Label(label=t("Geen verbinding", "No connection") if uit is None else t("Niets gevonden", "Nothing found"), margin=7)))
+        lijst.show_all(); pop.popup()
+    def zoek():
+        veld.klok = 0; q = veld.get_text().strip(); veld.beurt += 1; beurt = veld.beurt
+        if len(q) < 2: return False
+        def draad():
+            r = subprocess.run(["curl", "-sf", "--proto", "=https", "--max-time", "20", "--max-filesize", "200000", "-A", "AnodizedOS", "https://geocoding-api.open-meteo.com/v1/search?" + urllib.parse.urlencode({"name": q, "count": 5, "language": t("nl", "en")})], capture_output=True)
+            try: uit = [x for x in json.loads(r.stdout).get("results", []) if {"name", "latitude", "longitude"} <= x.keys()] if not r.returncode else None
+            except ValueError: uit = None
+            GLib.idle_add(laat, beurt, uit)
+        threading.Thread(target=draad, daemon=True).start(); return False
+    def getypt(*_):
+        if veld.stil: return
+        if veld.klok: GLib.source_remove(veld.klok)
+        veld.klok = GLib.timeout_add(600, zoek)
+    veld.connect("changed", getypt); regel(g, t("Weer in de balk", "Weather in the bar"), t("Vraagt elk halfuur het weer op bij Open-Meteo.com", "Asks Open-Meteo.com for it every half hour"), ws, veld)
+    # screensaver
+    K = "xfce4-screensaver"; g = groep(v); keus = Gtk.ComboBoxText(); S = [("uit", t("Geen", "None")), ("alle", t("Afwisselend", "Take turns")), ("glans", t("Glans", "Shine")), ("plaat", t("Plaat", "Plate")), ("tekst", t("Tekst", "Text")), ("klok", t("Klok", "Clock"))]; [keus.append(*x) for x in S]
+    th = xf(K, "/saver/themes/list") or ""; keus.set_active_id("uit" if xf(K, "/saver/enabled") == "false" else "alle" if xf(K, "/saver/mode") == "1" else next((n for n, _ in S if "anod-" + n in th), None)); tijd = Gtk.ComboBoxText(); [tijd.append(str(m), t(f"na {m} min.", f"after {m} min")) for m in (1, 3, 5, 10, 15, 30)]; tijd.set_active_id(xf(K, "/saver/idle-activation/delay") or "5")
+    def zet(*_):
+        n = keus.get_active_id(); tijd.set_sensitive(n != "uit"); slot.set_sensitive(n != "uit"); kijk.set_sensitive(n != "uit")
+        if n is None: return
+        xf(K, "/saver/enabled", n != "uit", "bool")
+        if n != "uit": xf(K, "/saver/mode", 1 if n == "alle" else 2, "int"); subprocess.run(["xfconf-query", "-c", K, "-p", "/saver/themes/list", "-n", "-a"] + [y for x, _ in S[2:] if n in ("alle", x) for y in ("-t", "string", "-s", "screensavers-anod-" + x)])
+    def proef(*_): start("/usr/lib/anodizedos/voorproef", keus.get_active_id())
+    kijk = Gtk.Button.new_from_icon_name("media-playback-start-symbolic", Gtk.IconSize.BUTTON); kijk.set_tooltip_text(t("Bekijk hem", "Have a look")); kijk.connect("clicked", proef)
+    slot = schakel(not live and xf(K, "/lock/enabled") != "false" and xf(K, "/lock/saver-activation/enabled") != "false", lambda x: (xf(K, "/lock/enabled", x, "bool"), xf(K, "/lock/saver-activation/enabled", x, "bool"))); keus.connect("changed", zet); tijd.connect("changed", lambda *_: xf(K, "/saver/idle-activation/delay", tijd.get_active_id(), "int"))
+    regel(g, t("Schermbeveiliging", "Screensaver"), t("Als je even niets doet; niet tijdens een film", "When you are away for a while; not during a film"), kijk, tijd, keus)
+    regel(g, t("Daarna vergrendelen", "Then lock"), t("Vraagt vijf minuten later om je wachtwoord. Het beeld wordt zwart", "Asks for your password five minutes later. The screen goes black"), slot); slot.set_sensitive(not live); tijd.set_sensitive(keus.get_active_id() != "uit"); live or slot.set_sensitive(keus.get_active_id() != "uit"); kijk.set_sensitive(keus.get_active_id() != "uit")
+    # logging in from another computer (SSH)
+    def aan(): return not subprocess.run(["systemctl", "is-active", "--quiet", "ssh.service"]).returncode
+    def adres(ww=""):
+        try: ip = subprocess.run(["hostname", "-I"], capture_output=True, text=True).stdout.split()
+        except OSError: ip = []
+        ip = next((x for x in ip if "." in x), ip[0] if ip else ""); return f"ssh {GLib.get_user_name()}@{ip}" + (t(f"\nWachtwoord: {ww}", f"\nPassword: {ww}") if ww else "") if ip else t("Aan, maar er is nog geen netwerk", "On, but there is no network yet")
+    uitleg = t("Vanaf een andere computer in je netwerk, met SSH", "From another computer in your network, with SSH"); ssh = Gtk.Switch(active=aan())
+    def om(sw, x):
+        if sw.bezig: return True
+        def klaar(r):
+            goed = not r.returncode; sw.bezig = True; sw.set_active(aan()); sw.set_state(sw.get_active()); sw.bezig = False; sw.set_sensitive(True)
+            sl.set_text(adres(r.stdout.strip()) if sw.get_active() else uitleg if goed or r.returncode in (126, 127) else t("Niet gelukt", "That did not work"))   # 126, 127: the question for the password was closed
+        sw.set_sensitive(False); threading.Thread(target=lambda: GLib.idle_add(klaar, subprocess.run(["pkexec", "/usr/local/sbin/anodizedos-toegang", "aan" if x else "uit"], capture_output=True, text=True)), daemon=True).start(); return True
+    ssh.bezig = False; ssh.connect("state-set", om); g = groep(v); sl = regel(g, t("Inloggen op afstand", "Remote login"), adres() if ssh.get_active() else uitleg, ssh); sl.set_selectable(True)
+    # places to go
+    f = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=5, min_children_per_line=5, homogeneous=True, column_spacing=8); v.pack_start(f, False, False, 0)
+    for l, ic, c in ((t("Programma's", "Programs"), "system-software-install", ("anodizedos-programmas",)), (t("Netwerkmap", "Network"), "folder-remote", ("anodizedos-verbind",)), (t("Reservekopie", "Backups"), "backintime", ("backintime-qt",)), (t("Taal", "Language"), "preferences-desktop-locale", ("anodizedos-taal",)), (t("Instellingen", "Settings"), "org.xfce.settings.manager", ("xfce4-settings-manager",))):
+        z = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5, margin=6); im = Gtk.Image.new_from_icon_name(ic, Gtk.IconSize.DIALOG); im.set_pixel_size(36); z.pack_start(im, False, False, 0); z.pack_start(Gtk.Label(label=l), False, False, 0); k = Gtk.Button(relief=Gtk.ReliefStyle.NONE); k.add(z); k.connect("clicked", lambda _, c=c: start(*c)); f.add(k)
+    klaar = Gtk.Button(label=t("Klaar", "Done"), halign=Gtk.Align.END, width_request=120); klaar.get_style_context().add_class("suggested-action"); klaar.connect("clicked", lambda *_: w.destroy()); v.pack_start(klaar, False, False, 0)
+    def weg(*_): open(C + "begin", "w").write("1\n")   # seen: does not come back by itself
+    w.connect("destroy", weg); w.show_all(); klaar.grab_focus(); w.present()
+if "--balk" in sys.argv: in_de_balk(("anodupdates",)); open(C + "balk-18", "w").close(); sys.exit()   # see begin-eerst
+app.connect("activate", venster); sys.exit(app.run([]))

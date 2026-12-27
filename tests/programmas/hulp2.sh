@@ -1,0 +1,1 @@
+P=/usr/local/sbin/anodizedos-pakket; exec > /tmp/hulp2.log 2>&1; for i in 1 2 3; do for a in "zet galculator" "weg galculator"; do s=$SECONDS; sudo $P $a | awk -v a="$a" '/^P/{n++;l=l" "$2;next}{print a": "$0" |"l}'; echo "$((SECONDS-s)) s"; done; done; dpkg -l bamfdaemon | tail -1 | cut -c1-40; sudo dpkg --audit; echo KLAAR

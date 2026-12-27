@@ -1,0 +1,4 @@
+#!/bin/sh
+# the handbook in the system, in the language of the desktop; every language other than Dutch gets English
+case "${LC_ALL:-${LC_MESSAGES:-$LANG}}" in nl*) l=nl;; *) l=en;; esac
+exec firefox "file:///usr/share/anodizedos/help/$l.html"

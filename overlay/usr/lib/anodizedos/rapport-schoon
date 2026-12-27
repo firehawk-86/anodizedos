@@ -1,0 +1,61 @@
+#!/usr/bin/python3
+"""rapport-schoon FOLDER: takes out of the text files of a report what others need not see: serial numbers, network addresses, names of people, the Mac, wireless networks and displays' identity.
+The same thing always gets the same number (IP-1, MAC-2), so the logs can still be followed. Used by anodizedos-rapport; --tree FILE writes the device tree without firmware, drivers and serial numbers."""
+import collections, ipaddress, os, pwd, re, sys
+
+GEHEIM = re.compile(r"serial|mac-address|system-id|guid|edid|wwn|unique|password|security|owner|HW,ser", re.I)
+def boom(uit):
+    """every property of the device tree, short ones only: the long ones are the programs of Apple, ATI and NVIDIA (also a copy of the card's BIOS)"""
+    with open(uit, "w") as f:
+        for d, sub, namen in os.walk("/proc/device-tree"):
+            sub.sort(); print("\n" + (d[len("/proc/device-tree"):] or "/"), file=f)
+            for n in sorted(namen):
+                try: w = open(os.path.join(d, n), "rb").read()
+                except OSError: continue
+                if GEHEIM.search(n): t = "(left out: identifies this Mac)"
+                elif len(w) > 256: t = "(left out: long)"
+                elif w and w[-1] == 0 and all(32 <= c < 127 or c == 0 for c in w) and w[0]: t = " ".join(repr(x.decode()) for x in w[:-1].split(b"\0"))
+                else: t = " ".join(w[i:i+4].hex() for i in range(0, len(w), 4))
+                print("  %-28s %5d  %s" % (n, len(w), t), file=f)
+
+nummer = collections.defaultdict(dict)
+def vast(soort, w): d = nummer[soort]; return d.setdefault(w.lower(), "%s-%d" % (soort, len(d) + 1))
+def ip4(m):
+    try: a = ipaddress.ip_address(m[0])
+    except ValueError: return m[0]
+    return m[0] if a.is_loopback or a.is_unspecified or m[0].startswith("255.") else vast("IP", m[0])
+def ip6(m):
+    try: a = ipaddress.ip_address(m[0])
+    except ValueError: return m[0]
+    return m[0] if a.is_loopback or a.is_unspecified else vast("IP", m[0])
+def namen():
+    mensen = set(); u = os.uname().nodename.split(".")[0]
+    for p in pwd.getpwall():
+        if 1000 <= p.pw_uid < 60000: mensen |= {p.pw_name, *p.pw_gecos.split(",")[0].split(), p.pw_gecos.split(",")[0]}
+    r = [(re.compile(r"(?<![\w])%s(?![\w])" % re.escape(n), re.I), "USER") for n in sorted(mensen, key=len, reverse=True) if len(n) > 1]
+    return r + ([(re.compile(r"(?<![\w])%s(?![\w])" % re.escape(u), re.I), "THIS-MAC")] if len(u) > 1 and u != "localhost" else [])
+REGELS = [
+    (re.compile(r"\b[\w.+-]+@[\w-]+\.[\w.-]*[a-z]{2,}\b(?!\.(service|socket|mount|device|timer|slice|scope))", re.I), lambda m: m[0] if re.search(r"\.(service|socket|mount|slice|scope|target|timer)$", m[0]) else vast("MAIL", m[0])),
+    (re.compile(r"\b(?:[0-9a-f]{2}[:-]){7}[0-9a-f]{2}\b|\b(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}\b", re.I), lambda m: vast("MAC", m[0].replace("-", ":"))),
+    (re.compile(r"(?<=GUID )[0-9a-f]{16}\b", re.I), lambda m: vast("GUID", m[0])),
+    (re.compile(r"(?<![0-9a-f])[0-9a-f]{8}(-|\\x2d)(?:[0-9a-f]{4}\1){3}[0-9a-f]{12}(?![0-9a-f])", re.I), lambda m: vast("UUID", m[0].replace("\\x2d", "-"))),
+    (re.compile(r"(?<![\w:.])(?=[0-9a-f:]*:[0-9a-f:]*:)[0-9a-f:]{3,}[0-9a-f:](?![\w:])", re.I), ip6),
+    (re.compile(r"(?<!Server )(?<!ersion )(?<![\w.-])(?:\d{1,3}\.){3}\d{1,3}(?![\w.-]*\w)"), ip4),
+    (re.compile(r"(serial\s*(?:number|no\.?|nr\.?|#)?\s*[:=#]\s*|ID_SERIAL\w*=)(?!\d{1,2}\b|8250)\S+", re.I), lambda m: m[1] + "(left out)"),
+    (re.compile(r"(ssid(?:'? value)?\s*[=:]?\s*)(['\"]).*?\2", re.I), lambda m: m[1] + "(left out)"),
+    (re.compile(r"((?:connection|access point|network) )'[^']*'", re.I), lambda m: m[1] + "'(left out)'"),
+]
+SCHERM = re.compile(r"(\):\s+|^\s*)[0-9a-f]{32}\s*$", re.I)   # the identity (EDID) of a display as the X server prints it
+def main():
+    if sys.argv[1] == "--tree": return boom(sys.argv[2])
+    N = namen()
+    for d, _, fs in os.walk(sys.argv[1]):
+        for n in sorted(fs):
+            p = os.path.join(d, n); uit = []
+            for l in open(p, errors="replace"):
+                if SCHERM.search(l): continue
+                for r, w in REGELS: l = r.sub(w, l)
+                for r, w in N: l = r.sub(w, l)
+                uit.append(l)
+            open(p, "w").write("".join(uit))
+main()

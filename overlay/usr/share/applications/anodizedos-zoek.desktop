@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Search
+Name[nl]=Zoeken
+Icon=anodizedos-zoek-symbolic
+Exec=anodizedos-zoek
+Categories=Utility;
+NoDisplay=true

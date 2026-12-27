@@ -1,0 +1,10 @@
+#!/bin/sh
+# anodizedos-lade: the eject key of the Mac keyboard. Open the tray, or close it when it is open.
+# After closing, the drive reads the disc for a while and refuses everything; "eject" then gives up at once and the key seems dead
+# (seen on the real G5, 2026-12-27). So keep trying for half a minute. Another press meanwhile changes nothing.
+exec 9>"${XDG_RUNTIME_DIR:-/tmp}/anodizedos-lade"; flock -n 9 || exit 0
+[ -e /dev/sr0 ] || exit 0
+for i in $(seq 30); do m=$(LC_ALL=C eject -T 2>&1) && exit 0; case $m in *"not ready"*|*busy*) sleep 1;; *) break;; esac; done
+# a film or a window of the disc is still open, or there is something else: say so
+command -v notify-send >/dev/null && notify-send -i media-eject "AnodizedOS" "${m#eject: }"
+exit 1

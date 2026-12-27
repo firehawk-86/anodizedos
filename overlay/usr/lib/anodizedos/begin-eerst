@@ -1,0 +1,7 @@
+#!/bin/sh
+# At login: the first steps window, once per user and never on the live stick. In sh, because it runs at every login.
+C=${XDG_CONFIG_HOME:-$HOME/.config}/anodizedos
+grep -q boot=live /proc/cmdline && exit 0
+# who comes from an older version gets the arrow for updates in the bar, once: who takes it out keeps it out
+[ -e "$C/balk-18" ] || { sleep 3; /usr/local/bin/anodizedos-begin --balk; }
+[ -e "$C/begin" ] || { sleep 1; exec /usr/local/bin/anodizedos-begin --eerste; }

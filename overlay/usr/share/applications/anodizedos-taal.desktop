@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Language & Region
+Name[nl]=Taal en regio
+Icon=preferences-desktop-locale
+Exec=anodizedos-taal
+Categories=Settings;DesktopSettings;
+StartupWMClass=anodizedos-taal

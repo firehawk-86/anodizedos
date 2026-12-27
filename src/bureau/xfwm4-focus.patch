@@ -1,0 +1,17 @@
+Subject: hints: read _NET_WM_USER_TIME as a long
+
+Xlib returns 32-bit properties as an array of long. On 64-bit big-endian
+machines the first 32 bits of that long are zero, so every window with a user
+time looked like one that asks not to be focused.
+
+--- a/src/hints.c
++++ b/src/hints.c
+@@ -1019,7 +1019,7 @@
+         (nitems == 1) &&
+         (bytes_after == 0))
+     {
+-        *timestamp = *((guint32 *) (gpointer) data);
++        *timestamp = (guint32) *((unsigned long *) (gpointer) data);
+         XFree (data);
+         return TRUE;
+     }

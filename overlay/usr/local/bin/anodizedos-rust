@@ -1,0 +1,7 @@
+#!/bin/sh
+# Start the screensaver service, a while after the desktop: nobody needs it in the first minute and the login stays quick.
+# On the live stick it never locks: there is no password that anyone knows.
+sleep "${1:-25}"
+grep -q boot=live /proc/cmdline && xfconf-query -c xfce4-screensaver -p /lock/enabled -n -t bool -s false
+[ "$1" ] || { sleep 20; /usr/lib/anodizedos/updates-meld; } >/dev/null 2>&1 &
+exec xfce4-screensaver

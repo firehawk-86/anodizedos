@@ -1,0 +1,5 @@
+#!/bin/sh
+# First start from a written image: use the whole disk.
+R=$(findmnt -no SOURCE /); D=/dev/$(lsblk -no PKNAME "$R" | head -1); N=$(echo "$R" | grep -oE '[0-9]+$')
+grep -q image /etc/anodizedos-disk 2>/dev/null && { printf 'Fix\n' | parted ---pretend-input-tty "$D" print >/dev/null 2>&1; parted -s "$D" resizepart "$N" 100% && partprobe "$D"; resize2fs "$R"; }
+systemctl disable anodizedos-grow.service

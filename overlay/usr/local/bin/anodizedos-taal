@@ -1,0 +1,18 @@
+#!/usr/bin/python3
+"""Language & Region: choose the language of the whole system."""
+import sys; sys.path.insert(0, "/usr/share/anodizedos"); import licht   # first: a quicker gi
+import gi, os, subprocess
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gtk
+L = (os.environ.get("LANG") or "nl")[:2] != "nl"; t = lambda nl, en: en if L else nl
+w = Gtk.Window(title=t("Taal en regio", "Language & Region"), resizable=False, window_position=Gtk.WindowPosition.CENTER, icon_name="preferences-desktop-locale"); w.connect("destroy", Gtk.main_quit)
+v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=24); w.add(v); g = None; rs = {}
+for c, n in [l.strip().split("|") for l in open("/usr/share/anodizedos/talen") if "|" in l]:
+    r = Gtk.RadioButton.new_with_label_from_widget(g, n); g = g or r; r.set_active(os.environ.get("LANG") == c); rs[c] = r; v.pack_start(r, False, False, 0)
+m = Gtk.Label(xalign=0, wrap=True, max_width_chars=38); m.set_text(t("De nieuwe taal geldt nadat je opnieuw inlogt.", "The new language applies after you log in again.")); v.pack_start(m, False, False, 0)
+b = Gtk.Button(label=t("Toepassen en uitloggen", "Apply and Log Out"), halign=Gtk.Align.END); v.pack_start(b, False, False, 0)
+def go(*_):
+    c = next(k for k, r in rs.items() if r.get_active())
+    live = ["", "opnieuw"] if os.path.isdir("/run/live") else []  # the live system goes straight back to its desktop
+    if subprocess.run(["pkexec", "/usr/local/sbin/anodizedos-zet-taal", c] + live).returncode == 0 and not live: subprocess.Popen(["xfce4-session-logout", "--logout"]); w.destroy()
+b.connect("clicked", go); w.show_all(); Gtk.main()

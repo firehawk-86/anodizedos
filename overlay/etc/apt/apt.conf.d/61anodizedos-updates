@@ -1,0 +1,3 @@
+// (apt knows no quotes inside a line.) The arrow in the bar follows what is really waiting: count again after something was installed, or after the lists were fetched.
+DPkg::Post-Invoke { "[ ! -d /run/systemd/system ] || systemctl --no-block start anodizedos-tel.service 2>/dev/null || :"; };
+APT::Update::Post-Invoke-Success { "[ ${ANODIZEDOS_KIJK:-0} = 1 ] || [ ! -d /run/systemd/system ] || systemctl --no-block start anodizedos-tel.service 2>/dev/null || :"; };

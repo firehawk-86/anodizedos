@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Restart…
+Name[nl]=Herstart…
+Icon=system-reboot-symbolic
+Exec=xfce4-session-logout --reboot
+Categories=X-P;

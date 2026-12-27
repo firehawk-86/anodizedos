@@ -1,0 +1,116 @@
+--- a/build/moz.configure/lto-pgo.configure
++++ b/build/moz.configure/lto-pgo.configure
+@@ -141,10 +141,27 @@
+ ):
+     if compiler.type == "gcc":
+         return namespace(
+-            gen_cflags=["-fprofile-generate"],
++            # PowerOS: the counters go to /tmp/pgo on the G5 (LLVM_PROFILE_FILE=/tmp/pgo/...
++            # opens that folder for the sandboxed processes). "single": counters without
++            # locks, otherwise -pthread makes them atomic and very slow. fork/exec stay
++            # plain calls: gcc would write all counters to disk before each of them.
++            gen_cflags=["-fprofile-generate=/tmp/pgo", "-fprofile-update=single"]
++            + [
++                "-fno-builtin-" + f
++                for f in "fork execl execlp execle execv execvp execve".split()
++            ],
+             gen_ldflags=["-fprofile-generate"],
+-            use_cflags=["-fprofile-use", "-fprofile-correction", "-Wcoverage-mismatch"],
+-            use_ldflags=["-fprofile-use"],
++            use_cflags=[
++                "-fprofile-use=/work/build/ff153/prof",
++                "-fprofile-correction",
++                "-fprofile-partial-training",
++                # hot = 99.9% of the counted work of a file group (gcc: 99.0%); the rest
++                # is made small instead of fast, and unified files mix many parts
++                "--param=hot-bb-count-ws-permille=999",
++                "-Wno-missing-profile",
++                "-Wno-coverage-mismatch",
++            ],
++            use_ldflags=[],
+         )
+ 
+     if compiler.type in ("clang-cl", "clang"):
+@@ -231,9 +248,7 @@
+     if not want_cross:
+         return
+ 
+-    if c_compiler.type == "gcc":
+-        die("Cannot use cross-language PGO with GCC.")
+-
++    # PowerOS: gcc for C++ and LLVM for Rust each keep their own recording
+     return True
+ 
+ 
+--- a/gfx/wr/swgl/build.rs
++++ b/gfx/wr/swgl/build.rs
+@@ -167,7 +167,6 @@
+     println!("cargo:rerun-if-changed=src/blend.h");
+     println!("cargo:rerun-if-changed=src/composite.h");
+     println!("cargo:rerun-if-changed=src/g5yuv.h");
+-    println!("cargo:rerun-if-changed=src/g5span.h");
+     println!("cargo:rerun-if-changed=src/gl_defs.h");
+     println!("cargo:rerun-if-changed=src/glsl.h");
+     println!("cargo:rerun-if-changed=src/program.h");
+@@ -186,6 +185,18 @@
+         for v in ["CXXFLAGS", "TARGET_CXXFLAGS", "CXXFLAGS_powerpc64_unknown_linux_gnu", "CXXFLAGS_powerpc64-unknown-linux-gnu"] {
+             std::env::remove_var(v);
+         }
++        // PowerOS: the cc crate hands the Rust profile options to clang too, but this clang
++        // writes another layout of counters than rustc's LLVM and the two do not mix.
++        let rustflags = std::env::var("CARGO_ENCODED_RUSTFLAGS").unwrap_or_default();
++        let mut keep: Vec<&str> = Vec::new();
++        for f in rustflags.split('\x1f') {
++            if f.starts_with("profile-") {
++                keep.pop(); // the "-C" before it
++            } else if !f.starts_with("-Cprofile-") {
++                keep.push(f);
++            }
++        }
++        std::env::set_var("CARGO_ENCODED_RUSTFLAGS", keep.join("\x1f"));
+         println!("cargo:rerun-if-env-changed=SWGL_CLANG_FLAGS");
+     }
+     println!("cargo:rerun-if-env-changed=SWGL_CLANG");
+--- a/js/src/gc/Marking.cpp
++++ b/js/src/gc/Marking.cpp
+@@ -951,6 +951,16 @@
+ JS_FOR_EACH_TRACEKIND(INSTANTIATE_ONEDGE_METHOD)
+ #undef INSTANTIATE_ONEDGE_METHOD
+ 
++// PowerOS: with a recorded profile gcc calls these two from other files directly,
++// so they must exist on their own ("undefined reference" when linking otherwise).
++#define INSTANTIATE_ONEDGE_METHOD_PGO(name, type, _1, _2)                    \
++  template bool MarkingTracerT<MarkingOptions::AtomicMarking>::onEdge<type>( \
++      type * *thingp, const char* name);                                     \
++  template bool MarkingTracerT<ConcurrentMarkingOptions>::onEdge<type>(      \
++      type * *thingp, const char* name);
++JS_FOR_EACH_TRACEKIND(INSTANTIATE_ONEDGE_METHOD_PGO)
++#undef INSTANTIATE_ONEDGE_METHOD_PGO
++
+ static void TraceEdgeForBarrier(GCMarker* gcmarker, TenuredCell* thing,
+                                 JS::TraceKind kind) {
+   // Dispatch to markAndTraverse without checking ShouldMark.
+--- a/js/src/shell/moz.build
++++ b/js/src/shell/moz.build
+@@ -7,6 +7,9 @@
+     DIRS += ["../editline"]
+     USE_LIBS += ["editline"]
+ USE_LIBS += ["static:js"]
++if CONFIG["MOZ_PGO_RUST"] and CONFIG["MOZ_PROFILE_GENERATE"]:
++    # PowerOS: gcc does not know the library that writes the Rust counters
++    LDFLAGS += ["-Wl,-u,__llvm_profile_runtime", "-Wl,--whole-archive", "/work/build/ff153/llvm21/libprofrt.a", "-Wl,--no-whole-archive"]
+ 
+ include("../js-compileflags.mozbuild")
+ include("../js-config.mozbuild")
+--- a/toolkit/library/moz.build
++++ b/toolkit/library/moz.build
+@@ -89,6 +89,9 @@
+     Libxul_defines()
+ 
+     OS_LIBS += CONFIG["LIBATOMIC_LIBS"]
++    if CONFIG["MOZ_PGO_RUST"] and CONFIG["MOZ_PROFILE_GENERATE"]:
++        # PowerOS: gcc does not know the library that writes the Rust counters
++        LDFLAGS += ["-Wl,-u,__llvm_profile_runtime", "-Wl,--whole-archive", "/work/build/ff153/llvm21/libprofrt.a", "-Wl,--no-whole-archive"]
+ 
+     if CONFIG["OS_ARCH"] == "Darwin":
+         LDFLAGS += ["-lresolv"]

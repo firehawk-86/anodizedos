@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=First Steps
+Name[nl]=Eerste stappen
+Exec=/usr/lib/anodizedos/begin-eerst
+OnlyShowIn=XFCE;
+NoDisplay=true

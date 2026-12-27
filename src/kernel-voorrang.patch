@@ -1,0 +1,28 @@
+drm/radeon: fill in the engine clock that the display watermark uses
+
+rv515_compute_mode_priority() and its rs690 twin divide by wm->sclk, but nothing
+sets it: the value is whatever was on the stack. On an X1900 at 1920x1200 the
+priority mark then comes out as 0x184 or 0x78, by chance; 0x78 is right.
+Found with src/vrijbios/test (the driver's code compiled for two machines gave
+two answers).
+
+--- a/drivers/gpu/drm/radeon/rs690.c
++++ b/drivers/gpu/drm/radeon/rs690.c
+@@ -297,6 +297,7 @@
+ 	a.full = dfixed_const(100);
+ 	sclk.full = dfixed_const(selected_sclk);
+ 	sclk.full = dfixed_div(sclk, a);
++	wm->sclk.full = sclk.full;
+ 
+ 	/* core_bandwidth = sclk(Mhz) * 16 */
+ 	a.full = dfixed_const(16);
+--- a/drivers/gpu/drm/radeon/rv515.c
++++ b/drivers/gpu/drm/radeon/rv515.c
+@@ -949,6 +949,7 @@
+ 	a.full = dfixed_const(100);
+ 	sclk.full = dfixed_const(selected_sclk);
+ 	sclk.full = dfixed_div(sclk, a);
++	wm->sclk.full = sclk.full;
+ 
+ 	if (crtc->vsc.full > dfixed_const(2))
+ 		wm->num_line_pair.full = dfixed_const(2);

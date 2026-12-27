@@ -1,0 +1,4 @@
+#!/bin/bash
+# run a command on the real G5, one shared connection; build/g5.adres holds user@address of the installed system, without it the live system (power)
+A=$(cat ~/Work/poweros/build/g5.adres 2>/dev/null || echo power@powermac.local)
+exec ssh -o BatchMode=yes -o ConnectTimeout=6 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ControlMaster=auto -o ControlPath=~/.ssh/g5-%r.sock -o ControlPersist=2h "$A" "$@"

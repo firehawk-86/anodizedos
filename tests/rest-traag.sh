@@ -1,0 +1,6 @@
+#!/bin/bash
+# rest-traag.sh: live stick image (IMG=) with the fake X1900 and a disk as slow as the stick (27 MB/s); container N= (pwr-rest)
+# picture: tests/run/kaart.png, card messages: tests/run/rest-kaart${N}.err, ssh on container ${N:-pwr-rest} port 2222
+cd ~/Work/poweros; podman stop -t 1 ${N:-pwr-rest} >/dev/null 2>&1; rm -f tests/run/mon-rest${N}; L=build/${LIVE:-live-prive}
+podman run -d --rm --name ${N:-pwr-rest} -e X1900_TRACE=${TR:+/work/tests/run/$TR} -v $PWD:/work localhost/poweros-qemu bash -c "exec /work/build/qemu/out/qemu-system-ppc64 -L /work/tests/pc-bios -L /usr/share/qemu -M mac99,via=pmu,graphics=off -cpu 970fx -m 2048 -accel tcg,tb-size=1024 -vga none -device x1900-test,xres=${XR:-1280},yres=${YR:-800} -display none -monitor unix:/work/tests/run/mon-rest${N},server,nowait -serial file:/work/tests/run/serial-rest${N}.log -device usb-kbd -device usb-tablet -netdev user,id=n0,hostfwd=tcp::2222-:22 -device sungem,netdev=n0 -kernel /work/$L/vmlinux -initrd /work/$L/initrd.img -append 'boot=live noeject username=power $*' -drive file=/work/build/${IMG:-AnodizedOS-1.0-g5-usb-prive.img},format=raw,if=ide,index=0,snapshot=on,throttling.bps-read=27000000 2>/work/tests/run/rest-kaart${N}.err" >/dev/null; s=$SECONDS
+until timeout 8 podman exec ${N:-pwr-rest} true 2>/dev/null; do sleep 1; done; echo started

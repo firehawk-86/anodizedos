@@ -1,0 +1,202 @@
+--- a/gtk/gtksettings.c	2026-12-27 00:32:08.139385474 +0100
++++ b/gtk/gtksettings.c	2026-12-27 00:32:08.140956547 +0100
+@@ -19,6 +19,7 @@
+ #include "config.h"
+ 
+ #include <string.h>
++#include <glib/gstdio.h>
+ 
+ #include "gtksettings.h"
+ 
+@@ -115,6 +116,17 @@
+ typedef struct _GtkSettingsPropertyValue GtkSettingsPropertyValue;
+ typedef struct _GtkSettingsValuePrivate GtkSettingsValuePrivate;
+ 
++/* AnodizedOS: a program keeps the last themes it has read, so that going back from dark to light does not read some
++ * 270 KB of CSS again: 60 ms on a G5, in every program that is open. A theme that changed on the disk is read again. */
++#define KEPT_THEMES 2
++typedef struct
++{
++  GtkCssProvider *provider;
++  gchar *name;
++  gint64 mtime;
++  goffset size;
++} KeptTheme;
++
+ struct _GtkSettingsPrivate
+ {
+   GData *queued_settings;      /* of type GtkSettingsValue* */
+@@ -122,6 +134,8 @@
+   GdkScreen *screen;
+   GSList *style_cascades;
+   GtkCssProvider *theme_provider;
++  KeptTheme theme_now;                  /* what is in theme_provider; its own provider field stays empty */
++  KeptTheme kept_themes[KEPT_THEMES];   /* the newest first */
+   GtkCssProvider *key_theme_provider;
+   gint font_size;
+   gboolean font_size_absolute;
+@@ -256,6 +270,7 @@
+ static void    settings_update_font_values       (GtkSettings           *settings);
+ static gboolean settings_update_fontconfig       (GtkSettings           *settings);
+ static void    settings_update_theme             (GtkSettings           *settings);
++static void    kept_theme_clear                  (KeptTheme             *kept);
+ static void    settings_update_key_theme         (GtkSettings           *settings);
+ static gboolean settings_update_xsetting         (GtkSettings           *settings,
+                                                   GParamSpec            *pspec,
+@@ -1831,6 +1846,9 @@
+   g_datalist_clear (&priv->queued_settings);
+ 
+   settings_update_provider (priv->screen, &priv->theme_provider, NULL);
++  g_free (priv->theme_now.name);
++  for (i = 0; i < KEPT_THEMES; i++)
++    kept_theme_clear (&priv->kept_themes[i]);
+   settings_update_provider (priv->screen, &priv->key_theme_provider, NULL);
+   g_slist_free_full (priv->style_cascades, g_object_unref);
+ 
+@@ -3308,6 +3326,93 @@
+ }
+ 
+ static void
++kept_theme_clear (KeptTheme *kept)
++{
++  g_clear_pointer (&kept->name, g_free);
++  g_clear_object (&kept->provider);
++}
++
++static void
++theme_stamp (GtkCssProvider *provider,
++             gint64         *mtime,
++             goffset        *size)
++{
++  static const gchar *files[] = { "gtk.css", "gtk-dark.css", "gtk.gresource" };
++  const gchar *dir = _gtk_css_provider_get_theme_dir (provider);
++  guint i;
++
++  *mtime = 0;
++  *size = 0;
++  for (i = 0; dir != NULL && i < G_N_ELEMENTS (files); i++)
++    {
++      GStatBuf st;
++      gchar *path = g_build_filename (dir, files[i], NULL);
++
++      if (g_stat (path, &st) == 0)
++        {
++          *mtime = MAX (*mtime, (gint64) MAX (st.st_mtime, st.st_ctime));
++          *size += st.st_size;
++        }
++      g_free (path);
++    }
++}
++
++static void
++settings_load_theme (GtkSettingsPrivate *priv,
++                     const gchar        *theme_name,
++                     const gchar        *theme_variant)
++{
++  KeptTheme *kept = priv->kept_themes;
++  gchar *name = g_strconcat (theme_name, "/", theme_variant ? theme_variant : "", NULL);
++  gboolean found = FALSE;
++  gint64 mtime;
++  goffset size;
++  guint i;
++
++  /* another theme: put the present one away. A built-in theme has no folder; it is small and is not kept. */
++  if (priv->theme_now.name != NULL && strcmp (priv->theme_now.name, name) != 0 &&
++      _gtk_css_provider_get_theme_dir (priv->theme_provider) != NULL)
++    {
++      KeptTheme old = priv->theme_now;
++
++      old.provider = gtk_css_provider_new ();
++      _gtk_css_provider_exchange (priv->theme_provider, old.provider);
++      priv->theme_now.name = NULL;
++
++      /* its place: that of the wanted theme when that one is kept, otherwise the oldest */
++      for (i = 0; i < KEPT_THEMES - 1; i++)
++        if (kept[i].name != NULL && strcmp (kept[i].name, name) == 0)
++          break;
++      if (kept[i].name != NULL && strcmp (kept[i].name, name) == 0)
++        {
++          theme_stamp (kept[i].provider, &mtime, &size);
++          found = mtime == kept[i].mtime && size == kept[i].size;
++          if (found)
++            {
++              _gtk_css_provider_exchange (priv->theme_provider, kept[i].provider);
++              priv->theme_now.mtime = mtime;
++              priv->theme_now.size = size;
++            }
++        }
++      kept_theme_clear (&kept[i]);
++      memmove (&kept[1], &kept[0], i * sizeof (KeptTheme));
++      kept[0] = old;
++    }
++
++  g_free (priv->theme_now.name);
++  priv->theme_now.name = name;
++
++  if (found)
++    {
++      _gtk_style_provider_private_changed (GTK_STYLE_PROVIDER_PRIVATE (priv->theme_provider));
++      return;
++    }
++
++  _gtk_css_provider_load_named (priv->theme_provider, theme_name, theme_variant);
++  theme_stamp (priv->theme_provider, &priv->theme_now.mtime, &priv->theme_now.size);
++}
++
++static void
+ settings_update_theme (GtkSettings *settings)
+ {
+   GtkSettingsPrivate *priv = settings->priv;
+@@ -3318,8 +3423,7 @@
+ 
+   get_theme_name (settings, &theme_name, &theme_variant);
+ 
+-  _gtk_css_provider_load_named (priv->theme_provider,
+-                                theme_name, theme_variant);
++  settings_load_theme (priv, theme_name, theme_variant);
+ 
+   /* reload per-theme settings */
+   theme_dir = _gtk_css_provider_get_theme_dir (priv->theme_provider);
+--- a/gtk/gtkcssprovider.c	2026-12-27 00:32:08.139509413 +0100
++++ b/gtk/gtkcssprovider.c	2026-12-27 00:32:08.139949888 +0100
+@@ -2008,6 +2008,28 @@
+   return provider->priv->path;
+ }
+ 
++/* AnodizedOS: the two providers exchange everything they have read. Only the live one has its resource registered: the
++ * light and the dark theme use the same names inside theirs. The caller emits the change. */
++void
++_gtk_css_provider_exchange (GtkCssProvider *live,
++                            GtkCssProvider *kept)
++{
++  GtkCssProviderPrivate contents;
++
++  g_return_if_fail (GTK_IS_CSS_PROVIDER (live));
++  g_return_if_fail (GTK_IS_CSS_PROVIDER (kept));
++
++  if (live->priv->resource)
++    g_resources_unregister (live->priv->resource);
++
++  contents = *live->priv;
++  *live->priv = *kept->priv;
++  *kept->priv = contents;
++
++  if (live->priv->resource)
++    g_resources_register (live->priv->resource);
++}
++
+ #if (GTK_MINOR_VERSION % 2)
+ #define MINOR (GTK_MINOR_VERSION + 1)
+ #else
+--- a/gtk/gtkcssproviderprivate.h	2026-12-27 00:32:08.139579872 +0100
++++ b/gtk/gtkcssproviderprivate.h	2026-12-27 00:32:08.139829889 +0100
+@@ -26,6 +26,9 @@
+ 
+ const gchar *_gtk_css_provider_get_theme_dir (GtkCssProvider *provider);
+ 
++void   _gtk_css_provider_exchange      (GtkCssProvider *live,
++                                        GtkCssProvider *kept);
++
+ void   _gtk_css_provider_load_named    (GtkCssProvider *provider,
+                                         const gchar    *name,
+                                         const gchar    *variant);

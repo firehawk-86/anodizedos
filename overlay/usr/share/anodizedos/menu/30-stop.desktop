@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Force Quit… (click a window)
+Name[nl]=Forceer stop… (klik een venster aan)
+Icon=process-stop-symbolic
+Exec=xkill
+Categories=X-P;

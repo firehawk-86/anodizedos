@@ -1,0 +1,3 @@
+# Mesa's r300 driver turns the colour of a fast clear with edge smoothing around on big-endian: 200,80,160,255 comes back as 255,160,80,200 (WebGL pages, 2026-12-24, tests/glwis.c).
+# This switches only that one shortcut off.
+RADEON_DEBUG=nocmask

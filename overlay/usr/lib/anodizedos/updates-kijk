@@ -1,0 +1,13 @@
+#!/bin/sh
+# Once a day: fetch the lists and count what is new, nothing is installed. The arrow in the bar (src/widgets/updates.c) and the message at login (updates-meld) follow the result. Called every hour, so a Mac that is on for short times gets its turn too.
+# updates-kijk tel: only count again, after something was installed or the lists were fetched in another way (apt.conf.d/61anodizedos-updates).
+S=/var/lib/anodizedos; mkdir -p $S
+if [ "$1" = tel ]; then n=0; while pgrep -x 'apt|apt-get|aptitude|dpkg' >/dev/null && [ $n -lt 400 ]; do sleep 3; n=$((n+1)); done
+else
+  [ -n "$(find $S/gekeken -mtime -1 2>/dev/null)" ] && exit 0
+  # No connection or a source that fails: the next hour again (apt itself calls a failed fetch only a warning). Our own source not being online yet is no failure. Count in any case: the other lists may be new.
+  o=$(ANODIZEDOS_KIJK=1 LC_ALL=C apt-get -q update 2>&1 | grep -E '^(E:|Err:|W: Failed)' | grep -vE "/anodizedos/releases/.* Release('|\$)")
+  [ -n "$o" ] || touch $S/gekeken
+fi
+apt-get -s --with-new-pkgs upgrade 2>/dev/null | awk '/^Inst /{print $2, $3, $4}' > $S/updates.n || exit 0
+if cmp -s $S/updates.n $S/updates; then rm $S/updates.n; else chmod 644 $S/updates.n; mv $S/updates.n $S/updates; fi

@@ -1,0 +1,5 @@
+/* ElstarOS: additions for overlay/usr/share/poweros/css/Light.css and Dark.css (same text in both) */
+/* chosen row in a list: accent blue instead of a grey that looks like the hover grey (contrast between those two is 1.27) */
+list row:selected, list row:selected:hover { background-color: #0a6cf0; background-image: none; color: #ffffff; }
+list row:selected label, list row:selected image { color: #ffffff; }
+list row:selected:backdrop { background-color: #5b6270; }

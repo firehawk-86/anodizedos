@@ -1,0 +1,73 @@
+--- a/data/app.gschema.xml
++++ b/data/app.gschema.xml
+@@ -53,7 +53,7 @@
+       <summary>Normalize volume with ReplayGain</summary>
+     </key>
+     <key name="rotate-cover" type="b">
+-      <default>true</default>
++      <default>false</default>
+       <summary>Rotate album cover</summary>
+     </key>
+     <key name="peak-characters" type="s">
+@@ -61,7 +61,7 @@
+       <summary>Peak characters</summary>
+     </key>
+     <key name="show-peak" type="b">
+-      <default>true</default>
++      <default>false</default>
+       <summary>Show audio peak level</summary>
+     </key>
+     <key name="single-click-activate" type="b">
+--- a/src/ui/leaflet.vala
++++ b/src/ui/leaflet.vala
+@@ -10,6 +10,14 @@
+         public const int CONTENT = 2;
+     }
+ 
++    // window buttons on the left (as on a Mac) belong to the left panel, on the right to the right panel
++    public bool are_title_buttons_at_start () {
++        unowned var settings = Gtk.Settings.get_default ();
++        var layout = settings != null ? ((!)settings).gtk_decoration_layout : "";
++        var end = layout.index_of_char (':');
++        return (end >= 0 ? layout.substring (0, end) : layout).contains ("close");
++    }
++
+     public interface SizeWatcher {
+         public abstract void first_allocated ();
+         public abstract void size_to_change (int width, int height);
+--- a/src/ui/play-panel.vala
++++ b/src/ui/play-panel.vala
+@@ -9,6 +9,8 @@
+         [GtkChild]
+         private unowned Gtk.Label index_label;
+         [GtkChild]
++        private unowned Gtk.HeaderBar header_bar;
++        [GtkChild]
+         private unowned Gtk.Box music_box;
+         [GtkChild]
+         private unowned Gtk.Image music_cover;
+@@ -42,6 +44,10 @@
+             music_box.append (_play_bar);
+ 
+             leaflet.bind_property ("folded", back_btn, "visible", BindingFlags.SYNC_CREATE);
++            leaflet.bind_property ("folded", header_bar, "show-title-buttons", BindingFlags.SYNC_CREATE, (binding, from, ref to) => {
++                to.set_boolean (from.get_boolean () || !are_title_buttons_at_start ());
++                return true;
++            });
+ 
+             action_btn.set_create_popup_func (() => action_btn.menu_model = create_music_action_menu ());
+ 
+--- a/src/ui/store-panel.vala
++++ b/src/ui/store-panel.vala
+@@ -107,7 +107,10 @@
+             _mini_bar.activated.connect (leaflet.push);
+             append (mini_revealer);
+             leaflet.bind_property ("folded", mini_revealer, "reveal-child", BindingFlags.SYNC_CREATE);
+-            leaflet.bind_property ("folded", header_bar, "show-title-buttons");
++            leaflet.bind_property ("folded", header_bar, "show-title-buttons", BindingFlags.SYNC_CREATE, (binding, from, ref to) => {
++                to.set_boolean (from.get_boolean () || are_title_buttons_at_start ());
++                return true;
++            });
+ 
+             var top_revealer = new NarrowBar ();
+             top_revealer.child = _switcher_top;

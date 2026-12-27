@@ -1,0 +1,61 @@
+#!/usr/bin/python3
+"""cathode-zoek: finds the addresses of a film for Cathode. Stays running beside it, because loading yt-dlp takes a G5 1.5 s and that is needed only once this way.
+In, one line each: {"nr": 1, "id": "aqz-KE-bpKQ", "hoogte": 720}. Out: {"nr": 1, "stukken": [address, ...], ...} or {"nr": 1, "fout": "kind", "tekst": "..."}. When several questions wait, only the last one counts."""
+import json, os, queue, re, sys, threading
+uit = os.fdopen(os.dup(1), "w", encoding="utf-8"); os.dup2(2, 1)   # whatever a library prints may not get between the answers
+import yt_dlp
+
+# H.264 only, the one kind that has AltiVec all the way here. The stream in pieces (m3u8) first: YouTube refuses the rest of the loose files after a while. Above 720 lines at most 30 pictures a second. The same rules as in /etc/mpv/mpv.conf.
+def keus(h):
+    r = []
+    for p in ("[protocol^=m3u8]", "[protocol^=https]"):
+        g = "bestaudio[protocol^=m3u8]" if "m3u8" in p else "bestaudio[acodec^=mp4a][protocol^=https]"
+        if h > 720: r.append(f"bestvideo[height<={h}][height>720][fps<=30][vcodec^=avc1]{p}+{g}")
+        r.append(f"bestvideo[height<={min(h, 720)}][vcodec^=avc1]{p}+{g}")
+    return "/".join(r + [f"best[height<={h}][vcodec^=avc1]", f"best[height<={h}]", "best"])
+
+# The name YouTube gives a size: a wide film of 1280x536 is its 720p, an upright one of 720x1280 too.
+TREDEN = (144, 240, 360, 480, 720, 1080, 1440, 2160)
+def trede(x):
+    w, h = x.get("width") or 0, x.get("height") or 0; m = min(w, h) if 0 < w < h else max(h, w * 9 / 16)
+    return min(TREDEN, key=lambda t: abs(t - m)) if m else 0
+
+SOORT = (("login", r"not a bot|cookies"), ("leeftijd", r"confirm your age|age.restricted|inappropriate for some"), ("leden", r"members.only|join this channel|requires payment|purchase|rent"), ("prive", r"private video"),
+    ("straks", r"premieres in|live event will begin|will begin in|scheduled"), ("land", r"not (made this video )?available in your country|blocked it in your country"), ("weg", r"removed|terminated|unavailable|not available|does not exist"),
+    ("net", r"name resolution|timed out|connection|network|unreachable|getaddrinfo|ssl"))
+class Stil:
+    def debug(s, m): pass
+    info = warning = error = debug
+
+y = yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "logger": Stil(), "noplaylist": True, "socket_timeout": 15, "cachedir": False, "color": "never"})
+y.get_info_extractor("Youtube")   # loads that part now, not at the first film
+KEUS = {}
+def zoek(v):
+    h = int(v.get("hoogte") or 720); i = y.extract_info("https://www.youtube.com/watch?v=" + v["id"], download=False, process=False); i = dict(i)
+    y.params["format"] = keus(h); y.format_selector = KEUS.setdefault(h, y.build_format_selector(keus(h))); i = y.process_ie_result(i, download=False)
+    f = i.get("requested_formats") or [i]; adres = [x["url"] for x in f]
+    if not all(a.startswith("https://") for a in adres): raise ValueError("no usable address")
+    hoog = sorted({trede(x) for x in i["formats"] if x.get("height") and str(x.get("vcodec")).startswith("avc1")})
+    onder = [{"taal": t, "naam": s[-1].get("name") or t, "url": u} for t, s in (i.get("subtitles") or {}).items() if t != "live_chat" for u in [next((q["url"] for q in s if q.get("ext") == "vtt"), None)] if u]
+    # made by a machine: only the language that is spoken; YouTube refuses the translated ones to programs (429, seen 2026-12-26)
+    heb = {o["taal"][:2] for o in onder}
+    for t, s in (i.get("automatic_captions") or {}).items():
+        u = next((q["url"] for q in s if q.get("ext") == "vtt"), None)
+        if u and t.endswith("-orig") and t[:2] not in heb: heb.add(t[:2]); onder.append({"taal": t, "naam": s[-1].get("name") or t, "url": u, "machine": True})
+    return {"stukken": adres, "hoogte": trede(f[0]), "hoogtes": hoog, "duur": i.get("duration") or 0, "live": i.get("live_status") == "is_live", "ondertitels": [o for o in onder if o["url"].startswith("https://")][:40]}
+
+rij = queue.Queue()
+def lees():
+    for r in sys.stdin: rij.put(r)
+    os._exit(0)                      # Cathode is gone
+threading.Thread(target=lees, daemon=True).start()
+while True:
+    r = rij.get()
+    while not rij.empty(): r = rij.get()
+    v = {}
+    try: v = json.loads(r); a = zoek(v)
+    except Exception as e:
+        t = re.sub(r"^ERROR: |^\[youtube\] [\w-]+: ", "", re.sub(r"\x1b\[[\d;]*m", "", str(e))); t = re.sub(r"^\[youtube\] [\w-]+: ", "", t)
+        a = {"fout": next((n for n, p in SOORT if re.search(p, t, re.I)), "anders"), "tekst": t.splitlines()[0][:300] if t else type(e).__name__}
+    a["nr"] = v.get("nr", 0) if isinstance(v, dict) else 0
+    uit.write(json.dumps(a) + "\n"); uit.flush()

@@ -1,0 +1,7 @@
+#!/bin/sh
+# anodizedos-zet-taal LOCALE [ROOT] [opnieuw]: system language. English in Europe gets 24-hour time, A4 and metric units, never words from another language.
+grep -q "^$1|" /usr/share/anodizedos/talen || { echo "unknown language"; exit 1; }
+R=$1; M=$1; Z=$(readlink "$2/etc/localtime"); case $1 in en_*) case $Z in */Europe/*) R=en_GB.UTF-8;; esac; case $Z in */Europe/Amsterdam|*/Europe/Brussels) M=nl_NL.UTF-8;; */Europe/London) M=en_GB.UTF-8;; esac;; esac
+printf 'LANG=%s\nLC_TIME=%s\nLC_MONETARY=%s\nLC_PAPER=%s\nLC_MEASUREMENT=%s\n' "$1" "$R" "$M" "$R" "$R" > "$2/etc/default/locale"
+[ "$3" = opnieuw ] && { touch /run/anodizedos-welkom; systemctl --no-block restart lightdm; }
+exit 0

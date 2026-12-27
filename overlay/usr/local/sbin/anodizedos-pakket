@@ -1,0 +1,84 @@
+#!/usr/bin/python3
+"""Root helper of 'Programma's en updates': lijst | bijwerken | zet NAME [ALSO...] | weg NAME. Prints "P percent text" while it works, then "OK" or "FOUT reason"."""
+import os, re, select, signal, subprocess, sys, time
+# never taken away by this window: without these there is no desktop, no network or no start
+VAST = re.compile(r"linux-image|xserver-xorg|xfce4-(panel|session|settings)|xfconf|xfdesktop4|xfwm4|thunar$|plank$|libplank|lightdm|network-manager|systemd|grub|initramfs|sudo$|polkit|firefox$|libgl1-mesa|mesa-|libgtk-3-0|libglib2|gir1.2-(gtk-3|glib)|python3(-gi|-minimal)?$|rofi$|yad$|bamfdaemon|appmenu|dbus|gvfs|udisks2|firmware-|apt$|dpkg$|bash$|openssh-server|live-boot")
+ENV = {**os.environ, "DEBIAN_FRONTEND": "noninteractive", "APT_LISTCHANGES_FRONTEND": "none", "NEEDRESTART_MODE": "a", "LC_ALL": "C.UTF-8", "PATH": "/usr/sbin:/usr/bin:/sbin:/bin"}
+OPT = ["-y", "-o", "DPkg::Lock::Timeout=90", "-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold", "-o", "Dpkg::Use-Pty=0", "-o", "APT::Update::Error-Mode=any", "-q"]
+LOG = "/var/log/anodizedos-programmas.log"
+# a window that closes or a user who logs out must not stop dpkg halfway; apt inherits this
+for g in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM): signal.signal(g, signal.SIG_IGN)
+def zeg(*a):
+    try: print(*a, flush=True)
+    except OSError: pass
+def stop(s): zeg("FOUT", s); os._exit(1)
+# text of apt and dpkg goes straight into the log, progress comes through a pipe of its own
+def apt(*a, moet=True, van_=0, tot=100):   # van_, tot: which part of the whole bar this step is
+    log = open(LOG, "ab", buffering=0); log.write(f"\n== {time.strftime('%F %T')} {' '.join(a)}\n".encode()); van = log.tell(); r, w = os.pipe()
+    p = subprocess.Popen(["apt-get", *OPT, "-o", f"APT::Status-Fd={w}", *a], stdout=log, stderr=log, stdin=subprocess.DEVNULL, env=ENV, cwd="/", pass_fds=(w,)); os.close(w); rest = b""; seen = -1; open_ = True
+    while open_ or p.poll() is None:
+        if not open_: p.wait(); break
+        if not select.select([r], [], [], 1)[0]:
+            if p.poll() is not None: break   # something that was started keeps the pipe open
+            continue
+        d = os.read(r, 65536); open_ = bool(d); *regels, rest = (rest + d).split(b"\n")
+        for l in regels:
+            m = re.match(rb"(dl|pm)status:.*?:([0-9.]+):", l)
+            if m:
+                n = min(100, int(float(m[2]) * (1 if "update" in a else .5) + (50 if m[1] == b"pm" else 0)))
+                if n > seen: zeg("P", int(van_ + n * (tot - van_) / 100)); seen = n
+    os.close(r)
+    if p.wait() and moet:
+        with open(LOG, errors="replace") as f: f.seek(van); t = [l.strip() for l in f]
+        t = [l for l in t if l.startswith(("E:", "Err:"))]; r = [l for l in t if "/anodizedos/releases/" not in l]
+        if "update" in a and t and not r and any("does not have a Release file" in l for l in t): return   # our own source is not online (yet): everything else was fetched
+        schoon(); stop(next(iter(r or t), f"apt-get {p.returncode}"))
+def schoon(): subprocess.run(["apt-get", "clean"], env=ENV, stdin=subprocess.DEVNULL, capture_output=True)
+# room for the downloads, for the programs and something to spare: with a full disk apt itself stops working (on the stick the "disk" is memory)
+def ruimte(*a):
+    t = subprocess.run(["apt-get", "-o", "Debug::NoLocking=1", "-q", "--assume-no", *a], capture_output=True, text=True, env=ENV, stdin=subprocess.DEVNULL).stdout
+    m = re.findall(r"(?:Need to get|After this operation,) ([\d.,]+) ([kMG]?B)(?: of additional| of archives|/)", t); v = os.statvfs("/var")
+    if sum(float(x.replace(",", "")) * {"B": 1, "kB": 1e3, "MB": 1e6, "GB": 1e9}[u] for x, u in m) + 150e6 > v.f_bavail * v.f_frsize: stop("ruimte")
+def sim(*a): return subprocess.run(["apt-get", "-s", *a], capture_output=True, text=True, env=ENV)
+def lijsten(uren):
+    try: oud = time.time() - max(os.stat("/var/lib/apt/lists/" + f).st_mtime for f in os.listdir("/var/lib/apt/lists") if "Packages" in f) > uren * 3600
+    except ValueError: oud = True
+    if oud: apt("update", moet=False, tot=30)   # without a connection the lists we have may still do
+    return 30 if oud else 0
+if os.geteuid(): stop("root")
+k = sys.argv[1] if len(sys.argv) > 1 else ""; n = sys.argv[2] if len(sys.argv) > 2 else ""; live = os.path.isdir("/run/live/medium")
+ook = sys.argv[3:20] if k == "zet" else []
+if k in ("zet", "weg") and not all(re.fullmatch(r"[a-z0-9][a-z0-9+.-]{1,80}", x) for x in [n, *ook]): stop("name")
+# apt reads "name-" as "remove name" and "name+" as "install name", unless a package is really called that
+if n and subprocess.run(["dpkg-query", "-W", n] if k == "weg" else ["true"], capture_output=True).returncode: stop("absent")
+# Switching off in the middle of this would kill dpkg: hold that back until we are done. "cat" ends by itself when this program ends, however that happens.
+if k in ("zet", "weg", "bijwerken"):
+    try: slot = subprocess.Popen(["systemd-inhibit", "--what=shutdown:sleep", "--mode=block", "--who=AnodizedOS", "--why=Programs are being installed", "cat"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=ENV)
+    except OSError: pass
+if k in ("zet", "weg", "bijwerken"): subprocess.run(["dpkg", "--configure", "-a"], env=ENV, stdin=subprocess.DEVNULL, capture_output=True)
+if os.path.exists(LOG) and os.path.getsize(LOG) > 1 << 20: os.replace(LOG, LOG + ".1")
+if k == "lijst": apt("update")
+elif k == "bijwerken":
+    if live: stop("live")
+    ruimte("--with-new-pkgs", "upgrade"); apt("--with-new-pkgs", "upgrade")
+    # kernels: the newest two stay, and the one that is running now; each takes 100 MB
+    k = subprocess.run("dpkg-query -W -f '${db:Status-Abbrev} ${Package}\\n' 'linux-image-*-anodizedos*' | sed -n 's/^ii *//p' | sort -V", shell=True, capture_output=True, text=True).stdout.split()
+    oud = [x for x in k[:-2] if x != "linux-image-" + os.uname().release]
+    if oud: apt("purge", *oud, moet=False)
+    schoon()
+    try: open("/var/lib/anodizedos/updates", "w").close()
+    except OSError: pass
+elif k == "zet":
+    b = lijsten(72)
+    is_er = lambda x: not subprocess.run(["apt-cache", "show", "--no-all-versions", x], capture_output=True, env=ENV).returncode
+    if not is_er(n): stop("absent")
+    a = ["--no-remove", "install", n, *filter(is_er, ook)]
+    if len(a) > 3 and sim(*a).returncode: a = a[:3]   # better without the extras than not at all
+    ruimte(*a); apt(*a, van_=b); schoon()
+elif k == "weg":
+    r = sim("remove", n); weg = re.findall(r"^Remv (\S+)", r.stdout, re.M)
+    if r.returncode or not weg: stop("absent")
+    if any(VAST.match(w) for w in weg): stop("vast")
+    apt("remove", n)
+else: stop("command")
+zeg("OK"); os._exit(0)

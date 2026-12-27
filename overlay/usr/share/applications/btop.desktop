@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Activity Monitor
+Name[nl]=Activiteitenweergave
+Icon=utilities-system-monitor
+Exec=xfce4-terminal --title=btop --geometry=120x36 -x btop
+Categories=System;Monitor;
+Comment=btop

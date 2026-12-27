@@ -1,0 +1,86 @@
+{
+ "logo": {
+  "source": "/usr/share/anodizedos/logo.txt",
+  "type": "file",
+  "color": {
+   "1": "default",
+   "2": "#75869a"
+  },
+  "padding": {
+   "top": 1,
+   "left": 2,
+   "right": 4
+  }
+ },
+ "display": {
+  "separator": "  ",
+  "color": {
+   "keys": "#64819d",
+   "title": "#64819d"
+  },
+  "key": {
+   "width": 14
+  }
+ },
+ "modules": [
+  "break",
+  {
+   "type": "title",
+   "format": "{user-name-colored}@{host-name-colored}"
+  },
+  "break",
+  {
+   "type": "os",
+   "key": "System",
+   "format": "{pretty-name}"
+  },
+  {
+   "type": "host",
+   "key": "Mac"
+  },
+  {
+   "type": "cpu",
+   "key": "Processor"
+  },
+  {
+   "type": "gpu",
+   "key": "Graphics"
+  },
+  {
+   "type": "memory",
+   "key": "Memory"
+  },
+  {
+   "type": "disk",
+   "key": "Disk",
+   "folders": "/"
+  },
+  "break",
+  {
+   "type": "kernel",
+   "key": "Kernel",
+   "format": "{sysname} {release}"
+  },
+  {
+   "type": "packages",
+   "key": "Packages"
+  },
+  {
+   "type": "display",
+   "key": "Display"
+  },
+  {
+   "type": "de",
+   "key": "Desktop"
+  },
+  {
+   "type": "uptime",
+   "key": "Uptime"
+  },
+  "break",
+  {
+   "type": "colors",
+   "symbol": "circle"
+  }
+ ]
+}

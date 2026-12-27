@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Cathode
+GenericName=Online videos
+GenericName[nl]=Online video's
+Comment=Search and watch YouTube without its website
+Comment[nl]=YouTube doorzoeken en bekijken zonder de website
+Exec=cathode %u
+Icon=anodizedos-cathode
+Categories=AudioVideo;Video;Network;
+Keywords=youtube;video;film;stream;mpv;muziek;music;
+StartupWMClass=cathode

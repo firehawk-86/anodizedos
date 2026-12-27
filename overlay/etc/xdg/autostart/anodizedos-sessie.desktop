@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=AnodizedOS sessie
+Exec=anodizedos-sessie
+OnlyShowIn=XFCE;
+NoDisplay=true

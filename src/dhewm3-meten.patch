@@ -1,0 +1,29 @@
+--- a/neo/idlib/math/Simd.cpp	2026-12-26 00:36:15.425129905 +0100
++++ b/neo/idlib/math/Simd.cpp	2026-12-26 01:18:41.310940680 +0100
+@@ -175,6 +175,17 @@
+ 	__asm xor eax, eax						\
+ 	__asm cpuid
+ 
++#elif defined(__powerpc64__)
++
++// the time base of the processor (33 MHz on a Power Mac G5)
++#define TIME_TYPE int
++
++#define StartRecordTime( start )			\
++	start = (int)__builtin_ppc_get_timebase();
++
++#define StopRecordTime( end )				\
++	end = (int)__builtin_ppc_get_timebase();
++
+ #elif MACOS_X
+ 
+ double ticksPerNanosecond;
+@@ -4050,7 +4061,7 @@
+ 		}
+ 	}
+ 
+-	idLib::common->SetRefreshOnPrint( true );
++	idLib::common->SetRefreshOnPrint( false );	// drawing the console after every line takes longer than the test
+ 
+ 	idLib::common->Printf( "using %s for SIMD processing\n", p_simd->GetName() );
+ 

@@ -1,0 +1,13 @@
+/* the handbook of AnodizedOS: one narrow column, the colours of the desktop, light or dark like the rest of the system. No pictures, no scripts: opens at once on a G5 */
+:root{color-scheme:light dark;--ink:#1d1f23;--soft:#5d636c;--line:#d9dce1;--back:#f4f5f6;--field:#fff;--blue:#1f62ad}
+@media(prefers-color-scheme:dark){:root{--ink:#e9ebee;--soft:#a2a8b1;--line:#3a3d43;--back:#1f2023;--field:#292b2f;--blue:#7fb2ec}}
+body{margin:0;background:var(--back);color:var(--ink);font:16px/1.6 Inter,sans-serif}
+main{max-width:43rem;margin:0 auto;padding:2.5rem 1.5rem 5rem}
+h1{font-size:1.9rem;line-height:1.2;margin:0 0 .3rem}
+h2{font-size:1.25rem;margin:2.6rem 0 .5rem;scroll-margin-top:1rem}
+p,ul,ol{margin:.55rem 0}li{margin:.3rem 0}.lead{color:var(--soft);margin-bottom:1.6rem}
+a{color:var(--blue)}nav{columns:2;border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:.8rem 0}nav a{display:block;padding:.18rem 0;text-decoration:none}nav a:hover{text-decoration:underline}
+table{border-collapse:collapse;width:100%;margin:.8rem 0}td{border-top:1px solid var(--line);padding:.45rem .6rem .45rem 0;vertical-align:top}td:first-child{white-space:nowrap;width:12rem}
+kbd{font:inherit;font-size:.9em;background:var(--field);border:1px solid var(--line);border-radius:5px;padding:.05rem .4rem}
+code{font:.88em "JetBrains Mono",monospace;background:var(--field);border:1px solid var(--line);border-radius:5px;padding:.1rem .35rem}
+@media(max-width:34rem){nav{columns:1}td:first-child{width:auto}}

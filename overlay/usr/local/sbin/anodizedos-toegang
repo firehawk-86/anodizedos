@@ -1,0 +1,14 @@
+#!/bin/sh
+# anodizedos-toegang aan|uit: logging in from another computer (SSH) on or off, for the switch in First Steps. Runs as root through pkexec.
+# "aan" prints a password on the stick only: its user has none, and SSH lets nobody in without one. It is kept nowhere and is gone after a restart.
+set -e; export PATH=/usr/sbin:/usr/bin:/sbin:/bin; live=; grep -qw boot=live /proc/cmdline && live=1
+case $1 in
+aan) ls /etc/ssh/ssh_host_*_key >/dev/null 2>&1 || ssh-keygen -A >/dev/null
+ if [ "$live" ]; then w=$(tr -dc 'a-hjkmnp-z2-9' < /dev/urandom | head -c 10); printf 'power:%s\n' "$w" | chpasswd; echo 'PasswordAuthentication yes' > /etc/ssh/sshd_config.d/00-toegang.conf; fi   # sshd keeps the first value it reads
+ if [ "$live" ]; then systemctl --quiet start ssh.service; else systemctl --quiet enable --now ssh.service; fi
+ systemctl is-active --quiet ssh.service; [ -z "$live" ] || printf '%s\n' "$w" ;;
+uit) systemctl --quiet disable --now ssh.socket 2>/dev/null || :; systemctl --quiet disable --now ssh.service
+ # who is logged in from elsewhere at this moment keeps that connection; nobody new gets in
+ [ -z "$live" ] || { rm -f /etc/ssh/sshd_config.d/00-toegang.conf; passwd -d power >/dev/null; } ;;
+*) echo "usage: anodizedos-toegang aan|uit" >&2; exit 2 ;;
+esac

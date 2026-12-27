@@ -1,0 +1,2 @@
+# iMac G5 with iSight (PowerMac12,1): the kernel's fan control for it does not say which device it is for, so nothing would load it. On other Macs it finds nothing and leaves again.
+ACTION=="add", SUBSYSTEM=="platform", KERNEL=="windfarm.*", RUN{builtin}+="kmod load windfarm_pm121"

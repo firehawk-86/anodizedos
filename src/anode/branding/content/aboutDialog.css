@@ -1,0 +1,14 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+@media not ((prefers-contrast) and (prefers-color-scheme: light)) {
+  #aboutDialogContainer { background-color: #1e1e20; color: #fff; color-scheme: dark; }
+  #bottomBox { background-color: #17171a; }
+  #trademark { color: #a8a8ad; }
+}
+#rightBox { background-size: auto 44px; margin-inline: 30px; padding-top: 76px; -moz-context-properties: fill; fill: #fff; }
+#bottomBox { padding: 15px 10px; }
+/* Mozilla's text about its own community, donations, terms of use and privacy notice: true for Firefox, not for a browser made by somebody else. The licences stay. */
+#communityDesc, #contributeDesc, .bottom-link:not([href="about:license"]) { display: none; }
+#trademark { font-size: small; text-align: center; margin-block: 10px; }

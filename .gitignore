@@ -1,0 +1,37 @@
+# Everything that can be downloaded or made again, and everything private, stays out.
+/build/*
+/src/linux-7.3.10/
+/theme/WhiteSur-*/
+/tests/run/
+/stuur/
+*.deb
+*.img
+*.iso
+*.o
+__pycache__/
+
+# private: the ROM of the owner's card, the owner's keys and pictures, data of the owner's G5, the test account
+/vbios/
+/overlay-prive/
+/g5info/
+/tests/testaccount
+/tests/thuis.regex
+
+# from the build folder: what is hard to make again
+!/build/js153/
+/build/js153/*
+!/build/js153/*.patch
+!/build/ff153/
+/build/ff153/*
+!/build/ff153/patches/
+!/build/ff153/mozconfig
+!/build/ff153pgo/
+/build/ff153pgo/*
+!/build/ff153pgo/profiel.tar.xz
+!/build/ff153pgo/eindmeting.log
+!/build/meting/
+/build/meting/*
+!/build/meting/*.sh
+!/build/meting/*.py
+!/build/policies.start153.json
+!/build/langpack-nl-153.xpi

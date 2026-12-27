@@ -1,0 +1,2 @@
+// A setting in /etc that AnodizedOS or the owner changed stays, without a question in the middle of an update. The package's own version is put beside it (.dpkg-dist).
+Dpkg::Options { "--force-confdef"; "--force-confold"; };

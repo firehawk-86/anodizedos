@@ -1,0 +1,20 @@
+[Unit]
+Description=How busy the video card is, for the meter in the bar
+# only ATI cards up to the X1950 tell it this way; on any other card the program stops at once
+# NVIDIA up to the GeForce 7 is in the program too, but not switched on here before it has been tried on a real card (src/widgets/gpudruk.c)
+ConditionArchitecture=ppc64
+ConditionPathExists=/sys/bus/pci/drivers/radeon
+After=anodizedos-gpu.service display-manager.service
+
+[Service]
+ExecStart=/usr/local/sbin/anodizedos-gpudruk
+Nice=5
+ProtectSystem=strict
+ReadWritePaths=/run
+ProtectHome=yes
+PrivateNetwork=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_SYS_ADMIN CAP_SYS_RAWIO
+
+[Install]
+WantedBy=graphical.target

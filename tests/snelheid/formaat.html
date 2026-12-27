@@ -1,0 +1,6 @@
+<!doctype html><meta charset=utf-8><title>formaat</title><script>
+// formaat.html: which stream formats does the browser accept (YouTube asks exactly this)?
+(async()=>{let u='';for(const [n,t] of Object.entries({h264:'video/mp4; codecs="avc1.4d401f"',h264high:'video/mp4; codecs="avc1.640028"',vp9:'video/webm; codecs="vp9"',vp09:'video/webm; codecs="vp09.00.30.08"',vp9mp4:'video/mp4; codecs="vp09.00.30.08"',av1:'video/mp4; codecs="av01.0.05M.08"',vp8:'video/webm; codecs="vp8"',hevc:'video/mp4; codecs="hvc1.1.6.L93.B0"',aac:'audio/mp4; codecs="mp4a.40.2"',opus:'audio/webm; codecs="opus"'})){
+ let mc='-'; try{const r=await navigator.mediaCapabilities.decodingInfo({type:'media-source',[t[0]=='v'?'video':'audio']:t[0]=='v'?{contentType:t,width:854,height:480,bitrate:1e6,framerate:30}:{contentType:t,channels:2,bitrate:128000,samplerate:44100}}); mc=r.supported+' smooth '+r.smooth+' efficient '+r.powerEfficient;}catch(e){mc=''+e}
+ u+=n+': MSE '+MediaSource.isTypeSupported(t)+', capabilities '+mc+'\n';} fetch('/uit',{method:'POST',body:u});})();
+</script>

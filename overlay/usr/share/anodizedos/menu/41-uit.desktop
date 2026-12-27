@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Shut Down…
+Name[nl]=Zet uit…
+Icon=system-shutdown-symbolic
+Exec=xfce4-session-logout --halt
+Categories=X-P;

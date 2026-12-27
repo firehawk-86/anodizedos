@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=AnodizedOS
+Exec=anodizedos-welkom
+Icon=anodizedos
+NoDisplay=true
+StartupWMClass=anodizedos-welkom

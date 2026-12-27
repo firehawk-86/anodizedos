@@ -1,0 +1,5 @@
+[Desktop Entry]
+Type=Application
+Name=Bluetooth
+Exec=sh -c "ls /sys/class/bluetooth/hci* >/dev/null 2>&1 && exec blueman-applet"
+NoDisplay=true

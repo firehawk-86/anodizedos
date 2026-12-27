@@ -1,0 +1,2 @@
+# proef.sh "SCENE-mode ..." [WIDTH SAMPLES]: previews one at a time (J=3: three), lowest priority; pictures in $O
+B=$(ls -d ~/.cache/blender-los/blender-*/)blender; O=${O:-/tmp/anodized-proef}; mkdir -p $O; for q in $1; do (nice -n 19 $B -b --factory-startup -P $(dirname "$0")/scenes.py -- ${q%-*} ${q#*-} $O/$q.png ${2:-800} ${3:-24} ${T:-4} > $O/$q.log 2>&1; grep -E 'Error|error:' $O/$q.log | head -3) & [ $(jobs -r | wc -l) -ge ${J:-1} ] && wait -n; done; wait

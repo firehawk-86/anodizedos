@@ -1,0 +1,6 @@
+#!/bin/bash
+# pak.sh [OBJDIR] [OUT]: one read-only package with a Firefox build and the training pages (Mozilla's own PGO pages, Speedometer, talos: all from the Firefox source; and tests/snelheid) -> build/ff153pgo/pgo.squashfs
+set -e; cd "$(dirname "$0")/../.."; O=${1:-obj-gen}; U=${2:-pgo.squashfs}; W=build/ff153pgo; S=$W/src; X=$W/www; rm -rf $X; mkdir -p $X/webkit
+cp -a --reflink=auto $S/build/pgo/. $X/; cp -a --reflink=auto $S/third_party/webkit/PerformanceTests $X/webkit/; cp -a --reflink=auto $S/testing/talos/talos $X/talos; rm -rf $X/talos/tests/{devtools,pdfpaint,video} $X/certs $X/webkit/PerformanceTests/wasm-godot; ln -s ../../webkit $X/talos/tests/webkit; ln -s talos/tests $X/tests
+cp -a tests/snelheid $X/; cp build/clips/{h264-480.mp4,h264-360.mp4,t720.mp4,vp9-480.webm} $X/snelheid/
+rm -f $W/$U; podman run --rm --name pwr-pgo-pak -v $PWD/$W:/w localhost/poweros-build sh -c "mkdir /tmp/r; ln -s /w/www /tmp/r/www; mkdir -p /tmp/r2/ff /tmp/r2/www /tmp/r2/js; mount --bind /w/www /tmp/r2/www 2>/dev/null; cp -a /w/$O/dist/firefox/. /tmp/r2/ff/; cp /w/$O/dist/bin/js /tmp/r2/js/; [ -e /tmp/r2/www/index.html ] || cp -a /w/www/. /tmp/r2/www/; powerpc64-linux-gnu-strip --strip-unneeded /tmp/r2/js/js; mksquashfs /tmp/r2 /w/$U -quiet -no-progress -all-root -comp zstd -Xcompression-level 6 -b 256K"; rm -rf $X; ls -la $W/$U

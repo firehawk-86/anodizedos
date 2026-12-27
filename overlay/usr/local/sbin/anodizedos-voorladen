@@ -1,0 +1,20 @@
+#!/usr/bin/python3 -I
+"""Read the system from the USB stick into memory, slowly, after the desktop is up: programs then start from memory
+instead of from the stick. Firefox and the newest parts first. Only with plenty of memory; the kernel gives the memory back when a program needs it."""
+import glob, os, time
+D = "/run/live/medium/live"
+def free(): return next(int(l.split()[1]) for l in open("/proc/meminfo") if l.startswith("MemAvailable")) // 1024
+F = sorted(glob.glob(D + "/*.squashfs"), key=lambda f: (f.endswith("/filesystem.squashfs"), f)); size = sum(map(os.path.getsize, F)) // 1048576
+if not F or free() < size + 2500: print(f"not done: {free()} MB of memory free, the system is {size} MB"); raise SystemExit
+os.nice(19)
+def desktop(): return any(open(p).read() == "plank\n" for p in glob.glob("/proc/[0-9]*/comm") if os.path.exists(p))
+for i in range(100):   # wait for the desktop, at most 5 minutes
+    try:
+        if desktop(): break
+    except OSError: pass   # a program that just stopped
+    time.sleep(3)
+time.sleep(15); s = time.time(); buf = bytearray(2 << 20)
+for f in F:
+    with open(f, "rb", buffering=0) as h:
+        while h.readinto(buf): time.sleep(0.03)   # small bites with a pause: a program that starts meanwhile gets its turn
+print(f"{size} MB in memory after {time.time() - s:.0f} s")

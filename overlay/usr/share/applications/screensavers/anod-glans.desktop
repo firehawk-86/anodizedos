@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Anodized: Shine
+Name[nl]=Anodized: Glans
+Comment=The logo glides by and changes colour like titanium
+Comment[nl]=Het logo glijdt voorbij en verkleurt als titanium
+Exec=/usr/libexec/xfce4-screensaver/anodizedos-saver glans
+TryExec=/usr/libexec/xfce4-screensaver/anodizedos-saver
+Categories=Screensaver;
+OnlyShowIn=XFCE;

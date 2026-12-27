@@ -1,0 +1,64 @@
+btop: the load of an old ATI or NVIDIA card (radeon, nouveau) in the CPU box, read from the file of anodizedos-gpudruk
+
+--- a/src/linux/btop_collect.cpp
++++ b/src/linux/btop_collect.cpp
+@@ -299,7 +299,10 @@
+ 	//? cannot enumerate (e.g. APUs without /dev/kfd, or systems without ROCm libs installed).
+ 	//? Reads only standard amdgpu DRM sysfs nodes; no library dependency.
+ 	namespace Asysfs {
++		static constexpr const char* ANOD_BUSY = "/run/anodizedos-gpu-druk";
+ 		struct device_paths {
++			std::filesystem::path busy;
++			bool oud = false, nvidia = false;
+ 			std::filesystem::path device;
+ 			std::filesystem::path hwmon;
+ 			std::filesystem::path power;            //? empty if no power sensor
+@@ -2078,12 +2081,16 @@
+ 				//? so trim before comparing.
+ 				string vendor = readfile(device_link / "vendor", "");
+ 				while (not vendor.empty() and (vendor.back() == '\n' or vendor.back() == ' ')) vendor.pop_back();
+-				if (vendor != "0x1002") continue;
++				if (vendor != "0x1002" and vendor != "0x10de") continue;
+ 
+ 				//? Driver must be amdgpu (rules out radeon-driver-only legacy GPUs which use a
+ 				//? different sysfs layout).
+ 				const auto driver_link = std::filesystem::read_symlink(device_link / "driver", ec);
+-				if (ec or driver_link.filename().string() != "amdgpu") continue;
++				//? AnodizedOS: the drivers of old cards (radeon before the HD 2000, nouveau) tell nothing; anodizedos-gpudruk measures
++				//? how busy they are and keeps the percentage in one small file, for the meter in the bar and for us.
++				const bool oud = not ec and std::filesystem::exists(ANOD_BUSY)
++					and driver_link.filename().string() == (vendor == "0x10de" ? "nouveau" : "radeon");
++				if (ec or (driver_link.filename().string() != "amdgpu" and not oud)) continue;
+ 
+ 				device_paths d{};
+ 				d.device = device_link;
+@@ -2095,7 +2102,10 @@
+ 				}
+ 				d.hwmon = find_hwmon(device_link);
+ 
+-				d.has_busy = std::filesystem::exists(device_link / "gpu_busy_percent");
++				d.busy = oud ? std::filesystem::path(ANOD_BUSY) : device_link / "gpu_busy_percent";
++				d.has_busy = std::filesystem::exists(d.busy);
++				d.oud = oud;
++				d.nvidia = vendor == "0x10de";
+ 				d.has_vram = std::filesystem::exists(device_link / "mem_info_vram_total");
+ 
+ 				if (not d.hwmon.empty()) {
+@@ -2129,7 +2139,7 @@
+ 			gpu_names.resize(Nvml::device_count + Rsmi::device_count + device_count);
+ 			for (uint32_t i = 0; i < device_count; ++i) {
+ 				gpu_names[Nvml::device_count + Rsmi::device_count + i] =
+-					fmt::format("AMD GPU (1002:{:04x})", devices[i].pci_device_id);
++					devices[i].oud ? string(devices[i].nvidia ? "NVIDIA GeForce" : "ATI Radeon") : fmt::format("AMD GPU (1002:{:04x})", devices[i].pci_device_id);
+ 			}
+ 
+ 			initialized = true;
+@@ -2174,7 +2184,7 @@
+ 
+ 				if (d.has_busy) {
+ 					gpu.gpu_percent.at("gpu-totals").push_back(
+-						std::clamp(read_ll(d.device / "gpu_busy_percent"), 0LL, 100LL));
++						std::clamp(read_ll(d.busy), 0LL, 100LL));
+ 				}
+ 
+ 				if (d.has_temp) {

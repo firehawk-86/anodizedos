@@ -1,0 +1,6 @@
+#!/bin/bash
+# speler-prof.sh mpv|vlc FILE OUTNAME [options] (runs on the G5, use speler-op-g5.sh): 8 s of the whole machine under the profiler while the player plays; kernel included
+export vblank_mode=${VB:-0} DISPLAY=:0 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus XDG_RUNTIME_DIR=/run/user/1000; cd /tmp/spelers; W=$1 F=$2 N=$3; shift 3; Q=/tmp/spelers/perf
+if [ $W = mpv ]; then ${MPV:-/usr/local/bin/mpv} --fs --length=12 --no-terminal "$@" $F </dev/null & p=$!; else /usr/local/bin/vlc -I dummy --fullscreen --no-video-title-show --play-and-exit --run-time=12 "$@" $F >/dev/null 2>&1 </dev/null & p=$!; fi; sleep 3
+sudo env LD_LIBRARY_PATH=$Q/usr/lib/powerpc64-linux-gnu $Q/usr/bin/perf record -a -F 499 -e cycles -o prof-$N.data sleep 7 2>&1 | tail -1; kill $p; sleep 1; kill -9 $p 2>/dev/null; sudo chown power prof-$N.data
+R="sudo env LD_LIBRARY_PATH=$Q/usr/lib/powerpc64-linux-gnu $Q/usr/bin/perf report -f -i prof-$N.data --stdio"; $R -s comm --percent-limit 1 2>/dev/null | grep -vE "^#|^$" | head -14 | cut -c1-60 | paste -sd';' | tr -s ' '; $R -s dso --percent-limit 1 2>/dev/null | grep -vE "^#|^$" | head -12 | tr -s ' ' | paste -sd';'; $R -s comm,dso,sym --percent-limit ${PL:-1} 2>/dev/null | grep -vE "^#|^$" | head -${LN:-34} | cut -c1-120

@@ -1,0 +1,51 @@
+#!/bin/sh
+# Keep the initrd small. The firmware of the Mac reads it from the stick at some 0.35 MB per second: every MB costs about 3 s.
+# Debian's choice (MODULES=most, 36 MB) has the drivers of every PC network card, the database of device names and a complete text engine.
+# Runs after all other hooks: replaces their list of drivers and removes what only they brought in.
+[ "$1" = prereqs ] && { echo; exit 0; }
+. /usr/share/initramfs-tools/hook-functions
+# drivers to find the system: USB, FireWire, SATA cards, DVD, the live system's own file systems, a keyboard for the rescue prompt
+rm -rf "$DESTDIR/usr/lib/modules/$version/kernel"
+W=$(grep '^windfarm' "$__MODULES_TO_ADD" || :)   # fan control for other G5 models (hooks/thermal)
+printf '%s\n' $W ehci-pci ohci-pci xhci-pci usb-storage uas usbhid hid-generic hid-apple evdev firewire-ohci firewire-sbp2 \
+  ahci sata_sil sata_sil24 sata_mv nvme dm_mod loop squashfs overlay ext4 isofs udf hfs hfsplus vfat nls_cp437 nls_iso8859-1 nls_utf8 nls_ascii > "$__MODULES_TO_ADD"
+cd "$DESTDIR" || exit 1
+rm -f usr/lib/udev/hwdb.bin usr/bin/btrfs usr/bin/rsync usr/bin/ntfs-3g usr/sbin/mount.ntfs* usr/sbin/mount.fuse3 usr/sbin/mount.cifs
+# text in the boot screen: our theme only draws pictures
+L=usr/lib/$(dpkg-architecture -qDEB_HOST_MULTIARCH 2>/dev/null || echo powerpc64-linux-gnu)
+rm -rf $L/plymouth/label-*.so usr/share/fonts etc/fonts var/cache/fontconfig
+# without them Debian's script plugin hides a text window that was never made and Plymouth crashes: use the repaired one (src/plymouth-script.sh) as long as it is from the same version
+A=/usr/lib/anodizedos/plymouth; if [ -e $A/script.so ] && [ "$(cat $A/version 2>/dev/null)" = "$(dpkg-query -Wf '${Version}' plymouth 2>/dev/null)" ] && [ -e $L/plymouth/script.so ]; then cp $A/script.so $L/plymouth/script.so; fi
+# keyboard tables: Plymouth stops without them, but only needs the layout of this Mac and the parts every layout uses
+K=$(sed -n 's/^XKBLAYOUT="*\([a-z,]*\).*/\1/p' /etc/default/keyboard 2>/dev/null)
+for d in usr/share/xkeyboard-config-2/symbols usr/share/X11/xkb/symbols; do
+  for f in "$d"/*; do case ",us,pc,inet,srvr_ctrl,keypad,latin,level3,level5,shift,capslock,altwin,ctrl,group,compose,terminate,eurosign,nbsp,$K," in *",${f##*/},"*) ;; *) rm -rf "$f";; esac; done
+done
+for f in usr/share/X11/locale/*/; do case $f in */en_US.UTF-8/|*/C/) ;; *) rm -rf "$f";; esac; done
+for l in cairo pango pangocairo pangoft2 harfbuzz gio gobject glib gmodule X11 Xext Xrender Xau Xdmcp xcb xcb-render xcb-shm fontconfig freetype graphite2 pixman thai datrie fribidi expat brotlidec brotlicommon fuse3 ntfs-3g; do rm -f $L/lib$l.so.* $L/lib$l-[0-9]*.so.*; done
+# Starting from a disk: first only what a disk needs, and go on as soon as it is there. Debian waits for every device, and the USB part of an Apple Cinema display answers after 13 s
+# and keeps its hub busy until 36 s (seen on a real G5, 3 of 11 starts). Not with "udevadm settle --exit-if-exists": it only looks again when the queue is empty. The system itself looks at the USB devices again a moment later. No disk found this way (a USB disk): Debian's way.
+cat > "$DESTDIR/schijf-eerst" <<'S'
+d=/geen; case ${ROOT:-} in UUID=?*) d=/dev/disk/by-uuid/${ROOT#UUID=}
+ udevadm trigger --type=devices --action=add --subsystem-nomatch=usb --subsystem-nomatch=usbmisc --subsystem-nomatch=input --subsystem-nomatch=hid --subsystem-nomatch=hidraw --subsystem-nomatch=leds
+ i=0; while [ ! -e "$d" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done;; esac
+[ -e "$d" ] || { udevadm trigger --type=devices --action=add; udevadm settle || true; }
+S
+u=scripts/init-top/udev; if grep -q '^udevadm trigger --type=devices --action=add$' $u && grep -q '^udevadm settle || true$' $u; then
+ sed -i -e '/^udevadm settle || true$/d' -e 's#^udevadm trigger --type=devices --action=add$#. /schijf-eerst#' $u; else echo "zz-anodizedos-klein: Debian's init-top/udev has changed, it keeps waiting for all devices" >&2; rm -f schijf-eerst; fi
+# two more places wait for every device: just before the disk is mounted (10 s) and just before the system itself takes over (60 s). With the disk there, a second is enough
+# for what is still under way (not when starting from the stick, that is a USB disk itself); whoever is stuck after that gets the signal to stop and is looked at again by the system itself
+u=scripts/local; if grep -q '^	wait_for_udev 10$' $u; then sed -i 's#^	wait_for_udev 10$#	[ -e "/dev/disk/by-uuid/${dev_id\#UUID=}" ] || wait_for_udev 10#' $u; else echo "zz-anodizedos-klein: scripts/local has changed, it keeps waiting for all devices" >&2; fi
+u=scripts/init-bottom/udev; if grep -q '^udevadm settle --timeout=60$' $u && grep -q '^udevadm control --exit$' $u; then
+ sed -i 's#^udevadm settle --timeout=60$#case ${BOOT:-} in local) t=1;; *) t=60;; esac; udevadm settle --timeout=$t 2>/dev/null || true#; s#^udevadm control --exit$#. /udev-klaar#' $u; else echo "zz-anodizedos-klein: init-bottom/udev has changed, it keeps waiting for all devices" >&2; fi
+# a worker that hangs on a USB device does not hear a friendly request to stop (the signal waits as long as the device does): after two seconds it is ended
+cat > "$DESTDIR/udev-klaar" <<'S'
+case ${BOOT:-} in local) t=20;; *) t=600;; esac; i=0
+udevadm control --exit --timeout=$((t/10)) 2>/dev/null || true   # this does not wait for the workers: look whether they are gone
+while :; do q=
+ for p in /proc/[0-9]*; do read -r c 2>/dev/null < $p/comm || continue; case $c in systemd-udevd|"(udev-worker)") q="$q ${p#/proc/}";; esac; done
+ [ -n "$q" ] || break; [ $i -lt $t ] || { kill -9 $q 2>/dev/null || true; break; }; i=$((i+1)); sleep 0.1; done; rm -f /run/udev/queue
+S
+# look for the stick five times a second instead of once
+sed -i 's/^\([[:space:]]*\)sleep 1$/\1sleep 0.2/; s/"\$i" -lt 60 \]/"$i" -lt 300 ]/' usr/lib/live/boot/9990-main.sh 2>/dev/null || :
+exit 0

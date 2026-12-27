@@ -1,0 +1,18 @@
+# The one of Debian without After=systemd-user-sessions.service: that one waits for the network (0.8 s on a G5), and the login screen needs no network.
+# Whoever logs in is still ordered after it (the session's own scope), also when the Mac is switched off. Only a login by itself has to wait until logins are allowed.
+[Unit]
+Description=Light Display Manager
+Documentation=man:lightdm(1)
+Wants=systemd-user-sessions.service
+Conflicts=plymouth-quit.service
+After=plymouth-quit.service
+OnFailure=plymouth-quit.service
+
+[Service]
+ExecStartPre=-/bin/sh -c 'grep -qsE "^autologin-user=." /etc/lightdm/lightdm.conf /etc/lightdm/lightdm.conf.d/*.conf || exit 0; for i in $(seq 100); do [ -e /run/nologin ] || break; sleep .1; done'
+ExecStart=/usr/sbin/lightdm
+Restart=always
+BusName=org.freedesktop.DisplayManager
+
+[Install]
+Alias=display-manager.service

@@ -1,0 +1,2 @@
+# Training data for the H.264 decoder
+Counters from an instrumented build of FFmpeg 9.1 (PowerVLC series) that decoded films on the real G5, 2026-12-23. `ffmpeg-train.sh` hands them to the compiler for exactly these files of libavcodec, so it knows which branches are the usual ones (about 2% less processor time). They only fit the compiler that made them (GCC 16.2); another one ignores them with a warning. Nothing outside H.264 is built differently.

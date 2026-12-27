@@ -1,0 +1,12 @@
+[Unit]
+Description=AnodizedOS: read the files of the start from the stick in one go
+# they stand together at the front of the live system (rootfs/start-volgorde.txt, mksquashfs -sort)
+ConditionKernelCommandLine=boot=live
+ConditionPathExists=/run/live/medium/live/filesystem.squashfs
+ConditionPathExists=!/run/anodizedos-vooruit
+DefaultDependencies=no
+[Service]
+Type=exec
+ExecStart=/usr/bin/dd if=/run/live/medium/live/filesystem.squashfs of=/dev/null bs=1M count=80 status=none
+[Install]
+WantedBy=sysinit.target

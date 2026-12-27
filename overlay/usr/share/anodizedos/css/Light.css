@@ -1,0 +1,51 @@
+
+/* AnodizedOS menu bar: same tint, text and hover everywhere */
+.xfce4-panel.background { background-color: rgba(245,245,247,.92); background-image: none; border: none; box-shadow: none; color: #1d1d1f; }
+.xfce4-panel label, .xfce4-panel button, .xfce4-panel image, .xfce4-panel menubar, .xfce4-panel menubar > menuitem, .xfce4-panel #clock-button label { color: #1d1d1f; text-shadow: none; -gtk-icon-shadow: none; }
+.xfce4-panel button, .xfce4-panel menubar > menuitem { padding: 0 7px; border: none; border-radius: 5px; background: none; box-shadow: none; }
+.xfce4-panel button:hover, .xfce4-panel button:checked, .xfce4-panel menubar > menuitem:hover { background-color: rgba(0,0,0,.12); }
+
+@define-color placeholder_text_color #66666b;
+
+/* logo in the corner: room on the inside of the button, so a click in the very corner still opens the menu */
+.xfce4-panel #applicationmenu-button image { margin: 0 7px; }   /* not padding: the panel sets that itself, above the theme */
+
+/* chosen row in a list: the accent blue, not a grey that looks like the grey under the mouse */
+list row:selected, list row.activatable:selected, list row.activatable:selected:hover { background-color: #2b68b0; background-image: none; color: #ffffff; }
+list row:selected label, list row.activatable:selected label, list row.activatable:selected image, list row.activatable:selected:hover label { color: #ffffff; }
+list row.activatable:selected:backdrop { background-color: #5b6270; }
+
+/* names of the icons on the desktop: a soft plate, or they are hard to read on the holes of the wallpaper */
+XfdesktopIconView.view.label { background-color: rgba(244,245,247,.80); color: #1d1d1f; text-shadow: none; border-radius: 7px; }
+XfdesktopIconView.view.label:selected { background-color: #2b68b0; color: #ffffff; }
+
+/* login screen (it follows the look of the last user: anodizedos-inlog-kleur) */
+#login_window, #shutdown_dialog, #restart_dialog { border-radius: 12px; border: 1px solid alpha(black,.14); background-color: rgba(246,246,248,.93); color: #1d1d1f; box-shadow: none; }
+#login_window label, #shutdown_dialog label, #restart_dialog label { color: #1d1d1f; text-shadow: none; }
+#login_window entry { background-color: #ffffff; color: #1d1d1f; }
+#login_window #content_frame, #login_window #buttonbox_frame { background: none; border: none; box-shadow: none; padding: 18px 22px; }
+#login_window #buttonbox_frame { padding-top: 0; }
+/* "password is incorrect": quiet red words in the window itself, not the theme's bright bar from edge to edge */
+#login_window infobar, #login_window infobar > revealer > box { background: none; border: none; box-shadow: none; }
+#login_window infobar > revealer > box { padding: 0 22px 8px; }
+#login_window infobar label { color: #b3261e; font-weight: 500; text-shadow: none; }
+#login_window button:not(.combo) { background-image: none; background-color: #ffffff; color: #1d1d1f; border: 1px solid alpha(black,.16); }
+/* bar of the login screen: the same bar as on the desktop (tint, height, letters, A on the left, clock on the right), so nothing jumps while logging in. The place of the host name shows the A. */
+#panel_window { background-color: rgba(245,245,247,.92); background-image: none; border: none; box-shadow: none; }
+#panel_window menubar { background: none; border: none; box-shadow: none; min-height: 27px; padding: 0; }
+#panel_window menubar > menuitem, #panel_window menubar > separator { background: none; border: none; box-shadow: none; margin: 0; padding: 0 7px; min-height: 27px; color: #1d1d1f; }
+#panel_window menubar > menuitem:hover { background-color: rgba(0,0,0,.12); border-radius: 5px; }
+#panel_window label, #panel_window image { color: #1d1d1f; font-size: 10pt; font-weight: 500; text-shadow: none; -gtk-icon-shadow: none; }
+#panel_window #host_menuitem { padding-left: 2px; }   /* the A and the clock on the very same place as on the desktop */
+#panel_window #clock_menuitem { padding-right: 10px; }
+#panel_window #host_menuitem label { color: transparent; font-size: 1px; min-width: 16px; min-height: 16px; background: url("file:///usr/share/anodizedos/css/a-Light.svg") no-repeat center / 16px 16px; }   /* on the label: GTK does not paint the item itself here */
+
+/* window switcher: the plate of the search window, a neutral field under the chosen window: blue folders disappear on the accent blue */
+#xfwm-tabwin { padding: 14px; border-radius: 14px; border: 1px solid alpha(black,.18); background-color: rgba(246,246,246,.95); background-image: none; box-shadow: none; -XfwmTabwinWidget-icon-size: 72; -XfwmTabwinWidget-listview-icon-size: 24; }
+#xfwm-tabwin label { color: #1d1d1f; text-shadow: none; }
+#xfwm-tabwin button { padding: 8px; border: none; border-radius: 10px; background: none; box-shadow: none; }
+#xfwm-tabwin button:hover, #xfwm-tabwin button:focus, #xfwm-tabwin button:checked, #xfwm-tabwin button:selected, #xfwm-tabwin button:active { background-color: rgba(0,0,0,.13); background-image: none; }
+#xfwm-tabwin button label { font-size: 1px; opacity: 0; }   /* the technical name (Xfce4-terminal); the title of the window stands below */
+
+/* terminal: room around the text */
+vte-terminal { padding: 12px 14px; }

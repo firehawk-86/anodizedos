@@ -1,0 +1,7 @@
+#!/bin/bash
+# ffperf-g5.sh PAGE#HASH [SECONDS before] [THREAD names, comma]: (on the G5) which addresses in Firefox eat the time while a page runs; needs perf in /tmp/spelers/perf
+cd /tmp/kan; export DISPLAY=:0 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus XDG_RUNTIME_DIR=/run/user/1000 RADEON_DEBUG=nocmask; P=$(find /tmp/spelers -name perf -type f -perm -u+x | head -1); L=$(ldd $P 2>/dev/null | grep -c "not found"); [ $L = 0 ] || export LD_LIBRARY_PATH=$(dirname $P):$(find /tmp/spelers -name "*.so*" -printf "%h\n" | sort -u | tr '\n' ':')
+python3 sv.py 2>/dev/null & w=$!; ${FF:-/usr/bin/firefox} --kiosk --no-remote --profile /tmp/kan/${WARM:-warm153} "http://127.0.0.1:8078/$1" >ffp.log 2>&1 & f=$!
+stop() { kill $f $w 2>/dev/null; for i in $(seq 14); do kill -0 $f 2>/dev/null || return; sleep .5; done; kill -9 $f; }; trap stop EXIT; trap "exit 1" HUP TERM PIPE
+sleep ${2:-18}; t=$(for p in $(pgrep -f '[f]irefox'); do for x in /proc/$p/task/*; do n=$(cat $x/comm 2>/dev/null); case ",${3:-Renderer,SwComposite}," in *",$n,"*) echo ${x##*/};; esac; done; done | paste -sd,)
+sudo env LD_LIBRARY_PATH=$LD_LIBRARY_PATH $P record -q -e ${EV:-cpu-clock} -F 499 -t $t -o ff.data -- sleep 6 2>&1 | tail -2; sudo chown power ff.data; $P report -i ff.data --sort comm,dso --stdio 2>/dev/null | grep -v "^#" | grep . | head -12; $P script -i ff.data -F comm,ip,sym,dso,dsoff 2>/dev/null > ff.txt; wc -l < ff.txt; head -3 ff.txt

@@ -1,0 +1,6 @@
+<!doctype html><title>bezig</title><body style="margin:0;background:#fff"><script>
+// canvas shadows with several blur sizes: reads the middle of the shadow
+let u=[];for(let b of [0,1,3,4,6,10,40])for(let kind of ['rect','cirkel','plaatje']){let c=document.createElement('canvas');c.width=c.height=200;let g=c.getContext('2d',{willReadFrequently:true});g.shadowColor='rgb(200,80,160)';g.shadowOffsetX=100;g.shadowBlur=b;g.fillStyle='#080';
+if(kind=='rect')g.fillRect(0,20,90,160);else if(kind=='cirkel'){g.beginPath();g.arc(45,100,44,0,7);g.fill()}else{let q=document.createElement('canvas');q.width=90;q.height=160;let h=q.getContext('2d');h.fillStyle='#008';h.fillRect(0,0,90,160);g.drawImage(q,0,20)}
+c.style='width:100px;border:1px solid #888';document.body.append(c);let d=[...g.getImageData(145,100,1,1).data];u.push(b+kind[0]+' '+d)}
+document.title='KLAAR '+u.join(' | ')</script>

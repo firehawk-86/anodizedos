@@ -1,0 +1,20 @@
+--- a/overlay/usr/share/anodizedos/grub.cfg
++++ b/overlay/usr/share/anodizedos/grub.cfg
+@@ -13,6 +13,7 @@
+ menuentry "Safe graphics, if the screen stays black" { load; linux $k quiet splash anodizedos.gpu=safe; initrd /initrd.img; }
+ submenu "More options" {
+  menuentry "3D with EXA instead of glamor" { load; linux $k anodizedos.gpu=force anodizedos.x=exa; initrd /initrd.img; }
++ menuentry "No acceleration, full colour" { load; linux $k anodizedos.gpu=force anodizedos.x=noaccel; initrd /initrd.img; }
+  menuentry "3D again, with messages" { load; linux $k anodizedos.gpu=force drm.debug=0x4; initrd /initrd.img; }
+  menuentry "Text only" { load; linux $k anodizedos.gpu=safe systemd.unit=multi-user.target; initrd /initrd.img; }
+  menuentry "Firmware graphics in 256 colours" { load; linux $k anodizedos.gpu=safe ofdrm.avivo_truecolor=0; initrd /initrd.img; }
+--- a/iso/grub-live.cfg
++++ b/iso/grub-live.cfg
+@@ -20,6 +20,7 @@
+ menuentry "Safe graphics, if the screen stays black" { load; linux $s/vmlinux.$z $k quiet splash anodizedos.gpu=safe; initrd $s/initrd.img; }
+ submenu "More options" {
+  menuentry "3D with EXA instead of glamor" { load; linux $s/vmlinux.$z $k anodizedos.gpu=force anodizedos.x=exa; initrd $s/initrd.img; }
++ menuentry "No acceleration, full colour" { load; linux $s/vmlinux.$z $k anodizedos.gpu=force anodizedos.x=noaccel; initrd $s/initrd.img; }
+  menuentry "Safe graphics with messages" { load; linux $s/vmlinux.$z $k anodizedos.gpu=safe; initrd $s/initrd.img; }
+  menuentry "Text only" { load; linux $s/vmlinux.$z $k anodizedos.gpu=safe systemd.unit=multi-user.target; initrd $s/initrd.img; }
+  menuentry "Firmware graphics in 256 colours" { load; linux $s/vmlinux.$z $k anodizedos.gpu=safe ofdrm.avivo_truecolor=0; initrd $s/initrd.img; }

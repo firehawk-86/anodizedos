@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Light or dark
+Name[nl]=Licht of donker
+Icon=anodizedos-uiterlijk-symbolic
+Exec=anodizedos-uiterlijk wissel
+Categories=Utility;
+NoDisplay=true

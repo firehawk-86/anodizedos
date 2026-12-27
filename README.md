@@ -1,0 +1,213 @@
+<p align="center"><img src="schermen/logo.svg" width="112" alt="The AnodizedOS logo: a folded metal A"></p>
+<h1 align="center">AnodizedOS</h1>
+<p align="center">A modern desktop system for the Power Mac G5, <b>based on Debian Linux</b>.<br>Current programs, 3D on a Radeon X1900 or GeForce 6600 LE, and an installer that asks one question at a time.</p>
+<p align="center"><a href="#try-it"><b>Try it</b></a> &nbsp;·&nbsp; <a href="#will-it-run-on-my-mac">Will it run on my Mac?</a> &nbsp;·&nbsp; <a href="#what-is-different-from-plain-debian">What is different</a> &nbsp;·&nbsp; <a href="https://github.com/firehawk-86/anodizedos/issues">Report a problem</a></p>
+
+<picture>
+<source media="(prefers-color-scheme: light)" srcset="schermen/bureau-licht.jpg">
+<img src="schermen/bureau.jpg" alt="The AnodizedOS desktop on a real Power Mac G5: the browser Anode and a file window on perforated metal, the menu bar with meters, and the dock">
+</picture>
+
+> [!NOTE]
+> **Test version.** Made for and tested on one machine: a Power Mac G5 Dual Core 2.0 (PowerMac11,2), with a Radeon X1900 and with the GeForce 6600 LE that Apple put in it. Other G5s may work; please [report what happens](https://github.com/firehawk-86/anodizedos/issues), also when it simply works.
+>
+> **Mainly built by an AI, steered and tested by me.** Claude, the AI model of Anthropic, wrote most of the code. I ([firehawk-86](https://github.com/firehawk-86)) thought up AnodizedOS, decide what goes in and try it on my own G5. [How it was made](#how-it-was-made) says who did what, and what nobody has checked.
+
+## What you get
+- **Programs for every day:** Anode (a current web browser, built from Firefox 153 ESR, with uBlock Origin), LibreOffice, GIMP, VLC, mpv, Gapless for music, a PDF reader, and a terminal with btop and fastfetch
+- ***Cathode*, YouTube without the website:** our own program to search, follow channels and watch in one window
+- ***Programs and Updates*:** add programs from Debian, and bring the whole system up to date
+- ***Backups* (Back In Time):** only what changed takes room, and every day can be opened
+- **Your own look:** light or dark, four screensavers of our own, and a lock that follows five minutes later. *First Steps* asks for your choices after installing
+- **15 languages** for the desktop and most programs. Our own windows, Help, Anode and LibreOffice are in English and Dutch only
+- **Meters, if you want them:** processor, memory, graphics card (ATI up to the X1950, in btop too), temperature, fans, network and the weather in the bar
+- **Sound where you want it:** speakers, headphones, line out or the optical output, chosen by name in the bar
+- **Network:** folders over SMB and NFS, printing, and remote login (SSH), which stays off until you switch it on, in the installer or later in *First Steps*
+
+Everything runs natively on the 64-bit PowerPC processor. Video, the browser and the desktop use AltiVec, its unit for doing many sums at once.
+
+<table>
+<tr>
+<td width="50%"><img src="schermen/cathode.jpg" alt="Cathode plays a film from YouTube in its own window, in 1080p"><br><b>Cathode</b></td>
+<td width="50%"><img src="schermen/meters.jpg" alt="The meters in the bar, opened while a film plays: both processors, the graphics card, memory, network, temperatures and fans"><br><b>Meters in the bar</b></td>
+</tr>
+<tr>
+<td width="50%"><img src="schermen/eerste-stappen.jpg" alt="First Steps: choose light or dark, meters, weather, screensaver and remote login"><br><b>First Steps</b></td>
+<td width="50%"><img src="schermen/programmas-raster.jpg" alt="All programs in a grid with a search field"><br><b>Programs</b></td>
+</tr>
+</table>
+
+<sub>The screenshots were made on the real G5, except First Steps, which comes from an emulated one. The page shown in the browser Anode is the article <a href="https://en.wikipedia.org/wiki/Power_Mac_G5">Power Mac G5</a> on Wikipedia (text <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>, photo by <a href="https://commons.wikimedia.org/wiki/File:Apple_Power_Macintosh_G5_Late_2005_02.jpg">Bernie Kohl</a>, CC0). The film is <a href="https://studio.blender.org/projects/spring/">Spring</a>, (CC) Blender Foundation | studio.blender.org (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>).</sub>
+
+## What is different from plain Debian
+Debian runs on a G5, but is not tuned for one. These are our main changes, measured on a Dual Core 2.0 with a Radeon X1900.
+
+| | Without our changes | AnodizedOS |
+|---|---|---|
+| JavaScript in the browser (our own test, less is better) | 1485 ms | **194 ms** |
+| Film in 1080p, H.264 at 12 Mbit/s, in mpv | 16 pictures a second | **over 40** |
+| Drawing on the screen in *Safe graphics* | 48 MB/s | **1533 MB/s** |
+| Moving the mouse over the dock | 78% of one processor | **29%** |
+
+![A Power Mac G5 from 2005 with AnodizedOS on its screen](schermen/g5-echt.jpg)
+*Made and measured on this one: a Power Mac G5 from late 2005, with its side open.*
+
+<details>
+<summary><b>Kernel and graphics:</b> 3D on a card that Linux could not use</summary>
+
+- **3D on the Radeon X1900 for the Mac.** Apple's firmware never starts the 3D part of this card, and the card has no tables that Linux can read. Our kernel does the first. For the second we wrote a free video BIOS from AMD's public documents. Nothing is written to the card.
+- **Doom 3 is playable** at 1920x1200: 39 to 41 pictures a second while walking through the demo, 28 to 29 standing still at the start of the level. *Programs and Updates* installs it and fetches the free demo, or takes over the game you own.
+- **The fan of the X1900 follows the temperature** of the card, where it would otherwise run at full speed: about 2000 turns a minute at rest, 2900 after four minutes of 3D (58 °C).
+- *Safe graphics* has the right colours and is fast. Linux took these cards for a much older kind.
+- **Films without tearing on the GeForce 6600 LE**, also on the full screen: two repairs of ours, in the kernel and in the graphics driver.
+- Programs that use 3D no longer open an empty window or swap their colours, and need about 50 MB less memory each.
+- The kernel leaves out what a G5 has no use for. Once Linux itself starts, the desktop is there in about 20 seconds, from a USB stick.
+- A USB device that does not answer no longer holds up the start. The USB part of an Apple Cinema display did that now and then on my G5: 45 seconds before, 17 after (seen once each).
+
+![The screen of the real G5: About This Mac, More Info and btop](schermen/g5-scherm.jpg)
+*On the real G5: 3D on, 543 MB of memory in use with three windows open, 43 °C.*
+
+</details>
+
+<details>
+<summary><b>Anode, the browser:</b> JavaScript over seven times as fast</summary>
+
+- A JIT compiler, which turns JavaScript and WebAssembly into real machine code. Firefox itself does not have one for this processor. That is the work of runlevel5 and others; we built it in and repaired what was left.
+- Video and pages are drawn with AltiVec, and films are unpacked on four threads.
+- Warnings for dangerous websites work again: the lists were refused on this processor.
+- Trained with a recording of real use, which builds pages about 30% faster.
+
+</details>
+
+<details>
+<summary><b>Films and music:</b> 1080p in mpv, YouTube in Cathode</summary>
+
+- Debian builds the video library FFmpeg for this processor without AltiVec. Ours has it, with the patches of PowerVLC and three of our own. mpv, VLC and Anode all use it. A film in 720p takes about half of one of the two processors in mpv.
+- **Cathode plays YouTube without its website**, which keeps both processors busy before a film even starts. Cathode asks YouTube for the films and lets mpv play them in its own window. On the full screen, with a GeForce 6600 LE: 1080p at 24 pictures a second used 48% of both processors, with no picture left out in a test of 14 seconds. 720p used 18%.
+- From the browser, a button left of the star plays the YouTube page you are on in mpv. YouTube's scripts got no answer on this processor before.
+- The volume control works on the optical output too. Choose *Optical* in the bar to use it: *Automatic* means the speaker, or what you plug in.
+
+</details>
+
+<details>
+<summary><b>Desktop:</b> type in a new window at once, light to dark in a second</summary>
+
+- Hold Option while the Mac starts, and the disk with AnodizedOS shows our own A.
+- The eject key of the keyboard opens and closes the drive.
+- You can type in a new window at once. Before, you often had to click it first, because the window manager misread its time.
+- Changing between light and dark takes about 1 second instead of 3, with a soft transition. The first time after a start it takes a little longer.
+- The dock and the toolkit under the programs are lighter: Settings and Terminal open a quarter faster.
+
+</details>
+
+All changes and their patches: [BUILDING.md](BUILDING.md).
+
+## Will it run on my Mac?
+| Mac | Status |
+|---|---|
+| Power Mac G5 Dual Core 2.0 (PowerMac11,2) | **Tested** |
+| Other Power Mac G5, iMac G5, Xserve G5 | Not tested, the drivers are there |
+| Power Mac G4, iBook, PowerBook | **No**, they are 32-bit |
+
+| Graphics card | Status |
+|---|---|
+| Radeon X1900 for the Mac, or a PC card flashed as one | **Tested** on a flashed card, 3D works without extra files |
+| GeForce 6600 LE, Apple's own card for this Mac | **Tested**, 3D works, with repairs of our own |
+| Radeon 9600, 9800, X600, X800 | Not tested, the driver supports them |
+| GeForce 6600, 6800, 7800 GT, Quadro FX 4500 | Not tested, same driver as the 6600 LE |
+| Other NVIDIA cards | Not tested, the open driver is known to be weak on these Macs |
+
+You need 2 GB of memory (4 GB or more is better) and, to install, a disk of at least 14 GB. Every model and card, one by one: [MODELS.md](MODELS.md).
+
+<sub>The system calls the tested card <i>Radeon X1950 XT</i>: that is the name of its number (1002:7244) in the public list.</sub>
+
+## Try it
+1. Download the stick image (`…-usb.img`) from [**Releases**](https://github.com/firehawk-86/anodizedos/releases) and check it: `sha256sum -c --ignore-missing SHA256SUMS`. (How to check that it really comes from us: [below](#check-the-signature).)
+2. Write it to a USB stick of 4 GB or more. **This erases the stick.** Use balenaEtcher, Raspberry Pi Imager, or `dd`.
+3. Put the stick in the G5, start it and hold **Cmd+Option+O+F** until a white screen with text appears. Type `boot ud:2,\\:tbxi` and press Return.
+   Holding **Option (⌥)** and choosing the stick may work too, but on my G5 the stick does not show there.
+   **Be patient here:** the Mac itself reads a stick slowly, so it can take a few minutes before Linux starts.
+4. Choose your language, then **Try** or **Install**. Trying changes nothing on your Mac. Installing took about two minutes on my G5, on an SSD.
+
+**Rather a DVD?** Nothing to type then. Burn the ISO (`…-g5.iso`) to a disc, put it in the G5, start it while holding **Option (⌥)** and choose the disc with our A on it. On my G5, with a DVD+RW, the desktop was there after about five minutes. The drive keeps reading for a while after that; that is meant to be so. Installing from the disc has not been tried on a real Mac yet.
+
+New here? **Help** in the A menu, at the top left, is a short handbook in English and Dutch. It is in the system, so it also works without the internet.
+
+> [!CAUTION]
+> **Installing erases the whole disk you choose.** Other disks are left alone, so a second disk with Mac OS X stays as it is.
+
+### Check the signature
+The list of checksums is signed with the key of AnodizedOS, [anodizedos.gpg](overlay/usr/share/keyrings/anodizedos.gpg). With that file, `SHA256SUMS` and `SHA256SUMS.asc` in one folder:
+
+```
+gpg --import anodizedos.gpg
+gpg --verify SHA256SUMS.asc SHA256SUMS
+```
+
+It should say *Good signature from "AnodizedOS"* with the fingerprint `EBDD E539 386F BDD3 6C75 9377 CC5C 37C3 314A F672`. The warning that the key is not certified only means that you have not marked it as trusted yourself.
+
+## Updates
+You install once. After that *Programs and Updates* brings everything: a new kernel, a new Anode, changes to the desktop and the updates from Debian. Once a day your Mac looks whether there is something new. If so, a small arrow appears in the bar; click it to see what is waiting. Nothing is installed by itself, and the arrow is gone when you are up to date.
+
+- Settings you changed stay as you made them.
+- Your Mac refuses to shut down or restart while programs are being installed, so an update is not cut off halfway.
+- The previous kernel stays in the start menu: *Previous kernel, if the new one does not start*.
+- Debian's part is frozen on the day a version was tested, because Debian changes daily for this processor. Repairs from Debian therefore arrive with our next version, not the same day.
+
+How it works inside: [uitgave/README.md](uitgave/README.md).
+
+## If something goes wrong
+- No picture or a garbled one: restart and choose **Safe graphics, if the screen stays black** in the start menu.
+- After a failed start with 3D, the next start uses safe graphics by itself.
+- Still stuck? Open an [issue](https://github.com/firehawk-86/anodizedos/issues): what you did, what you saw, which Mac and which card.
+- *Create Report* in the menu collects the facts about your Mac in one file, without serial numbers, network addresses, names or the BIOS of your card. Look through it before you attach it to an issue, which everybody can read: a program does not recognise everything. **Never attach a report made with `--all`:** that one still holds all of it.
+
+## Known limits
+- Standby is off: the picture does not come back on a Radeon X1900.
+- YouTube's website is heavy: 480p is the most the browser can do. Use *Cathode*, or the button left of the star in the address bar, for up to 1080p at 24 to 30 pictures a second. 1080p at 60 is too much for a G5.
+- Cathode and that button depend on YouTube. When YouTube changes something, they can stop working until there is an update. Cathode is not made by YouTube or Google and has no connection with them.
+- Local films play up to 1080p in mpv. At 30 pictures a second and 12 Mbit/s that takes about 80% of both processors of a dual 2.0.
+- Netflix, Spotify's web player and other sites with copy protection do not work: there is no such module for this processor.
+- Debian offers this processor as a *port*, without the security team of its main systems. Repairs reach you with the next version of AnodizedOS.
+
+## Why I started this
+Hi! I am a Dutch millennial guy who likes to tinker with old computers, arcade machines and consoles. I also work out three times a week, which is useful when your computer weighs 20 kilos and lives in the attic.
+
+The Power Mac G5 appeals to me because of its PowerPC processor: something different for once from x86 and ARM. It also keeps that attic nice and warm. Linux has been a hobby of mine for many years too, and it is what I run on my own PC.
+
+On the G5 I always ran into the same problems. The Linux systems were too old or too hard to install, and above all my Radeon X1900 XT never worked properly. Then AI became this good, I ran out of excuses, and I decided to try making one myself.
+
+And it is always fun to give "obsolete" hardware a purpose again. Mine is 21 now: finally old enough to drink, even in America.
+
+## How it was made
+AnodizedOS is mainly built by an AI, and steered and tested by me. I would rather say so myself.
+
+- **I** ([firehawk-86](https://github.com/firehawk-86)) had the idea, and decide what goes in and how it looks and feels: the perforated metal of the G5 as its style, the icons and the dock, the music player, and that 3D has to work at once for everybody, without searching for files. I use it on my own G5 and found faults that no test script had noticed, all repaired since: YouTube in mpv that stopped after 25 seconds, a screensaver preview that stayed empty, a *First Steps* window that never came after an update.
+- **Claude** (Anthropic), working in Claude Code, wrote nearly all of our own scripts, patches, tests and texts, this page included. It also does the measuring, and looks for the cause when something is wrong.
+
+What that means for you:
+
+- **What is tested:** AnodizedOS runs on my own G5, installed on its disk and started from a stick, and the numbers on this page were measured there. Scripts also start, install and update every version in an emulated G5. This first public version went through all of it on the real G5 too: started from a USB stick, freshly installed from it, and put over the version before it as an update. The DVD was tried with an earlier version.
+- **What is not:** no human has reviewed our code line by line, and no kernel or graphics specialist has looked at the patches. Installing erases a whole disk, so make a backup of what matters to you first, and do not use this as your only computer.
+- **Look for yourself:** every patch, script and test is in this repository. If you find a mistake, please open an [issue](https://github.com/firehawk-86/anodizedos/issues).
+
+The system underneath is not ours: that is Debian, with the work of the projects named below.
+
+## Built on Debian
+Most of AnodizedOS comes unchanged from [Debian Ports](https://www.ports.debian.org/) for 64-bit PowerPC (`ppc64`), with the Xfce desktop. Without the people who keep that port going, this system would not exist.
+
+What we changed is in [What is different from plain Debian](#what-is-different-from-plain-debian). All versions are tested together as one set.
+
+Thanks also to runlevel5/firefox-ppc64 (the browser on this processor), Olsro/powervlc (most of the AltiVec work for video), the G4 Linux project and Vince Liuice (WhiteSur theme and icons).
+
+## Build it yourself
+Everything is in this repository: see [BUILDING.md](BUILDING.md).
+
+## Licences
+Our own scripts are MIT, our wallpapers and logo CC0. The kernel changes are GPL-2.0, the browser changes MPL-2.0. All other programs keep the licence they have in Debian. Details: [LICENSES.md](LICENSES.md).
+
+The complete source code is next to the images in every release, in the files `source-1.tar`, `source-2.tar` and so on. You do not need them to use AnodizedOS.
+
+The weather comes from [Open-Meteo.com](https://open-meteo.com/) (CC BY 4.0). It is asked only when you switch the weather on, and then gets the place you chose.
+
+AnodizedOS is not made or endorsed by Apple, Mozilla, Debian, AMD, Anthropic, id Software or Wikipedia. Power Mac is a trademark of Apple, Firefox of Mozilla. Debian is a registered trademark owned by Software in the Public Interest, Inc.; AnodizedOS is not affiliated with Debian.

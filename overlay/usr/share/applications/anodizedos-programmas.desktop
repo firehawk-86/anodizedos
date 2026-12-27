@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Programs and Updates
+Name[nl]=Programma's en updates
+Comment=Find, install and update programs
+Comment[nl]=Programma's zoeken, installeren en bijwerken
+Icon=system-software-install
+Exec=anodizedos-programmas
+Categories=System;PackageManager;
+Keywords=apt;software;store;winkel;update;install;
+StartupWMClass=anodizedos-programmas

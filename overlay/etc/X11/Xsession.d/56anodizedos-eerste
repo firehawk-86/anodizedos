@@ -1,0 +1,12 @@
+# First login: put light or dark and the wallpaper ready before the desktop starts. Otherwise everything starts light on a black screen and changes over
+# later (41 s in the emulator). anodizedos-uiterlijk still does the full job afterwards. Sourced by Xsession with "set -e": nothing in here may fail the login.
+( C="${XDG_CONFIG_HOME:-$HOME/.config}"; X="$C/xfce4/xfconf/xfce-perchannel-xml"; [ -e "$C/anodizedos/actief" ] || [ -e "$X/xsettings.xml" ] || {
+M=$(head -n 1 "$C/anodizedos/uiterlijk" 2>/dev/null || :)   # the choice made in the installer; auto or nothing: by the clock
+H=$(date +%H); H=${H#0}; case $M in licht|donker) ;; *) if [ "$H" -ge 7 ] && [ "$H" -lt 19 ]; then M=licht; else M=donker; fi;; esac
+if [ $M = licht ]; then T=Light I=light; else T=Dark I=dark; fi
+W=$(readlink -f /usr/share/backgrounds/anodizedos-$M.jpg); mkdir -p "$X"
+kanaal() { printf '<?xml version="1.0" encoding="UTF-8"?>\n<channel name="%s" version="1.0">\n%s\n</channel>\n' "$1" "$2" > "$X/$1.xml"; }
+p='<property name'; kanaal xsettings "$p=\"Net\" type=\"empty\">$p=\"ThemeName\" type=\"string\" value=\"WhiteSur-$T\"/>$p=\"IconThemeName\" type=\"string\" value=\"AnodizedOS-$I\"/></property>"
+kanaal xfwm4 "$p=\"general\" type=\"empty\">$p=\"theme\" type=\"string\" value=\"WhiteSur-$T\"/></property>"
+S=$(xrandr --current 2>/dev/null | while read -r n s r; do [ "$s" = connected ] && printf '%s' "$p=\"monitor$n\" type=\"empty\">$p=\"workspace0\" type=\"empty\">$p=\"last-image\" type=\"string\" value=\"$W\"/>$p=\"image-style\" type=\"int\" value=\"5\"/></property></property>"; done; :)
+[ -z "$S" ] || kanaal xfce4-desktop "$p=\"backdrop\" type=\"empty\">$p=\"screen0\" type=\"empty\">$S</property></property>"; } ) >/dev/null 2>&1 || :

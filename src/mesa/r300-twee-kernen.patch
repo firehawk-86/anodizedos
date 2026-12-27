@@ -1,0 +1,52 @@
+diff -ru a/src/gallium/drivers/r300/r300_screen_buffer.c b/src/gallium/drivers/r300/r300_screen_buffer.c
+--- a/src/gallium/drivers/r300/r300_screen_buffer.c	2026-12-26 12:14:06.926541413 +0100
++++ b/src/gallium/drivers/r300/r300_screen_buffer.c	2026-12-26 12:14:06.940584536 +0100
+@@ -74,7 +74,12 @@
+     struct pipe_transfer *transfer;
+     uint8_t *map;
+ 
+-    transfer = slab_alloc(&r300->pool_transfers);
++    /* The GL thread of the application maps buffers beside the driver thread:
++     * the pool of this context belongs to the driver thread only. */
++    transfer = usage & PIPE_MAP_THREAD_SAFE ? MALLOC_STRUCT(pipe_transfer)
++                                            : slab_alloc(&r300->pool_transfers);
++    if (!transfer)
++        return NULL;
+     transfer->resource = resource;
+     transfer->level = level;
+     transfer->usage = usage;
+@@ -127,7 +132,10 @@
+     map = rws->buffer_map(rws, rbuf->buf, &r300->cs, usage);
+ 
+     if (!map) {
+-        slab_free(&r300->pool_transfers, transfer);
++        if (usage & PIPE_MAP_THREAD_SAFE)
++            FREE(transfer);
++        else
++            slab_free(&r300->pool_transfers, transfer);
+         return NULL;
+     }
+ 
+@@ -140,7 +148,10 @@
+ {
+     struct r300_context *r300 = r300_context(pipe);
+ 
+-    slab_free(&r300->pool_transfers, transfer);
++    if (transfer->usage & PIPE_MAP_THREAD_SAFE)
++        FREE(transfer);
++    else
++        slab_free(&r300->pool_transfers, transfer);
+ }
+ 
+ struct pipe_resource *r300_buffer_create(struct pipe_screen *screen,
+diff -ru a/src/gallium/drivers/r300/r300_screen.c b/src/gallium/drivers/r300/r300_screen.c
+--- a/src/gallium/drivers/r300/r300_screen.c	2026-12-26 12:14:06.926513743 +0100
++++ b/src/gallium/drivers/r300/r300_screen.c	2026-12-26 12:14:06.940680225 +0100
+@@ -492,6 +492,7 @@
+    caps->tgsi_can_compact_constants = true;
+    caps->clip_halfz = true;
+    caps->allow_mapped_buffers_during_execution = true;
++   caps->map_unsynchronized_thread_safe = true;
+    caps->legacy_math_rules = true;
+    caps->query_memory_info = true;
+ 

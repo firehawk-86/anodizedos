@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Anodized: Text
+Name[nl]=Anodized: Tekst
+Comment=The logo in characters, taken apart and put together
+Comment[nl]=Het logo in letters, uit elkaar en weer in elkaar
+Exec=/usr/libexec/xfce4-screensaver/anodizedos-saver tekst
+TryExec=/usr/libexec/xfce4-screensaver/anodizedos-saver
+Categories=Screensaver;
+OnlyShowIn=XFCE;

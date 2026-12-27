@@ -1,0 +1,55 @@
+# only for looking: WR_KIJK=1 makes WebRender write per tile why it is drawn again (read with tests/wr-kijk.py); build with EXTRA=$PWD/src/wr-kijk.patch src/ff153-pgo.sh src bouw, never ship
+--- a/gfx/wr/webrender/src/invalidation/cached_surface.rs	2026-12-25 18:45:24.381198452 +0100
++++ b/gfx/wr/webrender/src/invalidation/cached_surface.rs	2026-12-25 18:45:24.398864206 +0100
+@@ -304,6 +304,7 @@
+             }
+         }
+ 
++        if *KIJK { eprintln!("KIJK {} tile {:?} {:?} dirty {:?}", kijk_ms(), self.local_rect, reason, self.local_dirty_rect); }
+         if self.invalidation_reason.is_none() {
+             self.invalidation_reason = Some(reason);
+         }
+@@ -489,3 +490,8 @@
+         self.vert_data.clear();
+     }
+ }
++
++lazy_static::lazy_static! {
++    pub static ref KIJK: bool = std::env::var("WR_KIJK").is_ok();
++}
++pub fn kijk_ms() -> u128 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() }
+--- a/gfx/wr/webrender/src/invalidation/compare.rs	2026-12-25 18:45:24.378168167 +0100
++++ b/gfx/wr/webrender/src/invalidation/compare.rs	2026-12-25 18:45:24.398808726 +0100
+@@ -127,6 +127,18 @@
+         }
+     }
+ 
++    /// KIJK: tell what differs
++    pub fn explain(&self, p: &PrimitiveDescriptor, c: &PrimitiveDescriptor) -> String {
++        let v = |d: &CachedSurfaceDescriptor, r: super::vert_buffer::VertRange| -> Vec<i32> { d.vert_data[r.offset as usize .. (r.offset + r.count) as usize].iter().map(|x| x / 4).collect() };
++        let deps = |d: &CachedSurfaceDescriptor, x: &PrimitiveDescriptor| -> String {
++            let mut data = &d.dep_data[x.dep_offset as usize ..]; let mut dep = PrimitiveDependency::Image { image: ImageDependency::INVALID }; let mut o = String::new();
++            for _ in 0 .. x.dep_count { data = peek_from_slice(data, &mut dep); match &dep {
++                PrimitiveDependency::Clip { prim_uid, vert_range } => o += &format!(" C{:?}{:?}", prim_uid, v(d, *vert_range)),
++                PrimitiveDependency::Image { image } => o += &format!(" I{:?}", image),
++                _ => o += " B" } } o };
++        format!("uid {:?}>{:?} prim {:?}>{:?} cov {:?}>{:?} deps{} >{}", p.prim_uid, c.prim_uid, v(self.prev, p.prim_corners), v(self.curr, c.prim_corners), v(self.prev, p.coverage_corners), v(self.curr, c.coverage_corners), deps(self.prev, p), deps(self.curr, c))
++    }
++
+     /// Compares two primitive descriptors using prim_uid + quantized raster-space
+     /// vert corners. Transform changes are covered by vert corners; dynamic content
+     /// changes (images, opacity/color bindings) are checked via the dep stream.
+--- a/gfx/wr/webrender/src/invalidation/quadtree.rs	2026-12-25 18:45:24.379695604 +0100
++++ b/gfx/wr/webrender/src/invalidation/quadtree.rs	2026-12-25 18:45:24.405098215 +0100
+@@ -454,6 +454,11 @@
+                         .and_then(|c| c.inflate(1.0, 1.0).round_out().intersection(&self.rect))
+                         .unwrap_or(self.rect);
+ 
++                    if *super::cached_surface::KIJK {
++                        let what = |d: &[PrimitiveDescriptor], ix: &[PrimitiveDependencyIndex], n: usize| -> String { ix[first .. n - last].iter().take(3).map(|i| format!("{:?}{:?} ", d[i.0 as usize].prim_uid, d[i.0 as usize].prim_clip_box)).collect() };
++                        let more = if n0 == n1 { prim_comparer.explain(&prev_prims[prev_indices[first].0 as usize], &curr_prims[curr_indices[first].0 as usize]) } else { String::new() };
++                        eprintln!("KIJK {} spot {}>{} differ {}>{} area {:?} was {} now {} {}", super::cached_surface::kijk_ms(), n0, n1, n0 - first - last, n1 - first - last, changed, what(prev_prims, prev_indices, n0), what(curr_prims, curr_indices, n1), more);
++                    }
+                     if invalidation_reason.is_none() {
+                         *invalidation_reason = Some(if n0 == n1 {
+                             InvalidationReason::Content

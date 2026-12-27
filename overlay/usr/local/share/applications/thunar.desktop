@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Files
+Name[nl]=Bestanden
+GenericName=File manager
+GenericName[nl]=Bestandsbeheer
+Icon=system-file-manager
+Exec=thunar %U
+Categories=System;Utility;Core;FileManager;
+MimeType=inode/directory;
+StartupWMClass=Thunar

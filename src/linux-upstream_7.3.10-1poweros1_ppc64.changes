@@ -1,0 +1,30 @@
+Format: 1.8
+Date: Wed, 23 Dec 2026 16:52:37 +0000
+Source: linux-upstream
+Binary: linux-image-7.3.10-poweros+ linux-libc-dev
+Built-For-Profiles: pkg.linux-upstream.nokernelheaders
+Architecture: ppc64
+Version: 7.3.10-1poweros1
+Distribution: unstable
+Urgency: low
+Maintainer: poweros <poweros@poweros>
+Changed-By: poweros <poweros@poweros>
+Description:
+ linux-image-7.3.10-poweros+ - Linux kernel, version 7.3.10-poweros+
+ linux-libc-dev - Linux support headers for userspace development
+Changes:
+ linux-upstream (7.3.10-1poweros1) unstable; urgency=low
+ .
+   * Custom built Linux kernel.
+Checksums-Sha1:
+ a35e4fd2983de0f82e1135930d726c46dfda2333 58065694 linux-image-7.3.10-poweros+_7.3.10-1poweros1_ppc64.deb
+ da942c84f40468e62d78222538ddf636b035d7fb 1975592 linux-libc-dev_7.3.10-1poweros1_ppc64.deb
+ 23f69aae1f4d94198a43d0b9e48de09a548e10b3 6043 linux-upstream_7.3.10-1poweros1_ppc64.buildinfo
+Checksums-Sha256:
+ d57cc44c289ac7b96fe58d2ab6e05b515fb9e6409768c286cf3646fbefdc8c35 58065694 linux-image-7.3.10-poweros+_7.3.10-1poweros1_ppc64.deb
+ 994c9612d2fd4468251de6571387d1e99604e685adb37160e05da2567d17528c 1975592 linux-libc-dev_7.3.10-1poweros1_ppc64.deb
+ 6d68eafe4b66833bd3f19d57a72e1021a37898d987951ba1d28548c0b16b5d92 6043 linux-upstream_7.3.10-1poweros1_ppc64.buildinfo
+Files:
+ 927e6f3f63ab1f21a931bea6f816555f 58065694 kernel optional linux-image-7.3.10-poweros+_7.3.10-1poweros1_ppc64.deb
+ 3c2d61f1fbd73caf0cecd03678abc48b 1975592 devel optional linux-libc-dev_7.3.10-1poweros1_ppc64.deb
+ 75d3d5aa39d8fc1f26e30079bbcb18ab 6043 kernel optional linux-upstream_7.3.10-1poweros1_ppc64.buildinfo

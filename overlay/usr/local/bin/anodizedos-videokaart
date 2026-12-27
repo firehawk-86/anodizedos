@@ -1,0 +1,52 @@
+#!/usr/bin/python3
+"""Graphics card: says whether 3D is on, and for an ATI X1000 card: choose the BIOS file, check it, put it in place, restart. --melding: only a notice when that would help (first start)."""
+import sys; sys.path.insert(0, "/usr/share/anodizedos"); import licht   # first: a quicker gi
+import gi, os, subprocess, threading, videobios as v
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gtk, GLib
+L = (os.environ.get("LANG") or "en")[:2] == "nl"; t = lambda nl, en: nl if L else en
+ven, dev = v.card(); chip = v.CHIPS.get(dev) if ven == "1002" else None; live = "boot=live" in open("/proc/cmdline").read()
+try: on = open("/run/anodizedos-gpu").read().strip() in ("radeon", "nouveau")
+except OSError: on = False
+helps = bool(chip) and not on and not v.present(dev)
+own = bool(chip) and v.free(dev) and not v.own(dev) and not live   # our free file is in use, another one may be chosen
+if "--melding" in sys.argv:
+    m = os.path.expanduser("~/.config/anodizedos/videokaart-gemeld")
+    if helps and not live and not os.path.exists(m):
+        os.makedirs(os.path.dirname(m), exist_ok=True); open(m, "w").close()
+        subprocess.run(["notify-send", "-i", "video-display", t("Je videokaart kan meer", "Your graphics card can do more"), t("Open “Videokaart” in het menu om 3D aan te zetten.", "Open “Graphics Card” in the menu to switch 3D on.")])
+    sys.exit()
+name = v.NAMES.get(chip) or {"1002": "ATI Radeon", "10de": "NVIDIA GeForce"}.get(ven, t("Onbekende kaart", "Unknown card"))
+WHY = {"nobios": t("Dit is geen BIOS-bestand van een ATI-kaart.", "This is not the BIOS file of an ATI card."), "broken": t("Dit bestand is beschadigd of niet compleet.", "This file is damaged or incomplete."),
+       "other": t("Dit bestand hoort bij een ander type kaart.", "This file belongs to another type of card."), "card": t("Deze kaart heeft geen BIOS-bestand nodig.", "This card does not need a BIOS file.")}
+class W(Gtk.Window):
+    def __init__(s):
+        super().__init__(title=t("Videokaart", "Graphics Card"), window_position=Gtk.WindowPosition.CENTER, icon_name="video-display", resizable=False); s.set_default_size(480, -1); s.connect("destroy", Gtk.main_quit); s.data = None
+        g = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=24); s.add(g); h = Gtk.Box(spacing=16); g.pack_start(h, False, False, 0)
+        i = Gtk.Image.new_from_icon_name("video-display", Gtk.IconSize.DIALOG); i.set_pixel_size(64); h.pack_start(i, False, False, 0); l = Gtk.Label(xalign=0); h.pack_start(l, True, True, 0)
+        l.set_markup("<big><b>%s</b></big>\n%s" % (GLib.markup_escape_text(name), t("3D-versnelling staat aan", "3D acceleration is on") if on else t("3D-versnelling staat uit", "3D acceleration is off")))
+        say = lambda x: g.pack_start(Gtk.Label(label=x, xalign=0, wrap=True, max_width_chars=58), False, False, 0)
+        if helps and live: say(t("Voor 3D heeft deze kaart een BIOS-bestand nodig. Installeer eerst AnodizedOS: wat je op de stick bewaart is na een herstart weg.", "This card needs a BIOS file for 3D. Install AnodizedOS first: what you save on the stick is gone after a restart."))
+        elif helps or own:
+            if helps: say(t("De Mac-versie van deze kaart mist gegevens die de driver voor 3D nodig heeft. Ze staan in het BIOS-bestand van een pc-kaart van hetzelfde type, bijvoorbeeld bewaard met GPU-Z. Dat bestand is van de maker van de kaart en zit daarom niet in AnodizedOS.",
+                  "The Mac version of this card lacks data the driver needs for 3D. They are in the BIOS file of a PC card of the same type, saved with GPU-Z for example. That file belongs to the maker of the card, so AnodizedOS does not include it."))
+            else: say(t("De Mac-versie van deze kaart mist gegevens die de driver nodig heeft. AnodizedOS heeft daar een eigen, vrij bestand voor. Zie je vonkjes of geen beeld op een tweede scherm, probeer dan het BIOS-bestand van een pc-kaart van hetzelfde type.",
+                  "The Mac version of this card lacks data the driver needs. AnodizedOS brings its own free file for that. If you see sparkles, or no picture on a second screen, try the BIOS file of a PC card of the same type."))
+            say(t("Het bestand wordt alleen gelezen. Aan de kaart zelf verandert niets.", "The file is only read. Nothing on the card itself changes."))
+            c = Gtk.FileChooserButton(title=t("Kies het BIOS-bestand", "Choose the BIOS file")); c.connect("file-set", s.chosen); g.pack_start(c, False, False, 0)
+            b = Gtk.Box(spacing=10); s.msg = Gtk.Label(xalign=0, wrap=True, max_width_chars=38); b.pack_start(s.msg, True, True, 0); s.ok = Gtk.Button(label=t("Gebruik dit bestand", "Use This File"), sensitive=False); s.ok.get_style_context().add_class("suggested-action"); s.ok.connect("clicked", s.put); b.pack_start(s.ok, False, False, 0); g.pack_start(b, False, False, 0)
+        elif chip and not on: say(t("Er is een BIOS-bestand, maar deze start gebruikt de veilige weergave. Herstart om het opnieuw te proberen.", "There is a BIOS file, but this start uses safe graphics. Restart to try again."))
+        elif not on: say(t("Deze kaart gebruikt de veilige weergave.", "This card uses safe graphics."))
+        s.show_all()
+    def chosen(s, c):
+        try: s.data = open(c.get_filename(), "rb").read(0x40001)
+        except (OSError, TypeError): s.data = b""
+        e = v.problem(s.data, dev); s.ok.set_sensitive(not e); s.msg.set_text(WHY[e] if e else t("Dit bestand past bij je kaart.", "This file fits your card."))
+    def put(s, *_):
+        if s.ok.get_name() == "restart": subprocess.Popen(["systemctl", "reboot"]); return
+        s.ok.set_sensitive(False); threading.Thread(target=lambda: GLib.idle_add(s.done, subprocess.run(["pkexec", "/usr/local/sbin/anodizedos-videobios"], input=s.data, capture_output=True)), daemon=True).start()
+    def done(s, r):
+        s.ok.set_sensitive(True)
+        if r.returncode: s.msg.set_text(WHY.get(r.stderr.decode().strip(), t("Niet gelukt.", "Failed."))); return
+        s.msg.set_text(t("Klaar. De kaart gebruikt dit bestand vanaf de volgende start. Lukt 3D dan niet, dan kiest AnodizedOS vanzelf weer de veilige weergave.", "Done. The card uses this file from the next start. If 3D fails, AnodizedOS returns to safe graphics by itself.")); s.ok.set_name("restart"); s.ok.set_label(t("Herstart", "Restart"))
+W(); Gtk.main()

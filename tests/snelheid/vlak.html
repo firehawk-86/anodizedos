@@ -1,0 +1,15 @@
+<!doctype html><meta charset=utf-8><title>vlak</title><style>body{margin:0;background:linear-gradient(120deg,#fff,#cde 40%,#fed);width:1600px;height:1500px;position:relative;overflow:hidden;font:12px sans-serif}div,img,canvas{position:absolute}</style><body><script>
+// vlak.html#N: a still page with hundreds of shadows, round corners, masks, half transparent layers and pictures; two builds must draw exactly the same (tests/vlak.sh)
+let z=+(location.hash.slice(1)||1); const R=n=>{z=(z*1103515245+12345)&0x7fffffff;return z/0x7fffffff*n}, P=a=>a[Math.floor(R(a.length))], B=document.body;
+const c=document.createElement('canvas');c.width=160;c.height=90;const g=c.getContext('2d');for(let i=0;i<60;i++){g.fillStyle=`hsla(${R(360)},80%,${30+R(50)}%,${.3+R(.7)})`;g.fillRect(R(160),R(90),R(70),R(40))} const pic=c.toDataURL();
+const rad=()=>P(['0','4px','12px','50%','30px 6px','0 20px 0 9px','18px / 7px','999px']), col=()=>`rgba(${R(255)|0},${R(255)|0},${R(255)|0},${P([.1,.3,.5,1,1])})`;
+const n=v=>P([Math.round(v),Math.round(v),v.toFixed(2)]);
+for(let i=0;i<420;i++){ const kind=i%7, e=document.createElement(kind==2?'img':'div'), s=e.style; s.left=n(R(1450))+'px'; s.top=n(R(1380))+'px'; s.width=n(P([8,30,90,160,300,700])*(.6+R(.6)))+'px'; s.height=n(P([6,20,60,90,220])*(.6+R(.6)))+'px'; s.borderRadius=rad();
+ if(kind==0||kind==1){ s.boxShadow=`${P(['','','','inset '])}${n(R(20)-10)}px ${n(R(20)-6)}px ${P([0,1,3,8,20,45])}px ${P([0,0,2,-4,10])}px ${col()}`; if(R(1)<.6) s.background=col(); }
+ else if(kind==2){ e.src=pic; if(R(1)<.4) s.opacity=.2+R(.8); if(R(1)<.3) s.boxShadow='0 4px 14px rgba(0,0,0,.4)'; }
+ else if(kind==3){ s.overflow='hidden'; const q=document.createElement('div'); q.style='left:-20px;top:-9px;width:140%;height:140%;background:linear-gradient('+(R(360)|0)+'deg,'+col()+','+col()+')'; e.append(q); q.append('Tekst in een rond vak '.repeat(9)); }
+ else if(kind==4){ s.background=col(); s.border=P([1,2,5])+'px '+P(['solid','dashed','double'])+' '+col(); s.opacity=P([1,.7,.35]); }
+ else if(kind==5){ s.background=`radial-gradient(${col()},${col()})`; s.overflow='hidden'; s.transform=P(['none','none','scale(1.3)','rotate(8deg)','scale(-1,1)']); s.boxShadow='0 2px 9px '+col(); }
+ else { s.clipPath=P(['none','inset(3px round 11px)','none']); s.background=col(); s.backdropFilter=R(1)<.1?'blur(4px)':''; e.append('AnodizedOS '+i); s.filter=R(1)<.15?'drop-shadow(3px 4px 5px #0008)':''; }
+ B.append(e); }
+</script>

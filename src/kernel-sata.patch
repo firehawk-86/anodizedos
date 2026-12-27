@@ -1,0 +1,249 @@
+--- a/drivers/ata/sata_svw.c
++++ b/drivers/ata/sata_svw.c
+@@ -42,6 +42,7 @@
+ 	K2_FLAG_SATA_8_PORTS		= (1 << 24),
+ 	K2_FLAG_NO_ATAPI_DMA		= (1 << 25),
+ 	K2_FLAG_BAR_POS_3			= (1 << 26),
++	K2_FLAG_APPLE			= (1 << 27),
+ 
+ 	/* Taskfile registers offsets */
+ 	K2_SATA_TF_CMD_OFFSET		= 0x00,
+@@ -68,6 +69,18 @@
+ 	K2_SATA_SICR2_OFFSET		= 0x84,
+ 	K2_SATA_SIM_OFFSET		= 0x88,
+ 
++	/* Access to the PHY registers of all ports, in the first port only */
++	K2_SATA_MDIO_OFFSET		= 0x8c,
++	K2_MDIO_WRITE			= 0x2000,
++	K2_MDIO_READ			= 0x4000,
++	K2_MDIO_READY			= 0x8000,
++	K2_PHY_CTRL			= 4,
++	K2_PHY_CTRL_RESET		= 0x0008,
++
++	/* SControl as Mac OS X writes it while it brings up a link */
++	K2_SCONTROL_UP			= 0xc0,
++	K2_LINK_TRIES			= 4,
++
+ 	/* Port stride */
+ 	K2_SATA_PORT_OFFSET		= 0x100,
+ 
+@@ -75,6 +88,7 @@
+ 	chip_svw8			= 1,
+ 	chip_svw42			= 2,	/* bar 3 */
+ 	chip_svw43			= 3,	/* bar 5 */
++	chip_k2				= 4,	/* Apple */
+ };
+ 
+ static u8 k2_stat_check_status(struct ata_port *ap);
+@@ -139,11 +153,96 @@
+ 	return ata_sff_softreset(link, class, deadline);
+ }
+ 
++static int k2_mdio(void __iomem *mmio, u32 cmd, u16 *val)
++{
++	u32 v;
++	int i;
++
++	writel(cmd, mmio + K2_SATA_MDIO_OFFSET);
++	for (i = 0; i < 100; i++) {
++		v = readl(mmio + K2_SATA_MDIO_OFFSET);
++		if (v & K2_MDIO_READY) {
++			if (val)
++				*val = v >> 16;
++			return 0;
++		}
++		udelay(100);
++	}
++	return -ETIMEDOUT;
++}
++
++/*
++ * Reset the PHYs of all ports, as Mac OS X does when the machine wakes up.
++ * Only allowed while no port has a link.
++ */
++static int k2_phy_reset(struct ata_host *host)
++{
++	void __iomem *mmio = host->ports[0]->ioaddr.cmd_addr;
++	u16 ctrl;
++	int i;
++
++	for (i = 0; i < host->n_ports; i++) {
++		struct ata_port *ap = host->ports[i];
++
++		if (!ata_port_is_dummy(ap) &&
++		    (readl(ap->ioaddr.scr_addr) & 0xf) == 3)
++			return -EBUSY;
++	}
++
++	if (k2_mdio(mmio, K2_MDIO_READ | K2_PHY_CTRL, &ctrl))
++		return -EIO;
++	ctrl &= ~K2_PHY_CTRL_RESET;
++	if (k2_mdio(mmio, (u32)(ctrl | K2_PHY_CTRL_RESET) << 16 |
++		    K2_MDIO_WRITE | K2_PHY_CTRL, NULL))
++		return -EIO;
++	udelay(200);
++	if (k2_mdio(mmio, (u32)ctrl << 16 | K2_MDIO_WRITE | K2_PHY_CTRL, NULL))
++		return -EIO;
++	udelay(250);
++	msleep(10);
++	return 0;
++}
++
++/*
++ * A drive is there (bit 0 of SStatus) but the PHYs do not agree: seen with a
++ * SATA 6 Gbit/s SSD in a PowerMac11,2. The regular reset does not help then.
++ */
++static bool k2_revive_link(struct ata_link *link, unsigned long deadline)
++{
++	void __iomem *scr = link->ap->ioaddr.scr_addr;
++	int try, i;
++
++	for (try = 1; try <= K2_LINK_TRIES; try++) {
++		if (time_after(jiffies, deadline))
++			break;
++		/* another port in use: try without the PHY reset */
++		if (k2_phy_reset(link->ap->host) == -EIO)
++			break;
++		writel(0xffffffff, scr + 4);
++		writel(K2_SCONTROL_UP | 1, scr + 8);
++		readl(scr + 8);
++		udelay(100);
++		writel(K2_SCONTROL_UP, scr + 8);
++		for (i = 0; i < 30; i++) {
++			if ((readl(scr) & 0xf) == 3) {
++				ata_link_info(link, "link up after PHY reset %d\n",
++					      try);
++				writel(0xffffffff, scr + 4);
++				return true;
++			}
++			ata_msleep(link->ap, 10);
++		}
++	}
++	return false;
++}
++
+ static int k2_sata_hardreset(struct ata_link *link,
+ 			     unsigned int *class, unsigned long deadline)
+ {
+ 	u8 dmactl;
+ 	void __iomem *mmio = link->ap->ioaddr.bmdma_addr;
++	u32 sstatus;
++	int rc;
+ 
+ 	dmactl = readb(mmio + ATA_DMA_CMD);
+ 
+@@ -153,7 +252,19 @@
+ 		writeb(dmactl, mmio + ATA_DMA_CMD);
+ 	}
+ 
+-	return sata_sff_hardreset(link, class, deadline);
++	rc = sata_sff_hardreset(link, class, deadline);
++
++	sstatus = readl(link->ap->ioaddr.scr_addr);
++	if (link->ap->flags & K2_FLAG_APPLE && (sstatus & 1) &&
++	    (sstatus & 0xf) != 3) {
++		if (k2_revive_link(link, deadline))
++			return -EAGAIN;	/* follow with a soft reset */
++		/* report "link down" now instead of a minute of retries */
++		*class = ATA_DEV_NONE;
++		return 0;
++	}
++
++	return rc;
+ }
+ 
+ static void k2_sata_tf_load(struct ata_port *ap, const struct ata_taskfile *tf)
+@@ -386,6 +497,15 @@
+ 		.udma_mask	= ATA_UDMA6,
+ 		.port_ops	= &k2_sata_ops,
+ 	},
++	/* chip_k2 */
++	{
++		.flags		= ATA_FLAG_SATA | K2_FLAG_NO_ATAPI_DMA |
++				  K2_FLAG_APPLE,
++		.pio_mask	= ATA_PIO4,
++		.mwdma_mask	= ATA_MWDMA2,
++		.udma_mask	= ATA_UDMA6,
++		.port_ops	= &k2_sata_ops,
++	},
+ };
+ 
+ static void k2_sata_setup_port(struct ata_ioports *port, void __iomem *base)
+@@ -408,6 +528,25 @@
+ }
+ 
+ 
++/* Does the firmware know this port? Machines have two of the four at most. */
++static bool k2_port_wired(struct pci_dev *pdev, int port)
++{
++	struct device_node *np = pci_device_to_OF_node(pdev), *child;
++	bool any = false;
++	u64 reg;
++
++	for_each_child_of_node(np, child) {
++		if (of_property_read_reg(child, 0, &reg, NULL))
++			continue;
++		any = true;
++		if (reg == port) {
++			of_node_put(child);
++			return true;
++		}
++	}
++	return !any;
++}
++
+ static int k2_sata_init_one(struct pci_dev *pdev, const struct pci_device_id *ent)
+ {
+ 	const struct ata_port_info *ppi[] =
+@@ -471,22 +610,33 @@
+ 
+ 		ata_port_pbar_desc(ap, 5, -1, "mmio");
+ 		ata_port_pbar_desc(ap, 5, offset, "port");
++
++		/* saves a second of waiting at boot for each */
++		if (ppi[0]->flags & K2_FLAG_APPLE && !k2_port_wired(pdev, i))
++			ap->ops = &ata_dummy_port_ops;
+ 	}
+ 
+ 	rc = dma_set_mask_and_coherent(&pdev->dev, ATA_DMA_MASK);
+ 	if (rc)
+ 		return rc;
+ 
+-	/* Clear a magic bit in SCR1 according to Darwin, those help
+-	 * some funky seagate drives (though so far, those were already
+-	 * set by the firmware on the machines I had access to)
+-	 */
+-	writel(readl(mmio_base + K2_SATA_SICR1_OFFSET) & ~0x00040000,
+-	       mmio_base + K2_SATA_SICR1_OFFSET);
++	for (i = 0; i < host->n_ports; i++) {
++		void __iomem *base = mmio_base + i * K2_SATA_PORT_OFFSET;
+ 
+-	/* Clear SATA error & interrupts we don't use */
+-	writel(0xffffffff, mmio_base + K2_SATA_SCR_ERROR_OFFSET);
+-	writel(0x0, mmio_base + K2_SATA_SIM_OFFSET);
++		if (ata_port_is_dummy(host->ports[i]))
++			continue;
++
++		/* Clear a magic bit in SCR1 according to Darwin, those help
++		 * some funky seagate drives (though so far, those were already
++		 * set by the firmware on the machines I had access to)
++		 */
++		writel(readl(base + K2_SATA_SICR1_OFFSET) & ~0x00040000,
++		       base + K2_SATA_SICR1_OFFSET);
++
++		/* Clear SATA error & interrupts we don't use */
++		writel(0xffffffff, base + K2_SATA_SCR_ERROR_OFFSET);
++		writel(0x0, base + K2_SATA_SIM_OFFSET);
++	}
+ 
+ 	pci_set_master(pdev);
+ 	return ata_host_activate(host, pdev->irq, ata_bmdma_interrupt,
+@@ -500,7 +650,7 @@
+  * controller
+  * */
+ static const struct pci_device_id k2_sata_pci_tbl[] = {
+-	{ PCI_VDEVICE(SERVERWORKS, 0x0240), .driver_data = chip_svw4 },
++	{ PCI_VDEVICE(SERVERWORKS, 0x0240), .driver_data = chip_k2 },
+ 	{ PCI_VDEVICE(SERVERWORKS, 0x0241), .driver_data = chip_svw8 },
+ 	{ PCI_VDEVICE(SERVERWORKS, 0x0242), .driver_data = chip_svw4 },
+ 	{ PCI_VDEVICE(SERVERWORKS, 0x024a), .driver_data = chip_svw4 },

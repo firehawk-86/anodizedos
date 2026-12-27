@@ -1,0 +1,36 @@
+#!/usr/bin/python3
+"""Over deze Mac"""
+import sys; sys.path.insert(0, "/usr/share/anodizedos"); import licht   # first: a quicker gi
+import gi, os, re, subprocess
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gtk, Gdk, GLib
+import os as _o
+L = (_o.environ.get("LC_ALL") or _o.environ.get("LC_MESSAGES") or _o.environ.get("LANG") or "nl")[:2] != "nl"
+t = lambda nl, en: en if L else nl
+rd = lambda f: open(f, "rb").read().decode("utf-8", "replace").strip("\0\n ") if os.path.exists(f) else ""
+def info():
+    m = rd("/proc/device-tree/model") or "Power Mac"; c = rd("/proc/cpuinfo"); n = len(re.findall(r"^processor\s*:", c, re.M)) or 1
+    cpu = (re.search(r"^cpu\s*:\s*([^,\n]+)", c, re.M) or [0, "PowerPC"])[1].strip(); mhz = float((re.search(r"^clock\s*:\s*([\d.]+)", c, re.M) or [0, "0"])[1])
+    g5 = cpu.startswith("PPC970"); names = {"PowerMac11,2": t("Power Mac G5 (eind 2005)", "Power Mac G5 (Late 2005)"), "PowerMac7,2": "Power Mac G5", "PowerMac7,3": "Power Mac G5", "PowerMac9,1": t("Power Mac G5 (eind 2004)", "Power Mac G5 (Late 2004)"), "PowerMac8,1": "iMac G5", "PowerMac8,2": "iMac G5", "PowerMac12,1": "iMac G5 (iSight)", "RackMac3,1": "Xserve G5"}
+    mem = int(re.search(r"MemTotal:\s*(\d+)", rd("/proc/meminfo"))[1]) / 1048576; gb = min((x for x in (.5, 1, 1.5, 2, 2.5, 3, 4, 4.5, 5, 6, 7, 8, 8.5, 9, 10, 12, 14, 16) if x >= mem), default=mem)
+    r = rd(f"/run/user/{os.getuid()}/anodizedos-renderer"); gpu = ""
+    try: gpu = next((re.sub(r".*: ", "", l) for l in subprocess.run(["lspci"], capture_output=True, text=True).stdout.splitlines() if re.search("VGA|Display", l)), "")
+    except OSError: pass
+    b = re.search(r"\[(.*?)\]", gpu); gpu = (("ATI " if "ATI" in gpu else "") + b[1] if b and not b[1].startswith("AMD") else (re.findall(r"\[(.*?)\]", gpu) or [gpu])[-1]) or t("onbekend", "unknown")
+    if "724b" in subprocess.run(["lspci", "-n"], capture_output=True, text=True).stdout: gpu = "ATI Radeon X1900"
+    s = os.statvfs("/"); d = f"{s.f_bavail * s.f_frsize / 1e9:.0f} GB {t("vrij van", "free of")} {s.f_blocks * s.f_frsize / 1e9:.0f} GB"
+    o = dict(re.findall(r'^(\w+)="?(.*?)"?$', rd("/etc/os-release"), re.M))
+    return names.get(m, "Power Mac"), [("Processor", (f"{n} × " if n > 1 else "") + (f"{mhz/1000:.1f} GHz ".replace(".", t(",", ".")) if mhz else "") + ("PowerPC G5" if g5 else cpu)), (t("Geheugen", "Memory"), f"{gb:g} GB".replace(".", t(",", "."))), (t("Grafisch", "Graphics"), gpu), (t("3D-versnelling", "3D acceleration"), t("Aan", "On") if r and "llvmpipe" not in r and "softpipe" not in r else t("Uit (veilig beeld)", "Off (safe graphics)")), (t("Opslag", "Storage"), d), ("AnodizedOS", f"{o.get('VERSION_ID', '')}, kernel {os.uname().release.split('-')[0]}")]
+class W(Gtk.Window):
+    def __init__(s):
+        super().__init__(title="", resizable=False, window_position=Gtk.WindowPosition.CENTER, icon_name="anodizedos"); s.set_default_size(320, 460); s.connect("destroy", Gtk.main_quit)
+        s.connect("key-press-event", lambda w, e: w.destroy() if e.keyval == Gdk.KEY_Escape else None); name, rows = info()
+        v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, margin=28, margin_top=20); s.add(v)
+        i = Gtk.Image.new_from_icon_name("anodizedos", Gtk.IconSize.DIALOG); i.set_pixel_size(128); v.pack_start(i, False, False, 8)
+        l = Gtk.Label(); l.set_markup(f'<span size="x-large" weight="bold">{name}</span>'); v.pack_start(l, False, False, 0)
+        m = Gtk.Label(); m.set_markup(f'<span alpha="60%" size="small">{rd("/proc/device-tree/model")}</span>'); v.pack_start(m, False, False, 0)
+        g = Gtk.Grid(row_spacing=5, column_spacing=10, halign=Gtk.Align.CENTER, margin_top=18, margin_bottom=20); v.pack_start(g, False, False, 0)
+        for y, (k, val) in enumerate(rows):
+            a = Gtk.Label(xalign=1); a.set_markup(f'<span weight="medium">{k}</span>'); b = Gtk.Label(xalign=0, wrap=True, max_width_chars=26, selectable=True, can_focus=False); b.set_markup(f'<span alpha="70%">{GLib.markup_escape_text(val)}</span>'); g.attach(a, 0, y, 1, 1); g.attach(b, 1, y, 1, 1)
+        b = Gtk.Button(label=t("Meer info…", "More Info…"), halign=Gtk.Align.CENTER); b.connect("clicked", lambda *_: subprocess.Popen(["xfce4-terminal", "--title=" + t("Meer info", "More Info"), "--hide-scrollbar", "--geometry=102x24", "-x", "bash", "-c", "clear; fastfetch; read -rsn1"])); v.pack_start(b, False, False, 0); s.show_all()
+W(); Gtk.main()
