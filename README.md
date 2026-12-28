@@ -5,7 +5,7 @@
 
 <picture>
 <source media="(prefers-color-scheme: light)" srcset="schermen/bureau-licht.jpg">
-<img src="schermen/bureau.jpg" alt="The AnodizedOS desktop on a real Power Mac G5: the browser Anode and a file window on perforated metal, the menu bar with meters, and the dock">
+<img src="schermen/bureau.jpg" alt="The AnodizedOS desktop on a real Power Mac G5: the browser Anode and About This Mac, with the cat and the red panda of this Mac as the wallpaper, the menu bar with meters, and the dock">
 </picture>
 
 > [!NOTE]
