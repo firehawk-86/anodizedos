@@ -1,6 +1,6 @@
 # Which Macs and which graphics cards
 
-Two machines have really run AnodizedOS: a Power Mac G5 Dual Core 2.0 (Late 2005), with a Radeon X1900 and a GeForce 6600 LE, and a Quad 2.5 with a GeForce 6600, that one at half speed only. For everything else this page says what the software contains, not what has been seen. **If you try one of the others, please report it**, also when it simply works: *Create Report* in the menu collects the facts.
+Two machines have really run AnodizedOS: a Power Mac G5 Dual Core 2.0 (Late 2005), with a Radeon X1900 and a GeForce 6600 LE, and a Quad 2.5 with a GeForce 6600, that one at half speed: at full speed it froze under heavy work. For everything else this page says what the software contains, not what has been seen. **If you try one of the others, please report it**, also when it simply works: *Create Report* in the menu collects the facts.
 
 ## Macs
 All of them have the same 64-bit processor family, and the kernel has the drivers for each: disks, network, sound, fans and processor speed.
@@ -23,7 +23,7 @@ All of them have the same 64-bit processor family, and the kernel has the driver
 
 **Listen to the fans.** On a Mac that has not been tested: do they become and stay loud, or does the Mac get hot while they stay silent? Switch it off and report it.
 
-**A Quad** is cooled with liquid, and after twenty years that cooling is often worn out. AnodizedOS runs at full speed. Does yours get hot? This keeps it at half speed until the next restart: `sudo modprobe cpufreq_powersave`, then `echo powersave | sudo tee /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor`. On our Quad all four cores then stayed below 80 °C under full load. The meters in the bar show the temperature.
+**A Quad** is cooled with liquid, and after twenty years that cooling is often worn out. AnodizedOS runs at full speed. Does yours get hot? This keeps it at half speed until the next restart: `sudo modprobe cpufreq_powersave`, then `echo powersave | sudo tee /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor`. On our Quad, with worn out cooling, all four cores then stayed below 80 °C under full load. At full speed it froze within seconds of heavy work, as it has done under Mac OS X too. A Quad with good cooling has not been tried. The meters in the bar show the temperature.
 
 ## Graphics cards
 "3D" means the desktop, films and the browser are drawn by the card. Without it everything works, but slower.
