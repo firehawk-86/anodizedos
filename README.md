@@ -93,7 +93,7 @@ Debian runs on a G5, but is not tuned for one. These are our main changes, measu
 <summary><b>Kernel and graphics:</b> 3D on a card that Linux could not use</summary>
 
 - **3D on the Radeon X1900 for the Mac.** Apple's firmware never starts the 3D part of this card, and the card has no tables that Linux can read. Our kernel does the first. For the second we wrote a free video BIOS from AMD's public documents. Nothing is written to the card.
-- **Doom 3 is playable** at 1920x1200: 39 to 41 pictures a second while walking through the demo, 28 to 29 standing still at the start of the level. *Programs and Updates* installs it and fetches the free demo, or takes over the game you own.
+- **Doom 3 runs** at 1920x1200: about 27 pictures a second while walking through the demo and 22 standing still, at high quality with shadows. At its first start the game picks *Ultra*, which is far too heavy for this card (9 to 14): choose *High Quality* in its settings. The 39 to 41 we gave here before was measured without shadows. In 1.1.27 some textures show coloured noise on Radeon cards; the repair is ready for the next version. *Programs and Updates* installs the game and fetches the free demo, or takes over the game you own.
 - **The fan of the X1900 follows the temperature** of the card, where it would otherwise run at full speed: about 2000 turns a minute at rest, 2900 after four minutes of 3D (58 °C).
 - *Safe graphics* has the right colours and is fast. Linux took these cards for a much older kind.
 - **Films without tearing on the GeForce 6600 LE**, also on the full screen: two repairs of ours, in the kernel and in the graphics driver. Since 1.0.26 the stripes at the start and at the login screen are gone too.
