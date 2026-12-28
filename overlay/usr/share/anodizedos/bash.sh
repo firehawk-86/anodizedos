@@ -18,11 +18,11 @@ __ao_prompt() {
 }
 PROMPT_DIRTRIM=3; PROMPT_COMMAND=__ao_prompt; trap __ao_start DEBUG
 __ao_groet() {
- local s k R d=/usr/share/anodizedos; . $d/weetje.sh; IFS= read -rd '' s < $d/begroeting.jsonc; s=${s#*$'\n'}   # without the comment on line 1, fastfetch does not take it from its input
- for k in mac koeling leeftijd; do
+ local s k R TV TK TN TM TD TZ d=/usr/share/anodizedos; . $d/weetje.sh; . $d/team.sh; IFS= read -rd '' s < $d/begroeting.jsonc; s=${s#*$'\n'}   # without the comment on line 1, fastfetch does not take it from its input
+ for k in mac koeling leeftijd vechter maat; do
   __ao_weetje $k; if [ -n "$R" ]; then s=${s//"<$k>"/$R}; elif [ $k = mac ]; then s=${s/' from <mac>'/}; else R=${s#*"<$k>"}; s=${s%"<$k>"*}; s=${s%$'\n'*}$'\n'${R#*$'\n'}; fi
  done
- fastfetch -c - <<< "$s" 2>/dev/null; unset -f __ao_weetje __ao_nu; unset __ao_b __ao_u
+ fastfetch -c - <<< "$s" 2>/dev/null; unset -f __ao_weetje __ao_nu __ao_team __ao_kaart; unset __ao_b __ao_u
 }
 # the greeting: in a new terminal window only, not over ssh, not in a shell inside a shell, not in a narrow window
-if [ -z "$SSH_CONNECTION" ] && [ ! -e ~/.hushlogin ] && { read -r __ao_p < /proc/$PPID/comm; } 2>/dev/null && [ "$__ao_p" = xfce4-terminal ] && [ "$(tput cols)" -ge 80 ]; then __ao_groet; fi; unset __ao_p; unset -f __ao_groet
+if [ -z "$SSH_CONNECTION" ] && [ ! -e ~/.hushlogin ] && { read -r __ao_p < /proc/$PPID/comm; } 2>/dev/null && [ "$__ao_p" = xfce4-terminal ] && __ao_smal=$(tput cols) && [ "$__ao_smal" -ge 80 ]; then [ "$__ao_smal" -lt 90 ] || __ao_smal=; __ao_groet; fi; unset __ao_p __ao_smal; unset -f __ao_groet

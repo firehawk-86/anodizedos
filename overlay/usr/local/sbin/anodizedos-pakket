@@ -57,7 +57,10 @@ if k in ("zet", "weg", "bijwerken"):
     except OSError: pass
 if k in ("zet", "weg", "bijwerken"): subprocess.run(["dpkg", "--configure", "-a"], env=ENV, stdin=subprocess.DEVNULL, capture_output=True)
 if os.path.exists(LOG) and os.path.getsize(LOG) > 1 << 20: os.replace(LOG, LOG + ".1")
-if k == "lijst": apt("update")
+if k == "lijst":
+    apt("update")
+    try: os.makedirs("/var/lib/anodizedos", exist_ok=True); open("/var/lib/anodizedos/gekeken", "w").close()   # "last checked" in the window; updates-kijk goes by it too
+    except OSError: pass
 elif k == "bijwerken":
     if live: stop("live")
     ruimte("--with-new-pkgs", "upgrade"); apt("--with-new-pkgs", "upgrade")

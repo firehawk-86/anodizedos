@@ -21,14 +21,26 @@ for k, label in (("licht", t("Licht", "Light")), ("donker", t("Donker", "Dark"))
     e = Gtk.EventBox(); e.add(preview(k)); e.connect("button-press-event", lambda w, ev, r=r: r.set_active(True)); v.pack_start(e, False, False, 0); v.pack_start(r, False, False, 0); row.pack_start(v, False, False, 0)
     if k == mode: r.set_active(True)
     r.connect("toggled", lambda r, k=k: r.get_active() and run(k))
-l = Gtk.Label(xalign=0); l.set_markup(t("<b>Achtergrond</b>  <small>geldt voor de stand die nu actief is</small>", "<b>Wallpaper</b>  <small>for the appearance that is active now</small>")); box.pack_start(l, False, False, 0)
+l = Gtk.Label(xalign=0); l.set_markup(t("<b>Achtergrond</b>  <small>geldt voor de stand die nu actief is</small>", "<b>Wallpaper</b>  <small>for the appearance that is active now</small>")); kop = Gtk.Box(); kop.pack_start(l, True, True, 0); box.pack_start(kop, False, False, 0)
+try: import team; heeft = bool(team.wie(True)[0])   # the figures of the G5 family (anodizedos-team)
+except Exception as e: team = None; heeft = False; print("no figures:", e, file=sys.stderr)
+if heeft: vk = Gtk.CheckButton(label=t("G5-team tonen", "Show the G5 team"), active=team.aan(), tooltip_text=t("De figuren bij je processor en videokaart: in de terminal, bij Over deze Mac en als achtergrond", "The figures of your processor and graphics card: in the terminal, in About This Mac and as wallpaper")); kop.pack_end(vk, False, False, 0)
 sw = Gtk.ScrolledWindow(); fb = Gtk.FlowBox(max_children_per_line=4, selection_mode=Gtk.SelectionMode.NONE, column_spacing=8, row_spacing=8); sw.add(fb); box.pack_start(sw, True, True, 0)
 OWN = ("Folded", "Close-Up", "Samples", "Edge", "Lit", "Perforated"); rank = lambda f: next((i for i, n in enumerate(OWN) if os.path.basename(f).startswith(n + "-")), len(OWN))
-files = sorted(glob.glob("/usr/share/backgrounds/anodizedos/*.jpg") + glob.glob(os.path.join(GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_PICTURES) or "/nonexistent", "*", "*.[jp][pn]g")), key=lambda f: (rank(f), f))   # our own first
+def lijst():
+  met = bool(team) and (vk.get_active() if heeft else team.aan()); paar = sorted(glob.glob(os.path.join(GLib.get_user_data_dir(), "anodizedos", "team", "*.jpg")), key=os.path.getmtime, reverse=True) if met else []; groep = sorted(glob.glob(team.D + "muur/*.jpg")) if met else []   # the pair of this Mac in front, the group portraits behind ours
+  return paar + sorted(glob.glob("/usr/share/backgrounds/anodizedos/*.jpg") + groep + glob.glob(os.path.join(GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_PICTURES) or "/nonexistent", "*", "*.[jp][pn]g")), key=lambda f: (rank(f), f))   # our own first
 def load():
-    for f in files:
+    for f in lijst():
         try: p = GdkPixbuf.Pixbuf.new_from_file_at_scale(f, 128, 80, True)
         except GLib.Error: continue
         b = Gtk.Button(relief=Gtk.ReliefStyle.NONE, tooltip_text=os.path.basename(f)[:-4].replace("-", " ")); b.add(Gtk.Image.new_from_pixbuf(p)); b.connect("clicked", lambda b, f=f: run("achtergrond", f)); fb.add(b); b.show_all(); yield True
     yield False
-g = load(); GLib.idle_add(lambda: next(g, False)); win.show_all(); Gtk.main()
+def vul(*_):
+    global g; [c.destroy() for c in fb.get_children()]; g = h = load(); GLib.idle_add(lambda: h is g and next(h, False))
+def om(k): subprocess.Popen(["anodizedos-team", "aan" if k.get_active() else "uit"]); vul()
+if heeft: vk.connect("toggled", om)
+onder = Gtk.Box(spacing=8); box.pack_end(onder, False, False, 0)
+for l, c in ((t("Balk indelen…", "Arrange the bar…"), "/usr/local/bin/anodizedos-balk"), (t("Pictogrammen op het bureaublad…", "Icons on the desktop…"), "/usr/bin/xfdesktop-settings")):
+  if os.access(c, os.X_OK): ic = Gtk.Button(label=l); ic.connect("clicked", lambda _, c=c: subprocess.Popen([c])); onder.pack_start(ic, False, False, 0)
+vul(); win.show_all(); Gtk.main()

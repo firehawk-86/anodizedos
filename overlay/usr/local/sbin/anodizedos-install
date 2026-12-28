@@ -59,6 +59,7 @@ def antwoorden(a):
         except ValueError: continue
         for k in ("user", "fullname", "host", "lang", "keymap", "timezone", "look"): setattr(a, k, str(g.get(k, getattr(a, k))))
         for k in ("autologin", "ssh"): setattr(a, k, bool(g.get(k)))
+        a.team = bool(g.get("team", True))
         f = fout(a, str(g.get("password", "")))
         if not f: return g["password"]
         print("!" + (f if lang == "nl" else EN.get(f, f)), flush=True)
@@ -147,7 +148,7 @@ def vullen(a, sq, b, s, r, pw):
     os.path.lexists(T + "/etc/localtime") and os.remove(T + "/etc/localtime"); os.symlink("/usr/share/zoneinfo/" + a.timezone, T + "/etc/localtime"); w("/etc/timezone", a.timezone + "\n"); sh("/usr/local/sbin/anodizedos-zet-taal", a.lang, T)
     k = (a.keymap + ":").split(":"); w("/etc/default/keyboard", f'XKBMODEL="pc105"\nXKBLAYOUT="{k[0]}"\nXKBVARIANT="{k[1]}"\nXKBOPTIONS="altwin:ctrl_win"\nBACKSPACE="guess"\n')
     c("useradd", "-m", "-s", "/bin/bash", "-c", a.fullname or a.user, "-G", "sudo,audio,video,render,plugdev,netdev,cdrom,lpadmin,bluetooth,input", a.user); c("chpasswd", inp=f"{a.user}:{pw}\n")
-    h = f"/home/{a.user}/.config"; c("install", "-d", "-m700", "-o", a.user, "-g", a.user, h); c("install", "-d", "-o", a.user, "-g", a.user, h + "/anodizedos"); w(h + "/anodizedos/uiterlijk", a.look + "\n"); c("chown", f"{a.user}:{a.user}", h + "/anodizedos/uiterlijk")   # read by anodizedos-uiterlijk and the login screen
+    h = f"/home/{a.user}/.config"; c("install", "-d", "-m700", "-o", a.user, "-g", a.user, h); c("install", "-d", "-o", a.user, "-g", a.user, h + "/anodizedos"); w(h + "/anodizedos/uiterlijk", a.look + "\n"); w(h + "/anodizedos/team-keuze", "aan\n" if a.team else "uit\n"); c("chown", f"{a.user}:{a.user}", h + "/anodizedos/uiterlijk", h + "/anodizedos/team-keuze")   # read by anodizedos-uiterlijk and the login screen
     if a.look == "donker":   # also where a new user starts: the dock and the bar come before the user's own settings are read
         for f in ("dconf/db/local.d/00-anodizedos", *("xdg/xfce4/xfconf/xfce-perchannel-xml/" + n + ".xml" for n in ("xsettings", "xfwm4"))):
             f = f"{T}/etc/{f}"; t = open(f).read().replace("WhiteSur-Light", "WhiteSur-Dark").replace("AnodizedOS-Light", "AnodizedOS-Dark").replace("AnodizedOS-light", "AnodizedOS-dark"); open(f, "w").write(t)
@@ -173,7 +174,7 @@ def nvram(disk, boot):
         else: print("let op: Open Firmware-pad niet gevonden, gebruik de Option-toets")
     except OSError as e: print("let op:", e)
 if __name__ == "__main__":
-    p = argparse.ArgumentParser(); p.add_argument("--list", action="store_true"); p.add_argument("--disk"); p.add_argument("--id", default="", help="the id from --list: refuse when it is another disk by now"); p.add_argument("--user", default=""); p.add_argument("--fullname", default=""); p.add_argument("--host", default="powermac"); p.add_argument("--lang", choices=LANGS, default="en_US.UTF-8"); p.add_argument("--keymap", default="us"); p.add_argument("--timezone", default="Europe/Amsterdam"); p.add_argument("--password-stdin", action="store_true"); p.add_argument("--later", action="store_true", help="the answers come later, as JSON on the input"); p.add_argument("--look", choices=LOOKS, default="auto"); p.add_argument("--autologin", action="store_true"); p.add_argument("--ssh", action="store_true"); p.add_argument("--yes", action="store_true"); p.add_argument("--image", action="store_true"); a = p.parse_args()
+    p = argparse.ArgumentParser(); p.add_argument("--list", action="store_true"); p.add_argument("--disk"); p.add_argument("--id", default="", help="the id from --list: refuse when it is another disk by now"); p.add_argument("--user", default=""); p.add_argument("--fullname", default=""); p.add_argument("--host", default="powermac"); p.add_argument("--lang", choices=LANGS, default="en_US.UTF-8"); p.add_argument("--keymap", default="us"); p.add_argument("--timezone", default="Europe/Amsterdam"); p.add_argument("--password-stdin", action="store_true"); p.add_argument("--no-team", dest="team", action="store_false", help="without the figures of the G5 family"); p.add_argument("--later", action="store_true", help="the answers come later, as JSON on the input"); p.add_argument("--look", choices=LOOKS, default="auto"); p.add_argument("--autologin", action="store_true"); p.add_argument("--ssh", action="store_true"); p.add_argument("--yes", action="store_true"); p.add_argument("--image", action="store_true"); a = p.parse_args()
     if a.list or not a.disk: print(json.dumps(disks(), indent=1)); sys.exit()
     if os.geteuid(): raise SystemExit("start dit als root")
     if not a.yes: raise SystemExit(f"Dit wist {a.disk} volledig. Voeg --yes toe als dat de bedoeling is.")

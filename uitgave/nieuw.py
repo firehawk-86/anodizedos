@@ -56,6 +56,11 @@ def ffmpeg(wij, snel, later):   # the older series that Anode needs; the players
     n = max(re.findall(r"ffmpeg-(" + re.escape(reeks) + r"(?:\.\d+)?)\.tar\.xz\"", open(haal("ffmpeg.html", "https://ffmpeg.org/releases/")).read()), key=getallen)
     if getallen(n) > getallen(v): snel["ffmpeg-anode"] = f"FFmpeg {n} is uit; de video in Anode gebruikt nog {v}"
     return f"FFmpeg in Anode {v}"
+def tailscale(wij, snel, later):   # optional, but it listens to the network: every release needs a build of our own
+    import glob
+    v = max((re.search(r"_([\d.]+)-", f)[1] for f in glob.glob(HIER + "/build/los/anodizedos-tailscale_*.deb")), key=getallen); n = json.load(open(haal("tailscale.json", "https://api.github.com/repos/tailscale/tailscale/releases/latest")))["tag_name"].lstrip("v")
+    if getallen(n) > getallen(v): snel["tailscale"] = f"Tailscale {n} is uit, ons pakket heeft {v}"
+    return f"Tailscale {v}"
 def debian(wij, snel, later):
     nu, bron = {}, {}   # newest version of every package, and of the source it was built from
     for deel in ("sid", "unreleased"):
@@ -97,10 +102,10 @@ if "--kort" in sys.argv and time.time() - oud.get("goed", 0) < float(sys.argv[sy
 os.makedirs(C, exist_ok=True); os.makedirs(os.path.dirname(S), exist_ok=True)
 F = max(glob.glob(HIER + "/build/goed-*/stand.tsv"), key=lambda f: os.path.getmtime(os.path.dirname(f) + "/SHA256SUMS")); L = [l.rstrip("\n").split("\t") for l in open(F)]; datum = L[0][1]; wij = L[1:]
 snel, later, regel, fout = {}, {}, [], {}
-for f in (anode, kernel, ffmpeg, debian):
+for f in (anode, kernel, ffmpeg, tailscale, debian):
     try: regel.append(f(wij, snel, later))
     except Exception as e:   # one source that does not answer must not hide the others: keep what was known of it
-        fout[f.__name__] = f"{type(e).__name__}: {e}"[:200]; P = {"debian": ("eigen-", "lek-"), "anode": ("anode",), "kernel": ("kernel",), "ffmpeg": ("ffmpeg-",)}[f.__name__]; snel.update({k: v for k, v in oud.get("snel", {}).items() if k.startswith(P)})
+        fout[f.__name__] = f"{type(e).__name__}: {e}"[:200]; P = {"debian": ("eigen-", "lek-"), "anode": ("anode",), "kernel": ("kernel",), "ffmpeg": ("ffmpeg-",), "tailscale": ("tailscale",)}[f.__name__]; snel.update({k: v for k, v in oud.get("snel", {}).items() if k.startswith(P)})
 snel = dict(sorted(snel.items(), key=lambda x: not x[1].startswith("Beveiliging")))
 nu = {"tijd": time.time(), "goed": oud.get("goed", 0) if fout else time.time(), "image": os.path.basename(os.path.dirname(F)), "wij": ", ".join(regel), "snel": snel, "later": later, "fout": fout}
 json.dump(nu, open(S + ".nieuw", "w"), ensure_ascii=False, indent=1); os.replace(S + ".nieuw", S)

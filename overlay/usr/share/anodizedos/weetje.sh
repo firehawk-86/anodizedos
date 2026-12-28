@@ -1,8 +1,14 @@
 #!/bin/sh
-# weetje.sh leeftijd|mac|koeling : what fastfetch cannot tell itself (OS age, model year, Cooling); prints nothing when it does not know. Only reads.
+# weetje.sh leeftijd|mac|koeling|team : what fastfetch cannot tell itself (OS age, model year, Cooling, the figures of team.sh); prints nothing when it does not know. Only reads.
 # bash.sh reads this file and calls __ao_weetje itself, the answer is in R: no program per line (that took 5 times as long). So: plain sh, nothing started but stat
 __ao_weetje() {
  R=; case $1 in
+ vechter|maat)   # for the greeting: one line each, the name in the colour of the team and its sentence (that one not in a narrow window, __ao_smal)
+  command -v __ao_team >/dev/null || . /usr/share/anodizedos/team.sh; __ao_team; [ -n "$TN" ] || return; __ao_b=${TZ%%. *}; __ao_b=${__ao_b%.}; __ao_u="{#1;90}"
+  if [ $1 = vechter ]; then R=$TN; else [ -n "$TM" ] || return; R=$TM; __ao_b=${TZ#*. }; __ao_b=${__ao_b%.}; case $TK in 9*|x*) __ao_u="{#1;31}";; *) __ao_u="{#1;32}";; esac; fi
+  while [ ${#R} -lt ${#TN} ] || [ ${#R} -lt ${#TM} ]; do R="$R "; done; R="$__ao_u$R{#}"; [ -n "$__ao_smal" ] || R="$R  $__ao_b";;
+ team)       # the two figures of this Mac, without the name of the card: that one is in the list already
+  command -v __ao_team >/dev/null || . /usr/share/anodizedos/team.sh; __ao_team; R="$TN${TD:+ + $TD}";;
  leeftijd)   # since the file system of / was made; not on the live stick
   [ -d /run/live ] && return; __ao_b=$(stat -c %W / 2>/dev/null); [ "${__ao_b:-0}" -gt 0 ] || return; __ao_nu %s; __ao_b=$(((R - __ao_b) / 86400))
   if [ $__ao_b -lt 1 ]; then R="installed today"; elif [ $__ao_b = 1 ]; then R="1 day"; elif [ $__ao_b -lt 730 ]; then R="$__ao_b days"; else R="$((__ao_b / 365)) years, $((__ao_b % 365)) days"; fi;;

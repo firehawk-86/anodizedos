@@ -12,6 +12,10 @@ if [ "$1" = kies ]; then
 [LightDM]
 minimum-vt=$v"
   [ "$(cat $F 2>/dev/null)" = "$n" ] || echo "$n" > $F
+  # The settings of X can name a screen that is gone: on a slow start the real driver of a card we do not know came after anodizedos-gpu had stopped waiting, and the screen of the
+  # firmware (card0) became card1. X then failed ten times and the screen stayed black (emulator, 2026-12-28). Take the screen that is there.
+  C=/etc/X11/xorg.conf.d/20-anodizedos-gpu.conf; k=$(sed -n 's/.*"kmsdev" "\(.*\)".*/\1/p' $C 2>/dev/null)
+  if [ -n "$k" ] && [ ! -e "$k" ]; then for c in /dev/dri/card[0-9]; do [ -e "$c" ] && { sed -i "s#\"$k\"#\"$c\"#" $C; echo "anodizedos-x: $k is gone, $c instead" > /dev/kmsg; break; }; done; fi
   # tells the text login of tty1 to stay away (getty@tty1.service.d/anodizedos.conf); with tty7 it would be seen for a moment before the login screen
   touch /run/anodizedos-inlogscherm; exit 0
 fi

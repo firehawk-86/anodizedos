@@ -1,0 +1,15 @@
+Sends the modifiers, not the status next to it. Data32 reads longs; on a 64-bit
+big-endian processor the four bytes it takes from there are the field "status",
+which GTK 3 leaves unset after a drag: the X server answers BadValue and the
+program stops. _XIPassiveGrabDevice in the same file already does it like this.
+--- a/src/XIPassiveGrab.c
++++ b/src/XIPassiveGrab.c
+@@ -233,7 +233,7 @@
+ 
+     SetReqLen(req, num_modifiers, num_modifiers);
+     for (i = 0; i < num_modifiers; i++)
+-        Data32(dpy, &modifiers[i].modifiers, 4);
++        Data(dpy, (char*)&modifiers[i].modifiers, 4);
+ 
+     UnlockDisplay(dpy);
+     SyncHandle();

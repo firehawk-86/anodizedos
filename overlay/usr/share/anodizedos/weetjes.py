@@ -1,6 +1,6 @@
 """weetjes.py: what the installer tells about the G5 while it copies. Every line was looked up (2026-12-27); the source stands beside it. Nothing here that could not be found.
-lijst(en, meet) gives (picture on the plate, colour, title, text). In Dutch, and in English for everybody else."""
-import glob, os, random, time
+lijst(en, team) gives (picture on the plate, colour, title, text) and for the team also what stands in front of the plate. In Dutch, and in English for everybody else."""
+import glob, os, random, sys, time
 import plaat as P
 MODEL = {"PowerMac7,2": ("Power Mac G5", 2003, 6), "PowerMac7,3": ("Power Mac G5", 2004, 6), "PowerMac9,1": ("Power Mac G5", 2004, 10), "PowerMac11,2": ("Power Mac G5", 2005, 10), "RackMac3,1": ("Xserve G5", 2004, 1), "PowerMac8,1": ("iMac G5", 2004, 8), "PowerMac8,2": ("iMac G5", 2005, 5), "PowerMac12,1": ("iMac G5", 2005, 10)}   # the same months as weetje.sh
 def lees(f):
@@ -46,8 +46,15 @@ VAST = [
     # measured on a photo of the case: ontwerp-anodizedos/README.md
     (P.letter_a, "blauw", ("Where the name comes from", "This plate is the front of the Power Mac G5: holes in rows, each half as wide as the distance to the next. The aluminium is anodised, and AnodizedOS is named after it."), ("Waar de naam vandaan komt", "Deze plaat is de voorkant van de Power Mac G5: gaatjes in rijen, elk half zo breed als de afstand tot het volgende. Het aluminium is geanodiseerd, en daar is AnodizedOS naar genoemd.")),
 ]
-def lijst(en):
+def ons_team(en):
+    """the two figures of this Mac in front of a sun of holes, as on their wallpaper"""
+    try:
+        import team; a, b, na, nb, _ = team.wie(True)
+        if not a: return None
+        beeld, zon = team.voor_plaat(a, b, P.B, P.H); return P.rond(P.X, zon, 128), team.PLAAT.get(team.KLEUR.get(b), "goud"), (na + (f" + {nb}" if b else "")), ("Every kind of G5 has a fighter of its own in AnodizedOS, and every kind of graphics card a mate. This is the team of your Mac." if b else "Every kind of G5 has a fighter of its own in AnodizedOS. This is the one of your Mac.") if en else ("Elke soort G5 heeft in AnodizedOS een eigen vechter, en elke soort videokaart een maat. Dit is het team van jouw Mac." if b else "Elke soort G5 heeft in AnodizedOS een eigen vechter. Dit is die van jouw Mac."), beeld
+    except Exception as e: print("weetjes: no team:", e, file=sys.stderr); return None   # a picture must never stop an installation
+def lijst(en, team=False):
     """this Mac first, then the others in another order every time; None = measure at the moment it is shown"""
-    r = [(v(), k, *(e if en else n)) for v, k, e, n in VAST]; random.shuffle(r); m = deze_mac(en); uit = ([m] if m else []) + r
+    r = [(v(), k, *(e if en else n)) for v, k, e, n in VAST]; random.shuffle(r); m = deze_mac(en); uit = [w for w in (m, ons_team(en) if team else None) if w] + r
     if nu(en): uit.insert(2, None)
     return uit

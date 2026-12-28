@@ -1,13 +1,13 @@
 # Which Macs and which graphics cards
 
-One machine has really run AnodizedOS: a Power Mac G5 Dual Core 2.0 (Late 2005) with a Radeon X1900. For everything else this page says what the software contains, not what has been seen. **If you try one of the others, please report it**, also when it simply works: *Create Report* in the menu collects the facts.
+Two machines have really run AnodizedOS: a Power Mac G5 Dual Core 2.0 (Late 2005), with a Radeon X1900 and a GeForce 6600 LE, and a Quad 2.5 with a GeForce 6600, that one at half speed only. For everything else this page says what the software contains, not what has been seen. **If you try one of the others, please report it**, also when it simply works: *Create Report* in the menu collects the facts.
 
 ## Macs
 All of them have the same 64-bit processor family, and the kernel has the drivers for each: disks, network, sound, fans and processor speed.
 
 | Mac | Model name | Bus for the card | Status |
 |---|---|---|---|
-| Power Mac G5, Late 2005 (Dual Core 2.0 / 2.3, Quad 2.5) | PowerMac11,2 | PCI Express | **tested** (Dual Core 2.0) |
+| Power Mac G5, Late 2005 (Dual Core 2.0 / 2.3, Quad 2.5) | PowerMac11,2 | PCI Express | **tested** (Dual Core 2.0; Quad 2.5 at half speed) |
 | Power Mac G5, June 2003 (single 1.6 and 1.8, dual 2.0) | PowerMac7,2 | AGP | not tested |
 | Power Mac G5, late 2003 to early 2005 (dual 1.8 to 2.7) | PowerMac7,3 (some 7,2) | AGP | not tested |
 | Power Mac G5, Late 2004 (single 1.8) | PowerMac9,1 | AGP | not tested |
@@ -23,6 +23,8 @@ All of them have the same 64-bit processor family, and the kernel has the driver
 
 **Listen to the fans.** On a Mac that has not been tested: do they become and stay loud, or does the Mac get hot while they stay silent? Switch it off and report it.
 
+**A Quad** is cooled with liquid, and after twenty years that cooling is often worn out. AnodizedOS runs at full speed. Does yours get hot? This keeps it at half speed until the next restart: `sudo modprobe cpufreq_powersave`, then `echo powersave | sudo tee /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor`. On our Quad all four cores then stayed below 80 °C under full load. The meters in the bar show the temperature.
+
 ## Graphics cards
 "3D" means the desktop, films and the browser are drawn by the card. Without it everything works, but slower.
 
@@ -34,7 +36,7 @@ All of them have the same 64-bit processor family, and the kernel has the driver
 | Radeon X800 XT | AGP models | radeon | the driver knows Apple's card by name. 3D should work, not tested |
 | Radeon X850 XT | sold separately | radeon | as the 9800: chip supported, not tested |
 | Radeon 9600 in the iMac G5 (2005), X600 in the iMac with iSight | built in | radeon | the iMac with iSight is known by name, the other is not. Not tested |
-| GeForce 6600 LE, 6600 | Late 2005 | nouveau | **6600 LE tested, 3D works** (NV43, OpenGL 2.1), with repairs of our own. Slower than the X1900. The 6600 is not tested |
+| GeForce 6600 LE, 6600 | Late 2005 | nouveau | **6600 LE tested, 3D works** (NV43, OpenGL 2.1), with repairs of our own. Slower than the X1900. The 6600 works too, seen in a Quad |
 | GeForce 7800 GT, Quadro FX 4500 | Late 2005 | nouveau | same driver family as the 6600. Not tested; wrong 3D pictures have been reported by others |
 | GeForce 6800 GT / Ultra DDL | AGP models | nouveau | same driver family. Not tested |
 | GeForce FX 5200 Ultra | AGP models, iMac G5 | nouveau | an old chip with little memory (64 MB): expect a plain desktop, no more. Not tested |

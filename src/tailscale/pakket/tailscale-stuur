@@ -1,0 +1,27 @@
+#!/usr/bin/python3
+"""tailscale-stuur NAME ADDRESS: choose files and send them to that computer (Taildrop). Started by the item in the bar; a program of its own, so the bar never waits for a slow disk or network folder."""
+import os, subprocess, sys; sys.path.insert(0, "/usr/share/anodizedos")
+try: import licht   # first: a quicker gi
+except ImportError: pass
+import gi
+gi.require_version("Gtk", "3.0"); gi.require_version("Gdk", "3.0")
+from gi.repository import Gdk, Gio, GLib, Gtk
+L = (os.environ.get("LC_ALL") or os.environ.get("LC_MESSAGES") or os.environ.get("LANG") or "en")[:2] != "nl"; t = lambda nl, en: en if L else nl
+if len(sys.argv) != 3 or sys.argv[2].startswith("-"): sys.exit(1)
+naam, adres = sys.argv[1:]; GLib.set_prgname("anodizedos-tailscale"); GLib.set_application_name("Tailscale"); nr = [0]
+def meld(kop, tekst="", icoon="document-send"):
+    try: nr[0] = Gio.bus_get_sync(Gio.BusType.SESSION).call_sync("org.freedesktop.Notifications", "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "Notify", GLib.Variant("(susssasa{sv}i)", ("Tailscale", nr[0], icoon, kop, GLib.markup_escape_text(tekst), [], {}, -1)), None, 0, 5000, None).unpack()[0]
+    except GLib.Error: pass
+d = Gtk.FileChooserDialog(title=t(f"Bestanden naar {naam} sturen", f"Send files to {naam}"), action=Gtk.FileChooserAction.OPEN, select_multiple=True, icon_name="anodizedos-tailscale", window_position=Gtk.WindowPosition.CENTER)
+d.add_button(t("Annuleer", "Cancel"), Gtk.ResponseType.CANCEL); d.add_button(t("Verstuur", "Send"), Gtk.ResponseType.ACCEPT).get_style_context().add_class("suggested-action"); d.set_default_response(Gtk.ResponseType.ACCEPT); d.set_current_folder(GLib.get_home_dir())
+m = Gdk.Display.get_default(); m = (m.get_primary_monitor() or m.get_monitor(0)).get_workarea(); b, h = min(860, m.width * 3 // 4), min(560, m.height * 3 // 4)
+def klein(*_): d.resize(b, h); d.move(m.x + (m.width - b) // 2, m.y + (m.height - h) // 3)   # GTK makes this window as large as it likes, on a small screen the buttons fall off
+d.connect("map", lambda *_: GLib.idle_add(klein) and None); a = d.run(); f = d.get_filenames(); d.destroy()
+while Gtk.events_pending(): Gtk.main_iteration()
+if a != Gtk.ResponseType.ACCEPT or not f: sys.exit()
+p = subprocess.Popen(["/usr/bin/tailscale", "file", "cp", "--", *f, adres + ":"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, errors="replace")
+wat = os.path.basename(f[0]) if len(f) == 1 else t(f"{len(f)} bestanden", f"{len(f)} files")
+try: fout = p.communicate(timeout=1.5)[1]
+except subprocess.TimeoutExpired: meld(t(f"Versturen naar {naam}…", f"Sending to {naam}…"), wat); fout = p.communicate()[1]   # a small file is there before this can be read
+if p.returncode: meld(t(f"Versturen naar {naam} is niet gelukt", f"Sending to {naam} failed"), (fout.strip().splitlines() or [""])[-1][:200], "dialog-warning")
+else: meld(t(f"Verstuurd naar {naam}", f"Sent to {naam}"), wat)

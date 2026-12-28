@@ -6,7 +6,7 @@ AnodizedOS is a collection of programs, each under its own licence. On a running
 | What | Licence |
 |---|---|
 | Scripts, windows, installer, tests | MIT ([LICENSE](LICENSE)) |
-| Logo, icons drawn by us, wallpapers, start screens | CC0-1.0 |
+| Logo, icons drawn by us, wallpapers, start screens, the figures of the G5 family and their poster (see below) | CC0-1.0 |
 | Free video BIOS for the Radeon X1900 (`src/vrijbios/`) | MIT ([its own notice](src/vrijbios/LICENSE)) |
 
 ## Programs we changed
@@ -20,19 +20,21 @@ Every change is in this repository; the original source is the version named in 
 | Mesa 26.3.3, r300 and nouveau drivers | MIT | archive.mesa3d.org | `src/mesa/*.patch` (r300), `src/nvidia/mesa/*.patch` (nouveau), build: `src/mesa-licht.sh` |
 | GTK 3, GLib | LGPL-2.1+ | deb.debian.org | `src/bureau/gtk-*.patch`, `src/bureau/glib-*.patch` |
 | xfwm4 | GPL-2.0+ | deb.debian.org | `src/bureau/xfwm4-*.patch` |
-| xfdesktop (wallpaper) | GPL-2.0+ | deb.debian.org | `src/bureau/xfdesktop-bewaar.patch`, build: `src/bureau/bouw-xfdesktop.sh` |
+| xfdesktop (wallpaper) | GPL-2.0+ | deb.debian.org | `src/bureau/xfdesktop-*.patch`, build: `src/bureau/bouw-xfdesktop.sh` |
 | X driver for GeForce cards (xserver-xorg-video-nouveau) | MIT | deb.debian.org | `src/nvidia/xserver-present.patch`, build: `src/nvidia/bouw-nouveau.sh` |
 | btop | Apache-2.0 | deb.debian.org | `src/btop/btop-kaart.patch`, build: `src/btop/bouw-btop.sh` |
 | Menus in the bar (xfce4-appmenu-plugin) | LGPL-3.0+ | deb.debian.org | `src/balk/appmenu-bureaublad.patch`, build: `src/balk/bouw-appmenu.sh` |
 | Volume menu in the bar (xfce4-pulseaudio-plugin) | GPL-2.0+ | deb.debian.org | `src/balk/geluid-pictogram.patch`, build: `src/balk/bouw-geluid.sh` |
-| Notices and the window of the volume and eject keys (xfce4-notifyd) | GPL-2.0 | deb.debian.org | `src/bureau/notifyd-toets.patch`, build: `src/bureau/bouw-notifyd.sh` |
+| Notices and the window of the volume and eject keys (xfce4-notifyd) | GPL-2.0 | deb.debian.org | `src/bureau/notifyd-*.patch`, build: `src/bureau/bouw-notifyd.sh` |
 | Files (thunar) | GPL-2.0+ | deb.debian.org | `src/bureau/thunar-adresveld.patch`, build: `src/bureau/bouw-thunar.sh` |
+| libXi (input library of X) | MIT | deb.debian.org | `src/bureau/libxi-loslaten.patch`, build: `src/bureau/bouw-libxi.sh` |
 | Plank | GPL-3.0+ | deb.debian.org | `src/bureau/plank-*.patch`, build: `src/bureau/bouw-plank.sh` |
 | Atril | GPL-2.0+ | deb.debian.org | build options only: `src/bureau/bouw-atril.sh` |
 | mpv | GPL-2.0+ | deb.debian.org | `src/patch_mpv.py`, build: `src/mpv-build.sh`; `src/mpv-venster/` (ours, MIT) |
 | FFmpeg | GPL-2.0+ as built here | ffmpeg.org | `src/powervlc/*.patch`, build: `src/ffmpeg9-g5.sh` |
 | Gapless | GPL-3.0+ | deb.debian.org | `src/gapless/*.patch`, build: `src/gapless/bouw.sh` |
 | dhewm3 (Doom 3 engine, only in the package source) | GPL-3.0+ with id's extra terms | github.com/dhewm/dhewm3, 1.5.5 | `src/dhewm3-*.patch`, `src/doom3/` (ours, MIT), build: `src/dhewm3.sh`, `src/doom3/pakket.sh`. No game data: the user fetches the demo from a public mirror under id Software's own licence |
+| Tailscale (only in the package source) | BSD-3-Clause | github.com/tailscale, 1.106.7, built with Go 1.27.5 (BSD-3-Clause) | `src/tailscale/patches/`; the item in the bar and the package `src/tailscale/balk/`, `src/tailscale/pakket/` (ours, MIT), build: `src/tailscale/*.sh`. The licences of all its parts are in the package |
 | WhiteSur theme and icons (Vince Liuice) | MIT, GPL-3.0 | github.com/vinceliuice | `rootfs/`, `ontwerp-anodizedos/` |
 
 The big-endian browser patches come from runlevel5/firefox-ppc64, most AltiVec video patches from Olsro/powervlc, some NVIDIA repairs from the G4 Linux project. Thank you.
@@ -51,3 +53,8 @@ Unchanged packages from Debian Ports (`ppc64`, sid). Their exact versions are in
 
 ## Pictures by others
 Kanagawa (Hokusai, 1831) and Nøkken, Skogtroll and Soria Moria (Theodor Kittelsen, died 1914) are in the public domain.
+
+## The figures of the G5 family
+The thirteen figures and the wallpapers with them (package `anodizedos-team`) were drawn by an AI image model, Krea 2, from descriptions of our own. Its licence, the [Krea 2 Community License](https://krea.ai/krea-2-licensing), leaves the pictures to the one who makes them. We give the figures, the wallpapers with them and the poster away under CC0-1.0, like our logo: use them for anything. This does not cover the names of other companies on the poster. The model itself is not in AnodizedOS. The logo on the helmets, the cut-outs and the poster were made with programs of our own.
+
+GeForce and Quadro are names of NVIDIA, Radeon is a name of AMD; they only say which card is meant. Neither company, nor Apple, has anything to do with these figures.

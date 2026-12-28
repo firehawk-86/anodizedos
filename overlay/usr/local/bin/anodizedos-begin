@@ -56,6 +56,14 @@ def venster(app):
     for n, l in (("licht", t("Licht", "Light")), ("donker", t("Donker", "Dark"))):
         r = Gtk.RadioButton.new_with_label_from_widget(eerst, l); eerst = eerst or r; r.set_mode(False); r.set_active(n == nu); r.connect("toggled", lambda r, n=n: r.get_active() and start("anodizedos-uiterlijk", n)); s.pack_start(r, False, False, 0)
     regel(g, t("Uiterlijk", "Look"), t("Vensters, balk en achtergrond", "Windows, bar and wallpaper"), s)
+    try:   # the figures of this Mac (team.sh): with or without, and as wallpaper for who likes that. Who said no before (in the installer) is not asked again: back on is in Appearance
+        import team; paar = team.wie(); beeld = team.samen(44, w.get_scale_factor())
+        if beeld:
+            tk = Gtk.ComboBoxText(); [tk.append(*x) for x in (("uit", t("Uit", "Off")), ("aan", t("Aan", "On")), ("gebruik", t("Ook als achtergrond", "Also as wallpaper")))]
+            tk.set_active_id("aan" if subprocess.run(["anodizedos-team", "gebruikt"]).returncode else "gebruik"); ti = Gtk.Image.new_from_surface(beeld); ti.set_no_show_all(True); ti.show()   # off: then no figures here either
+            tk.connect("changed", lambda c: (ti.set_visible(c.get_active_id() != "uit"), start("anodizedos-team", c.get_active_id())))
+            regel(g, t("G5-team", "G5 team"), paar[2] + (f" + {paar[3]}" if paar[3] else ""), tk, ti)
+    except Exception as e: print("no figures:", e, file=sys.stderr)
     # bar
     g = groep(v); regel(g, t("Meters in de balk", "Meters in the bar"), t("Processor, geheugen en temperatuur. Klik erop voor de rest", "Processor, memory and temperature. Click them for the rest"), schakel(ini.get("meters", "tonen", False), lambda x: (x and in_de_balk(), ini.zet("meters", tonen=x))))
     veld = Gtk.SearchEntry(placeholder_text=t("Je woonplaats", "Your town"), width_chars=16); lijst = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE); pop = Gtk.Popover(relative_to=veld); pop.add(lijst); veld.set_text(ini.get("weer", "plaats", "") or ""); veld.klok = 0; veld.beurt = 0; veld.stil = False

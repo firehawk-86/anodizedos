@@ -1,0 +1,8 @@
+#!/bin/bash
+# bouw.sh: the item in the bar for the G5 -> uit/g5/libanodtailscale.so. The same way as src/widgets/bouw.sh of AnodizedOS, whose folder is only read.
+cd "$(dirname "$0")/.."; podman run --rm --name ats-bouw -v ~/Work/poweros:/work:ro -v $PWD:/ts localhost/poweros-build bash -c '
+set -e; Y=/work/build/ffsrc/sysroot; L=/tmp/wl; O=/ts/uit/g5/libanodtailscale.so; mkdir -p $L; A=$Y/usr/lib/powerpc64-linux-gnu; I=$Y/usr/include
+for l in gtk-3 gdk-3 glib-2.0 gobject-2.0 gio-2.0 xfce4panel-2.0 json-glib-1.0 cairo pango-1.0 atk-1.0; do f=$(ls $A/lib$l.so.[0-9]* /work/build/proefsysteem/r/usr/lib/powerpc64-linux-gnu/lib$l.so.[0-9]* 2>/dev/null | head -1); [ -n "$f" ] || { echo "no lib$l"; exit 1; }; cp -L $f $L/lib$l.so; done
+C="-I/work/src/widgets -I/work/build/xpanel/include/xfce4/libxfce4panel-2.0 -I/work/build/widgets-kop"; for d in $I/gtk-3.0 $I/glib-2.0 $A/glib-2.0/include $I/pango-1.0 $I/cairo $I/gdk-pixbuf-2.0 $I/atk-1.0 $I/at-spi2-atk/2.0 $I/harfbuzz $I/freetype2 $I/fribidi $I/gio-unix-2.0 $I/pixman-1 $I/libpng16; do [ -d $d ] && C="$C -I$d"; done
+powerpc64-linux-gnu-gcc -O2 -mcpu=970 -D_FORTIFY_SOURCE=2 -fstack-protector-strong -Wall -Wno-misleading-indentation -Wno-unused-function -Wno-deprecated-declarations $C -idirafter $I -shared -fPIC -o $O /ts/balk/tailnet.c -L$L -Wl,-rpath-link,$L -Wl,--allow-shlib-undefined -Wl,--as-needed -Wl,-z,relro,-z,now -Wl,-z,nodelete -lgtk-3 -lgdk-3 -lpango-1.0 -lcairo -latk-1.0 -lgio-2.0 -lgobject-2.0 -lglib-2.0 -lxfce4panel-2.0 -ljson-glib-1.0
+powerpc64-linux-gnu-strip $O; echo "$(stat -c %s $O) bytes: $(powerpc64-linux-gnu-readelf -d $O | grep -o "\[lib[^]]*" | tr -d "[" | tr "\n" " ")newest glibc $(powerpc64-linux-gnu-nm -D $O | grep -o "GLIBC_[0-9.]*" | sort -Vu | tail -1)"'

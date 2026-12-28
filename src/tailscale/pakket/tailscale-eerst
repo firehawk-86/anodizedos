@@ -1,0 +1,4 @@
+#!/bin/sh
+# tailscale-eerst: at login. Puts the item in the bar once for each user; after that this costs nothing.
+[ -e "${XDG_CONFIG_HOME:-$HOME/.config}/anodizedos/tailscale-balk" ] && exit
+sleep 8; exec /usr/lib/anodizedos/tailscale-balk eerst

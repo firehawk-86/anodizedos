@@ -94,6 +94,12 @@
    "shell": "/usr/share/anodizedos/weetje.sh",
    "text": "koeling"
   },
+  {
+   "type": "command",
+   "key": "Your team",
+   "shell": "/usr/share/anodizedos/weetje.sh",
+   "text": "team"
+  },
   "break",
   {
    "type": "colors",

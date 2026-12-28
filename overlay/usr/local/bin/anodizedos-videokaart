@@ -14,7 +14,7 @@ if "--melding" in sys.argv:
     m = os.path.expanduser("~/.config/anodizedos/videokaart-gemeld")
     if helps and not live and not os.path.exists(m):
         os.makedirs(os.path.dirname(m), exist_ok=True); open(m, "w").close()
-        subprocess.run(["notify-send", "-i", "video-display", t("Je videokaart kan meer", "Your graphics card can do more"), t("Open “Videokaart” in het menu om 3D aan te zetten.", "Open “Graphics Card” in the menu to switch 3D on.")])
+        subprocess.run(["notify-send", "-a", "AnodizedOS", "-h", "string:desktop-entry:anodizedos-videokaart", "-i", "video-display", t("Je videokaart kan meer", "Your graphics card can do more"), t("Open “Videokaart” in het menu om 3D aan te zetten.", "Open “Graphics Card” in the menu to switch 3D on.")])
     sys.exit()
 name = v.NAMES.get(chip) or {"1002": "ATI Radeon", "10de": "NVIDIA GeForce"}.get(ven, t("Onbekende kaart", "Unknown card"))
 WHY = {"nobios": t("Dit is geen BIOS-bestand van een ATI-kaart.", "This is not the BIOS file of an ATI card."), "broken": t("Dit bestand is beschadigd of niet compleet.", "This file is damaged or incomplete."),

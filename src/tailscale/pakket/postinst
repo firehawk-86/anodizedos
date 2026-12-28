@@ -1,0 +1,13 @@
+#!/bin/sh
+set -e
+if [ "$1" = configure ] || [ "$1" = abort-upgrade ] || [ "$1" = abort-remove ]; then
+	deb-systemd-helper unmask tailscaled.service >/dev/null || true
+	if deb-systemd-helper --quiet was-enabled tailscaled.service; then deb-systemd-helper enable tailscaled.service >/dev/null || true; else deb-systemd-helper update-state tailscaled.service >/dev/null || true; fi
+	if [ -d /run/systemd/system ]; then systemctl daemon-reload || true; deb-systemd-invoke restart tailscaled.service >/dev/null || true; fi
+	if [ "$1" = configure ] && [ -z "$2" ]; then
+		# who installs it is the one who may use it without a password; the service needs a moment before it listens
+		U=${PKEXEC_UID:-$SUDO_UID}
+		if [ -n "$U" ] && [ "$U" != 0 ]; then for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do [ -S /run/tailscale/tailscaled.sock ] && PKEXEC_UID=$U /usr/lib/anodizedos/tailscale-eigenaar >/dev/null 2>&1 && break; sleep 1; done; fi
+		/usr/lib/anodizedos/tailscale-balk allen zet || true
+	fi
+fi

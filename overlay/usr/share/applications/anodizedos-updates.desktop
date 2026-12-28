@@ -1,0 +1,8 @@
+[Desktop Entry]
+# not in the menu: a click on the message about updates in the list of the bell opens this
+Type=Application
+Name=Updates
+Icon=system-software-install
+Exec=anodizedos-programmas updates
+NoDisplay=true
+StartupWMClass=anodizedos-programmas

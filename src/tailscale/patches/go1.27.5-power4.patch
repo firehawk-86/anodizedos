@@ -1,0 +1,1211 @@
+diff --git a/src/cmd/compile/internal/ppc64/ssa.go b/src/cmd/compile/internal/ppc64/ssa.go
+index a0d81d3..35231c6 100644
+--- a/src/cmd/compile/internal/ppc64/ssa.go
++++ b/src/cmd/compile/internal/ppc64/ssa.go
+@@ -697,7 +697,7 @@ func ssaGenValue(s *ssagen.State, v *ssa.Value) {
+ 
+ 	case ssa.OpPPC64NEG, ssa.OpPPC64FNEG, ssa.OpPPC64FSQRT, ssa.OpPPC64FSQRTS, ssa.OpPPC64FFLOOR, ssa.OpPPC64FTRUNC, ssa.OpPPC64FCEIL,
+ 		ssa.OpPPC64FCTIDZ, ssa.OpPPC64FCTIWZ, ssa.OpPPC64FCFID, ssa.OpPPC64FCFIDS, ssa.OpPPC64FRSP, ssa.OpPPC64CNTLZD, ssa.OpPPC64CNTLZW,
+-		ssa.OpPPC64POPCNTD, ssa.OpPPC64POPCNTW, ssa.OpPPC64POPCNTB, ssa.OpPPC64MFVSRD, ssa.OpPPC64MTVSRD, ssa.OpPPC64FABS, ssa.OpPPC64FNABS,
++		ssa.OpPPC64POPCNTD, ssa.OpPPC64POPCNTW, ssa.OpPPC64POPCNTB, ssa.OpPPC64FABS, ssa.OpPPC64FNABS,
+ 		ssa.OpPPC64FROUND, ssa.OpPPC64CNTTZW, ssa.OpPPC64CNTTZD, ssa.OpPPC64BRH, ssa.OpPPC64BRW, ssa.OpPPC64BRD:
+ 		r := v.Reg()
+ 		p := s.Prog(v.Op.Asm())
+@@ -1216,7 +1216,33 @@ func ssaGenValue(s *ssagen.State, v *ssa.Value) {
+ 			offset += size
+ 		}
+ 
++	case ssa.OpPPC64MFVSRD, ssa.OpPPC64MTVSRD:
++		if buildcfg.GOPPC64 >= 8 {
++			p := s.Prog(v.Op.Asm())
++			p.To.Type = obj.TYPE_REG
++			p.To.Reg = v.Reg()
++			p.From.Type = obj.TYPE_REG
++			p.From.Reg = v.Args[0].Reg()
++			break
++		}
++		// Store and load just below the stack pointer. These ops are unsafe points, so an
++		// asynchronous preemption cannot push its frame over the value.
++		store, load := ppc64.AFMOVD, ppc64.AMOVD
++		if v.Op == ssa.OpPPC64MTVSRD {
++			store, load = load, store
++		}
++		p := s.Prog(store)
++		p.From = obj.Addr{Type: obj.TYPE_REG, Reg: v.Args[0].Reg()}
++		p.To = obj.Addr{Type: obj.TYPE_MEM, Reg: ppc64.REGSP, Offset: -8}
++		p = s.Prog(load)
++		p.From = obj.Addr{Type: obj.TYPE_MEM, Reg: ppc64.REGSP, Offset: -8}
++		p.To = obj.Addr{Type: obj.TYPE_REG, Reg: v.Reg()}
++
+ 	case ssa.OpPPC64LoweredZero, ssa.OpPPC64LoweredZeroShort:
++		if buildcfg.GOPPC64 < 8 {
++			zeroOrMoveNoVSX(s, v.Args[0].Reg(), 0, v.AuxInt)
++			break
++		}
+ 
+ 		// Unaligned data doesn't hurt performance
+ 		// for these instructions on power8.
+@@ -1376,6 +1402,10 @@ func ssaGenValue(s *ssagen.State, v *ssa.Value) {
+ 		}
+ 
+ 	case ssa.OpPPC64LoweredMove, ssa.OpPPC64LoweredMoveShort:
++		if buildcfg.GOPPC64 < 8 {
++			zeroOrMoveNoVSX(s, v.Args[0].Reg(), v.Args[1].Reg(), v.AuxInt)
++			break
++		}
+ 
+ 		bytesPerLoop := int64(32)
+ 		// This will be used when moving more
+@@ -2160,3 +2190,64 @@ func spillArgReg(pp *objw.Progs, p *obj.Prog, f *ssa.Func, t *types.Type, reg in
+ 	p.Pos = p.Pos.WithNotStmt()
+ 	return p
+ }
++
++// zeroOrMoveNoVSX clears size bytes at dst, or copies them from src when src is not 0,
++// with loads and stores of at most 8 bytes. Same register use as LoweredZero and LoweredMove.
++func zeroOrMoveNoVSX(s *ssagen.State, dst, src int16, size int64) {
++	unit := func(off, n int64) {
++		load, store := ppc64.AMOVD, ppc64.AMOVD
++		switch n {
++		case 4:
++			load, store = ppc64.AMOVWZ, ppc64.AMOVW
++		case 2:
++			load, store = ppc64.AMOVHZ, ppc64.AMOVH
++		case 1:
++			load, store = ppc64.AMOVBZ, ppc64.AMOVB
++		}
++		reg := int16(ppc64.REG_R0)
++		if src != 0 {
++			p := s.Prog(load)
++			p.From = obj.Addr{Type: obj.TYPE_MEM, Reg: src, Offset: off}
++			p.To = obj.Addr{Type: obj.TYPE_REG, Reg: ppc64.REGTMP}
++			reg = ppc64.REGTMP
++		}
++		p := s.Prog(store)
++		p.From = obj.Addr{Type: obj.TYPE_REG, Reg: reg}
++		p.To = obj.Addr{Type: obj.TYPE_MEM, Reg: dst, Offset: off}
++	}
++	if ctr := size / 32; ctr > 1 {
++		p := s.Prog(ppc64.AMOVD)
++		p.From = obj.Addr{Type: obj.TYPE_CONST, Offset: ctr}
++		p.To = obj.Addr{Type: obj.TYPE_REG, Reg: ppc64.REGTMP}
++		p = s.Prog(ppc64.AMOVD)
++		p.From = obj.Addr{Type: obj.TYPE_REG, Reg: ppc64.REGTMP}
++		p.To = obj.Addr{Type: obj.TYPE_REG, Reg: ppc64.REG_CTR}
++		before := s.Pc()
++		for off := int64(0); off < 32; off += 8 {
++			unit(off, 8)
++		}
++		for _, r := range []int16{dst, src} {
++			if r != 0 {
++				p = s.Prog(ppc64.AADD)
++				p.Reg = r
++				p.From = obj.Addr{Type: obj.TYPE_CONST, Offset: 32}
++				p.To = obj.Addr{Type: obj.TYPE_REG, Reg: r}
++			}
++		}
++		p = s.Prog(ppc64.ABC)
++		p.From = obj.Addr{Type: obj.TYPE_CONST, Offset: ppc64.BO_BCTR}
++		p.Reg = ppc64.REG_CR0LT
++		p.To = obj.Addr{Type: obj.TYPE_BRANCH}
++		p.To.SetTarget(before)
++		size %= 32
++	}
++	for off := int64(0); size > 0; {
++		n := int64(8)
++		for n > size {
++			n /= 2
++		}
++		unit(off, n)
++		off += n
++		size -= n
++	}
++}
+diff --git a/src/cmd/compile/internal/ssa/_gen/PPC64.rules b/src/cmd/compile/internal/ssa/_gen/PPC64.rules
+index 0872648..7d20bc1 100644
+--- a/src/cmd/compile/internal/ssa/_gen/PPC64.rules
++++ b/src/cmd/compile/internal/ssa/_gen/PPC64.rules
+@@ -62,8 +62,15 @@
+ (Div(32|64)F ...) => ((FDIVS|FDIV) ...)
+ 
+ // Lowering float <=> int
+-(Cvt32to(32|64)F x) => ((FCFIDS|FCFID) (MTVSRD (SignExt32to64 x)))
+-(Cvt64to(32|64)F x) => ((FCFIDS|FCFID) (MTVSRD x))
++(Cvt32to64F x) => (FCFID (MTVSRD (SignExt32to64 x)))
++(Cvt32to32F x) && buildcfg.GOPPC64 >= 8 => (FCFIDS (MTVSRD (SignExt32to64 x)))
++(Cvt32to32F x) && buildcfg.GOPPC64 < 8 => (FRSP (FCFID (MTVSRD (SignExt32to64 x))))
++(Cvt64to64F x) => (FCFID (MTVSRD x))
++(Cvt64to32F x) && buildcfg.GOPPC64 >= 8 => (FCFIDS (MTVSRD x))
++// Without fcfids the value is rounded twice. Above 2^53 the bits that get lost first are gathered in one sticky bit.
++(Cvt64to32F x) && buildcfg.GOPPC64 < 8 => (FRSP (FCFID (MTVSRD (ISEL [0] x
++	(AND <typ.Int64> (MOVDconst <typ.Int64> [-2048]) (OR <typ.Int64> x (ADDconst <typ.Int64> [2047] (ANDconst <typ.Int64> [2047] x))))
++	(CMPU (ADD <typ.Int64> x (MOVDconst <typ.Int64> [1<<53])) (MOVDconst <typ.Int64> [1<<54]))))))
+ 
+ (Cvt32Fto(32|64) x) => (MFVSRD (FCTI(W|D)Z x))
+ (Cvt64Fto(32|64) x) => (MFVSRD (FCTI(W|D)Z x))
+@@ -269,10 +276,14 @@
+ 
+ (Ctz(64|32|16|8)NonZero ...) => (Ctz64 ...)
+ 
+-(Ctz64 x) && buildcfg.GOPPC64 <= 8 => (POPCNTD (ANDN <typ.Int64> (ADDconst <typ.Int64> [-1] x) x))
+-(Ctz32 x) && buildcfg.GOPPC64 <= 8 => (POPCNTW (MOVWZreg (ANDN <typ.Int> (ADDconst <typ.Int> [-1] x) x)))
+-(Ctz16 x) && buildcfg.GOPPC64 <= 8 => (POPCNTW (MOVHZreg (ANDN <typ.Int16> (ADDconst <typ.Int16> [-1] x) x)))
+-(Ctz8  x) && buildcfg.GOPPC64 <= 8 => (POPCNTB (MOVBZreg (ANDN <typ.UInt8> (ADDconst <typ.UInt8> [-1] x) x)))
++(Ctz64 x) && buildcfg.GOPPC64 == 8 => (POPCNTD (ANDN <typ.Int64> (ADDconst <typ.Int64> [-1] x) x))
++(Ctz64 x) && buildcfg.GOPPC64 < 8 => (SUBFCconst [64] (CNTLZD <typ.Int> (ANDN <typ.Int64> (ADDconst <typ.Int64> [-1] x) x)))
++(Ctz32 x) && buildcfg.GOPPC64 == 8 => (POPCNTW (MOVWZreg (ANDN <typ.Int> (ADDconst <typ.Int> [-1] x) x)))
++(Ctz32 x) && buildcfg.GOPPC64 < 8 => (SUBFCconst [64] (CNTLZD <typ.Int> (MOVWZreg (ANDN <typ.Int> (ADDconst <typ.Int> [-1] x) x))))
++(Ctz16 x) && buildcfg.GOPPC64 == 8 => (POPCNTW (MOVHZreg (ANDN <typ.Int16> (ADDconst <typ.Int16> [-1] x) x)))
++(Ctz16 x) && buildcfg.GOPPC64 < 8 => (SUBFCconst [64] (CNTLZD <typ.Int> (MOVHZreg (ANDN <typ.Int16> (ADDconst <typ.Int16> [-1] x) x))))
++(Ctz8  x) && buildcfg.GOPPC64 == 8 => (POPCNTB (MOVBZreg (ANDN <typ.UInt8> (ADDconst <typ.UInt8> [-1] x) x)))
++(Ctz8 x) && buildcfg.GOPPC64 < 8 => (SUBFCconst [64] (CNTLZD <typ.Int> (MOVBZreg (ANDN <typ.UInt8> (ADDconst <typ.UInt8> [-1] x) x))))
+ 
+ (Ctz64 x) && buildcfg.GOPPC64 >= 9 => (CNTTZD x)
+ (Ctz32 x) && buildcfg.GOPPC64 >= 9 => (CNTTZW (MOVWZreg x))
+diff --git a/src/cmd/compile/internal/ssa/_gen/PPC64Ops.go b/src/cmd/compile/internal/ssa/_gen/PPC64Ops.go
+index f558f58..9d97414 100644
+--- a/src/cmd/compile/internal/ssa/_gen/PPC64Ops.go
++++ b/src/cmd/compile/internal/ssa/_gen/PPC64Ops.go
+@@ -291,8 +291,8 @@ func init() {
+ 		// There are optimizations that should apply -- (Xi2f64 (MOVWload (not-ADD-ptr+offset) ) ) could use
+ 		// the word-load instructions.  (Xi2f64 (MOVDload ptr )) can be (FMOVDload ptr)
+ 
+-		{name: "MFVSRD", argLength: 1, reg: fpgp, asm: "MFVSRD", typ: "Int64", earlyOk: true},   // move 64 bits of F register into G register
+-		{name: "MTVSRD", argLength: 1, reg: gpfp, asm: "MTVSRD", typ: "Float64", earlyOk: true}, // move 64 bits of G register into F register
++		{name: "MFVSRD", argLength: 1, reg: fpgp, asm: "MFVSRD", typ: "Int64", earlyOk: true, unsafePoint: true},   // move 64 bits of F register into G register
++		{name: "MTVSRD", argLength: 1, reg: gpfp, asm: "MTVSRD", typ: "Float64", earlyOk: true, unsafePoint: true}, // move 64 bits of G register into F register
+ 
+ 		{name: "AND", argLength: 2, reg: gp21, asm: "AND", commutative: true, earlyOk: true},               // arg0&arg1
+ 		{name: "ANDN", argLength: 2, reg: gp21, asm: "ANDN", earlyOk: true},                                // arg0&^arg1
+diff --git a/src/cmd/compile/internal/ssa/config.go b/src/cmd/compile/internal/ssa/config.go
+index 82244a2..6bd709d 100644
+--- a/src/cmd/compile/internal/ssa/config.go
++++ b/src/cmd/compile/internal/ssa/config.go
+@@ -11,6 +11,7 @@ import (
+ 	"cmd/compile/internal/types"
+ 	"cmd/internal/obj"
+ 	"cmd/internal/src"
++	"internal/buildcfg"
+ )
+ 
+ // A Config holds readonly compilation information.
+@@ -270,7 +271,7 @@ func NewConfig(arch string, types Types, ctxt *obj.Link, optimize, softfloat boo
+ 		// But it has bswap+load and bswap+store ops for all ppc64 variants.
+ 		// That is the sense we're using them here - they are only used
+ 		// in contexts where they can be merged with a load or store.
+-		c.haveBswap64 = true
++		c.haveBswap64 = buildcfg.GOPPC64 >= 8 // ldbrx and stdbrx
+ 		c.haveBswap32 = true
+ 		c.haveBswap16 = true
+ 		c.haveCondSelect = true
+diff --git a/src/cmd/compile/internal/ssa/opGen.go b/src/cmd/compile/internal/ssa/opGen.go
+index eb7e2aa..be57a38 100644
+--- a/src/cmd/compile/internal/ssa/opGen.go
++++ b/src/cmd/compile/internal/ssa/opGen.go
+@@ -92363,10 +92363,11 @@ var opcodeTable = [...]opInfo{
+ 		},
+ 	},
+ 	{
+-		name:    "MFVSRD",
+-		argLen:  1,
+-		earlyOk: true,
+-		asm:     ppc64.AMFVSRD,
++		name:        "MFVSRD",
++		argLen:      1,
++		earlyOk:     true,
++		unsafePoint: true,
++		asm:         ppc64.AMFVSRD,
+ 		reg: regInfo{
+ 			inputs: []inputInfo{
+ 				{0, regMask{v1: 9223372032559808512, v2: 0}}, // F0 F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 F11 F12 F13 F14 F15 F16 F17 F18 F19 F20 F21 F22 F23 F24 F25 F26 F27 F28 F29 F30
+@@ -92377,10 +92378,11 @@ var opcodeTable = [...]opInfo{
+ 		},
+ 	},
+ 	{
+-		name:    "MTVSRD",
+-		argLen:  1,
+-		earlyOk: true,
+-		asm:     ppc64.AMTVSRD,
++		name:        "MTVSRD",
++		argLen:      1,
++		earlyOk:     true,
++		unsafePoint: true,
++		asm:         ppc64.AMTVSRD,
+ 		reg: regInfo{
+ 			inputs: []inputInfo{
+ 				{0, regMask{v1: 1073733624, v2: 0}}, // R3 R4 R5 R6 R7 R8 R9 R10 R11 R12 R14 R15 R16 R17 R18 R19 R20 R21 R22 R23 R24 R25 R26 R27 R28 R29
+diff --git a/src/cmd/compile/internal/ssa/rewritePPC64.go b/src/cmd/compile/internal/ssa/rewritePPC64.go
+index 181494e..4a6a6cc 100644
+--- a/src/cmd/compile/internal/ssa/rewritePPC64.go
++++ b/src/cmd/compile/internal/ssa/rewritePPC64.go
+@@ -1550,11 +1550,11 @@ func rewriteValuePPC64_OpCtz16(v *Value) bool {
+ 	b := v.Block
+ 	typ := &b.Func.Config.Types
+ 	// match: (Ctz16 x)
+-	// cond: buildcfg.GOPPC64 <= 8
++	// cond: buildcfg.GOPPC64 == 8
+ 	// result: (POPCNTW (MOVHZreg (ANDN <typ.Int16> (ADDconst <typ.Int16> [-1] x) x)))
+ 	for {
+ 		x := v_0
+-		if !(buildcfg.GOPPC64 <= 8) {
++		if !(buildcfg.GOPPC64 == 8) {
+ 			break
+ 		}
+ 		v.reset(OpPPC64POPCNTW)
+@@ -1569,6 +1569,28 @@ func rewriteValuePPC64_OpCtz16(v *Value) bool {
+ 		return true
+ 	}
+ 	// match: (Ctz16 x)
++	// cond: buildcfg.GOPPC64 < 8
++	// result: (SUBFCconst [64] (CNTLZD <typ.Int> (MOVHZreg (ANDN <typ.Int16> (ADDconst <typ.Int16> [-1] x) x))))
++	for {
++		x := v_0
++		if !(buildcfg.GOPPC64 < 8) {
++			break
++		}
++		v.reset(OpPPC64SUBFCconst)
++		v.AuxInt = int64ToAuxInt(64)
++		v0 := b.NewValue0(v.Pos, OpPPC64CNTLZD, typ.Int)
++		v1 := b.NewValue0(v.Pos, OpPPC64MOVHZreg, typ.Int64)
++		v2 := b.NewValue0(v.Pos, OpPPC64ANDN, typ.Int16)
++		v3 := b.NewValue0(v.Pos, OpPPC64ADDconst, typ.Int16)
++		v3.AuxInt = int64ToAuxInt(-1)
++		v3.AddArg(x)
++		v2.AddArg2(v3, x)
++		v1.AddArg(v2)
++		v0.AddArg(v1)
++		v.AddArg(v0)
++		return true
++	}
++	// match: (Ctz16 x)
+ 	// cond: buildcfg.GOPPC64 >= 9
+ 	// result: (CNTTZD (OR <typ.UInt64> x (MOVDconst [1<<16])))
+ 	for {
+@@ -1591,11 +1613,11 @@ func rewriteValuePPC64_OpCtz32(v *Value) bool {
+ 	b := v.Block
+ 	typ := &b.Func.Config.Types
+ 	// match: (Ctz32 x)
+-	// cond: buildcfg.GOPPC64 <= 8
++	// cond: buildcfg.GOPPC64 == 8
+ 	// result: (POPCNTW (MOVWZreg (ANDN <typ.Int> (ADDconst <typ.Int> [-1] x) x)))
+ 	for {
+ 		x := v_0
+-		if !(buildcfg.GOPPC64 <= 8) {
++		if !(buildcfg.GOPPC64 == 8) {
+ 			break
+ 		}
+ 		v.reset(OpPPC64POPCNTW)
+@@ -1610,6 +1632,28 @@ func rewriteValuePPC64_OpCtz32(v *Value) bool {
+ 		return true
+ 	}
+ 	// match: (Ctz32 x)
++	// cond: buildcfg.GOPPC64 < 8
++	// result: (SUBFCconst [64] (CNTLZD <typ.Int> (MOVWZreg (ANDN <typ.Int> (ADDconst <typ.Int> [-1] x) x))))
++	for {
++		x := v_0
++		if !(buildcfg.GOPPC64 < 8) {
++			break
++		}
++		v.reset(OpPPC64SUBFCconst)
++		v.AuxInt = int64ToAuxInt(64)
++		v0 := b.NewValue0(v.Pos, OpPPC64CNTLZD, typ.Int)
++		v1 := b.NewValue0(v.Pos, OpPPC64MOVWZreg, typ.Int64)
++		v2 := b.NewValue0(v.Pos, OpPPC64ANDN, typ.Int)
++		v3 := b.NewValue0(v.Pos, OpPPC64ADDconst, typ.Int)
++		v3.AuxInt = int64ToAuxInt(-1)
++		v3.AddArg(x)
++		v2.AddArg2(v3, x)
++		v1.AddArg(v2)
++		v0.AddArg(v1)
++		v.AddArg(v0)
++		return true
++	}
++	// match: (Ctz32 x)
+ 	// cond: buildcfg.GOPPC64 >= 9
+ 	// result: (CNTTZW (MOVWZreg x))
+ 	for {
+@@ -1630,11 +1674,11 @@ func rewriteValuePPC64_OpCtz64(v *Value) bool {
+ 	b := v.Block
+ 	typ := &b.Func.Config.Types
+ 	// match: (Ctz64 x)
+-	// cond: buildcfg.GOPPC64 <= 8
++	// cond: buildcfg.GOPPC64 == 8
+ 	// result: (POPCNTD (ANDN <typ.Int64> (ADDconst <typ.Int64> [-1] x) x))
+ 	for {
+ 		x := v_0
+-		if !(buildcfg.GOPPC64 <= 8) {
++		if !(buildcfg.GOPPC64 == 8) {
+ 			break
+ 		}
+ 		v.reset(OpPPC64POPCNTD)
+@@ -1647,6 +1691,26 @@ func rewriteValuePPC64_OpCtz64(v *Value) bool {
+ 		return true
+ 	}
+ 	// match: (Ctz64 x)
++	// cond: buildcfg.GOPPC64 < 8
++	// result: (SUBFCconst [64] (CNTLZD <typ.Int> (ANDN <typ.Int64> (ADDconst <typ.Int64> [-1] x) x)))
++	for {
++		x := v_0
++		if !(buildcfg.GOPPC64 < 8) {
++			break
++		}
++		v.reset(OpPPC64SUBFCconst)
++		v.AuxInt = int64ToAuxInt(64)
++		v0 := b.NewValue0(v.Pos, OpPPC64CNTLZD, typ.Int)
++		v1 := b.NewValue0(v.Pos, OpPPC64ANDN, typ.Int64)
++		v2 := b.NewValue0(v.Pos, OpPPC64ADDconst, typ.Int64)
++		v2.AuxInt = int64ToAuxInt(-1)
++		v2.AddArg(x)
++		v1.AddArg2(v2, x)
++		v0.AddArg(v1)
++		v.AddArg(v0)
++		return true
++	}
++	// match: (Ctz64 x)
+ 	// cond: buildcfg.GOPPC64 >= 9
+ 	// result: (CNTTZD x)
+ 	for {
+@@ -1665,11 +1729,11 @@ func rewriteValuePPC64_OpCtz8(v *Value) bool {
+ 	b := v.Block
+ 	typ := &b.Func.Config.Types
+ 	// match: (Ctz8 x)
+-	// cond: buildcfg.GOPPC64 <= 8
++	// cond: buildcfg.GOPPC64 == 8
+ 	// result: (POPCNTB (MOVBZreg (ANDN <typ.UInt8> (ADDconst <typ.UInt8> [-1] x) x)))
+ 	for {
+ 		x := v_0
+-		if !(buildcfg.GOPPC64 <= 8) {
++		if !(buildcfg.GOPPC64 == 8) {
+ 			break
+ 		}
+ 		v.reset(OpPPC64POPCNTB)
+@@ -1684,6 +1748,28 @@ func rewriteValuePPC64_OpCtz8(v *Value) bool {
+ 		return true
+ 	}
+ 	// match: (Ctz8 x)
++	// cond: buildcfg.GOPPC64 < 8
++	// result: (SUBFCconst [64] (CNTLZD <typ.Int> (MOVBZreg (ANDN <typ.UInt8> (ADDconst <typ.UInt8> [-1] x) x))))
++	for {
++		x := v_0
++		if !(buildcfg.GOPPC64 < 8) {
++			break
++		}
++		v.reset(OpPPC64SUBFCconst)
++		v.AuxInt = int64ToAuxInt(64)
++		v0 := b.NewValue0(v.Pos, OpPPC64CNTLZD, typ.Int)
++		v1 := b.NewValue0(v.Pos, OpPPC64MOVBZreg, typ.Int64)
++		v2 := b.NewValue0(v.Pos, OpPPC64ANDN, typ.UInt8)
++		v3 := b.NewValue0(v.Pos, OpPPC64ADDconst, typ.UInt8)
++		v3.AuxInt = int64ToAuxInt(-1)
++		v3.AddArg(x)
++		v2.AddArg2(v3, x)
++		v1.AddArg(v2)
++		v0.AddArg(v1)
++		v.AddArg(v0)
++		return true
++	}
++	// match: (Ctz8 x)
+ 	// cond: buildcfg.GOPPC64 >= 9
+ 	// result: (CNTTZD (OR <typ.UInt64> x (MOVDconst [1<<8])))
+ 	for {
+@@ -1736,9 +1822,13 @@ func rewriteValuePPC64_OpCvt32to32F(v *Value) bool {
+ 	b := v.Block
+ 	typ := &b.Func.Config.Types
+ 	// match: (Cvt32to32F x)
++	// cond: buildcfg.GOPPC64 >= 8
+ 	// result: (FCFIDS (MTVSRD (SignExt32to64 x)))
+ 	for {
+ 		x := v_0
++		if !(buildcfg.GOPPC64 >= 8) {
++			break
++		}
+ 		v.reset(OpPPC64FCFIDS)
+ 		v0 := b.NewValue0(v.Pos, OpPPC64MTVSRD, typ.Float64)
+ 		v1 := b.NewValue0(v.Pos, OpSignExt32to64, typ.Int64)
+@@ -1747,6 +1837,25 @@ func rewriteValuePPC64_OpCvt32to32F(v *Value) bool {
+ 		v.AddArg(v0)
+ 		return true
+ 	}
++	// match: (Cvt32to32F x)
++	// cond: buildcfg.GOPPC64 < 8
++	// result: (FRSP (FCFID (MTVSRD (SignExt32to64 x))))
++	for {
++		x := v_0
++		if !(buildcfg.GOPPC64 < 8) {
++			break
++		}
++		v.reset(OpPPC64FRSP)
++		v0 := b.NewValue0(v.Pos, OpPPC64FCFID, typ.Float64)
++		v1 := b.NewValue0(v.Pos, OpPPC64MTVSRD, typ.Float64)
++		v2 := b.NewValue0(v.Pos, OpSignExt32to64, typ.Int64)
++		v2.AddArg(x)
++		v1.AddArg(v2)
++		v0.AddArg(v1)
++		v.AddArg(v0)
++		return true
++	}
++	return false
+ }
+ func rewriteValuePPC64_OpCvt32to64F(v *Value) bool {
+ 	v_0 := v.Args[0]
+@@ -1800,15 +1909,59 @@ func rewriteValuePPC64_OpCvt64to32F(v *Value) bool {
+ 	b := v.Block
+ 	typ := &b.Func.Config.Types
+ 	// match: (Cvt64to32F x)
++	// cond: buildcfg.GOPPC64 >= 8
+ 	// result: (FCFIDS (MTVSRD x))
+ 	for {
+ 		x := v_0
++		if !(buildcfg.GOPPC64 >= 8) {
++			break
++		}
+ 		v.reset(OpPPC64FCFIDS)
+ 		v0 := b.NewValue0(v.Pos, OpPPC64MTVSRD, typ.Float64)
+ 		v0.AddArg(x)
+ 		v.AddArg(v0)
+ 		return true
+ 	}
++	// match: (Cvt64to32F x)
++	// cond: buildcfg.GOPPC64 < 8
++	// result: (FRSP (FCFID (MTVSRD (ISEL [0] x (AND <typ.Int64> (MOVDconst <typ.Int64> [-2048]) (OR <typ.Int64> x (ADDconst <typ.Int64> [2047] (ANDconst <typ.Int64> [2047] x)))) (CMPU (ADD <typ.Int64> x (MOVDconst <typ.Int64> [1<<53])) (MOVDconst <typ.Int64> [1<<54]))))))
++	for {
++		x := v_0
++		if !(buildcfg.GOPPC64 < 8) {
++			break
++		}
++		v.reset(OpPPC64FRSP)
++		v0 := b.NewValue0(v.Pos, OpPPC64FCFID, typ.Float64)
++		v1 := b.NewValue0(v.Pos, OpPPC64MTVSRD, typ.Float64)
++		v2 := b.NewValue0(v.Pos, OpPPC64ISEL, typ.Int32)
++		v2.AuxInt = int32ToAuxInt(0)
++		v3 := b.NewValue0(v.Pos, OpPPC64AND, typ.Int64)
++		v4 := b.NewValue0(v.Pos, OpPPC64MOVDconst, typ.Int64)
++		v4.AuxInt = int64ToAuxInt(-2048)
++		v5 := b.NewValue0(v.Pos, OpPPC64OR, typ.Int64)
++		v6 := b.NewValue0(v.Pos, OpPPC64ADDconst, typ.Int64)
++		v6.AuxInt = int64ToAuxInt(2047)
++		v7 := b.NewValue0(v.Pos, OpPPC64ANDconst, typ.Int64)
++		v7.AuxInt = int64ToAuxInt(2047)
++		v7.AddArg(x)
++		v6.AddArg(v7)
++		v5.AddArg2(x, v6)
++		v3.AddArg2(v4, v5)
++		v8 := b.NewValue0(v.Pos, OpPPC64CMPU, types.TypeFlags)
++		v9 := b.NewValue0(v.Pos, OpPPC64ADD, typ.Int64)
++		v10 := b.NewValue0(v.Pos, OpPPC64MOVDconst, typ.Int64)
++		v10.AuxInt = int64ToAuxInt(1 << 53)
++		v9.AddArg2(x, v10)
++		v11 := b.NewValue0(v.Pos, OpPPC64MOVDconst, typ.Int64)
++		v11.AuxInt = int64ToAuxInt(1 << 54)
++		v8.AddArg2(v9, v11)
++		v2.AddArg3(x, v3, v8)
++		v1.AddArg(v2)
++		v0.AddArg(v1)
++		v.AddArg(v0)
++		return true
++	}
++	return false
+ }
+ func rewriteValuePPC64_OpCvt64to64F(v *Value) bool {
+ 	v_0 := v.Args[0]
+diff --git a/src/cmd/compile/internal/ssagen/intrinsics.go b/src/cmd/compile/internal/ssagen/intrinsics.go
+index 6044efd..7e02178 100644
+--- a/src/cmd/compile/internal/ssagen/intrinsics.go
++++ b/src/cmd/compile/internal/ssagen/intrinsics.go
+@@ -1764,6 +1764,20 @@ func initIntrinsics(cfg *intrinsicBuildConfig) {
+ 		sfp2("Float64x8.ConcatPermuteScalarsGrouped", ssa.OpconcatSelectedConstantGroupedFloat64x8, types.TypeVec512, cscimm2g4)
+ 
+ 	}
++
++	if cfg.goppc64 < 8 {
++		// No fri*, fcpsgn, popcnt*, lbarx and stbcx. on these processors.
++		missing := map[string]bool{
++			"Trunc": true, "Ceil": true, "Floor": true, "Round": true, "Copysign": true,
++			"OnesCount": true, "OnesCount64": true, "OnesCount32": true, "OnesCount16": true, "OnesCount8": true,
++			"Xchg8": true, "And8": true, "Or8": true,
++		}
++		for key := range intrinsics {
++			if key.arch.Family == sys.PPC64 && missing[key.fn] {
++				delete(intrinsics, key)
++			}
++		}
++	}
+ }
+ 
+ const simdPackage = "simd/archsimd"
+diff --git a/src/cmd/dist/build.go b/src/cmd/dist/build.go
+index 78d55be..d7c44b7 100644
+--- a/src/cmd/dist/build.go
++++ b/src/cmd/dist/build.go
+@@ -943,6 +943,8 @@ func runInstall(pkg string, ch chan struct{}) {
+ 		case "power9":
+ 			asmArgs = append(asmArgs, "-D", "GOPPC64_power9")
+ 			fallthrough
++		case "power4":
++			asmArgs = append(asmArgs, "-D", "GOPPC64_power4")
+ 		default: // This should always be power8.
+ 			asmArgs = append(asmArgs, "-D", "GOPPC64_power8")
+ 		}
+diff --git a/src/cmd/go/internal/work/gc.go b/src/cmd/go/internal/work/gc.go
+index 83d971c..f2f6a8c 100644
+--- a/src/cmd/go/internal/work/gc.go
++++ b/src/cmd/go/internal/work/gc.go
+@@ -372,6 +372,8 @@ func asmArgs(a *Action, p *load.Package) []any {
+ 		case "power9":
+ 			args = append(args, "-D", "GOPPC64_power9")
+ 			fallthrough
++		case "power4":
++			args = append(args, "-D", "GOPPC64_power4")
+ 		default: // This should always be power8.
+ 			args = append(args, "-D", "GOPPC64_power8")
+ 		}
+diff --git a/src/cmd/internal/obj/ppc64/obj9.go b/src/cmd/internal/obj/ppc64/obj9.go
+index fc5d05b..294973e 100644
+--- a/src/cmd/internal/obj/ppc64/obj9.go
++++ b/src/cmd/internal/obj/ppc64/obj9.go
+@@ -147,7 +147,8 @@ func progedit(ctxt *obj.Link, p *obj.Prog, newprog obj.ProgAlloc) {
+ 		if p.From.Type == obj.TYPE_FCONST {
+ 			f64 := p.From.Val.(float64)
+ 			// Constant not needed in memory for float +/- 0
+-			if f64 != 0 && !convertFMOVtoXXSPLTIDP(p) {
++			// (made with xxlxor, which needs VSX)
++			if (f64 != 0 || buildcfg.GOPPC64 < 8) && !convertFMOVtoXXSPLTIDP(p) {
+ 				p.From.Type = obj.TYPE_MEM
+ 				p.From.Sym = ctxt.Float64Sym(f64)
+ 				p.From.Name = obj.NAME_EXTERN
+@@ -612,6 +613,52 @@ func (c *ctxt9) rewriteToUseGot(p *obj.Prog) {
+ 	obj.Nopout(p)
+ }
+ 
++// expandISEL replaces "ISEL bc,RA,RB,RT" by moves and a branch, for processors without isel.
++// The first instruction reuses p, so that branches to p stay valid.
++func expandISEL(c *ctxt9, p *obj.Prog) {
++	bit := p.From.Reg
++	if p.From.Type == obj.TYPE_CONST {
++		bit = REG_CR0LT + int16(p.From.Offset)
++	}
++	ra, rb, rt := p.Reg, p.GetFrom3().Reg, p.To.Reg
++	next := p.Link
++	if next == nil {
++		c.ctxt.Diag("ISEL at the end of a function: %v", p)
++		return
++	}
++	p.From, p.To, p.Reg, p.RestArgs = obj.Addr{}, obj.Addr{}, 0, nil
++	move := func(p *obj.Prog, r int16, first bool) {
++		p.As = AMOVD
++		p.From = obj.Addr{Type: obj.TYPE_REG, Reg: r}
++		if first && r == REG_R0 {
++			p.From = obj.Addr{Type: obj.TYPE_CONST} // RA=0 means the value 0
++		}
++		p.To = obj.Addr{Type: obj.TYPE_REG, Reg: rt}
++	}
++	skip := func(p *obj.Prog, bo int64) {
++		p.As = ABC
++		p.From = obj.Addr{Type: obj.TYPE_CONST, Offset: bo}
++		p.Reg = bit
++		p.To = obj.Addr{Type: obj.TYPE_BRANCH}
++		p.To.SetTarget(next)
++	}
++	switch {
++	case ra == rb && ra != REG_R0:
++		move(p, ra, true)
++	case rt == rb:
++		skip(p, BO_NOTBCR)
++		move(obj.Appendp(p, c.newprog), ra, true)
++	case rt == ra:
++		skip(p, BO_BCR)
++		move(obj.Appendp(p, c.newprog), rb, false)
++	default:
++		move(p, rb, false)
++		q := obj.Appendp(p, c.newprog)
++		skip(q, BO_NOTBCR)
++		move(obj.Appendp(q, c.newprog), ra, true)
++	}
++}
++
+ func preprocess(ctxt *obj.Link, cursym *obj.LSym, newprog obj.ProgAlloc) {
+ 	// TODO(minux): add morestack short-cuts with small fixed frame-size.
+ 	if cursym.Func().Text == nil || cursym.Func().Text.Link == nil {
+@@ -620,6 +667,14 @@ func preprocess(ctxt *obj.Link, cursym *obj.LSym, newprog obj.ProgAlloc) {
+ 
+ 	c := ctxt9{ctxt: ctxt, cursym: cursym, newprog: newprog}
+ 
++	if buildcfg.GOPPC64 < 8 {
++		for p := c.cursym.Func().Text; p != nil; p = p.Link {
++			if p.As == AISEL {
++				expandISEL(&c, p)
++			}
++		}
++	}
++
+ 	p := c.cursym.Func().Text
+ 	textstksiz := p.To.Offset
+ 	if textstksiz == -8 {
+diff --git a/src/internal/buildcfg/cfg.go b/src/internal/buildcfg/cfg.go
+index 89fd74e..ca9f0d9 100644
+--- a/src/internal/buildcfg/cfg.go
++++ b/src/internal/buildcfg/cfg.go
+@@ -301,6 +301,9 @@ func gomips64() string {
+ 
+ func goppc64() int {
+ 	switch v := envOr("GOPPC64", DefaultGOPPC64); v {
++	case "power4":
++		// PowerPC 970 (G5): ISA 2.01 with AltiVec. No VSX, isel, popcnt, lbarx, ldbrx, fri*.
++		return 4
+ 	case "power8":
+ 		return 8
+ 	case "power9":
+@@ -308,7 +311,7 @@ func goppc64() int {
+ 	case "power10":
+ 		return 10
+ 	}
+-	Error = fmt.Errorf("invalid GOPPC64: must be power8, power9, power10")
++	Error = fmt.Errorf("invalid GOPPC64: must be power4, power8, power9, power10")
+ 	return int(DefaultGOPPC64[len("power")] - '0')
+ }
+ 
+diff --git a/src/internal/bytealg/compare_generic.go b/src/internal/bytealg/compare_generic.go
+index 614ae8b..5a43f7a 100644
+--- a/src/internal/bytealg/compare_generic.go
++++ b/src/internal/bytealg/compare_generic.go
+@@ -2,7 +2,7 @@
+ // Use of this source code is governed by a BSD-style
+ // license that can be found in the LICENSE file.
+ 
+-//go:build !386 && !amd64 && !s390x && !arm && !arm64 && !loong64 && !ppc64 && !ppc64le && !mips && !mipsle && !wasm && !mips64 && !mips64le && !riscv64
++//go:build !386 && !amd64 && !s390x && !arm && !arm64 && !loong64 && !(ppc64 && ppc64.power8) && !ppc64le && !mips && !mipsle && !wasm && !mips64 && !mips64le && !riscv64
+ 
+ package bytealg
+ 
+diff --git a/src/internal/bytealg/compare_native.go b/src/internal/bytealg/compare_native.go
+index 983ab06..1a4f1be 100644
+--- a/src/internal/bytealg/compare_native.go
++++ b/src/internal/bytealg/compare_native.go
+@@ -2,7 +2,7 @@
+ // Use of this source code is governed by a BSD-style
+ // license that can be found in the LICENSE file.
+ 
+-//go:build 386 || amd64 || s390x || arm || arm64 || loong64 || ppc64 || ppc64le || mips || mipsle || wasm || mips64 || mips64le || riscv64
++//go:build 386 || amd64 || s390x || arm || arm64 || loong64 || (ppc64 && ppc64.power8) || ppc64le || mips || mipsle || wasm || mips64 || mips64le || riscv64
+ 
+ package bytealg
+ 
+diff --git a/src/internal/bytealg/compare_ppc64x.s b/src/internal/bytealg/compare_ppc64x.s
+index a3d56cf..278349b 100644
+--- a/src/internal/bytealg/compare_ppc64x.s
++++ b/src/internal/bytealg/compare_ppc64x.s
+@@ -2,7 +2,7 @@
+ // Use of this source code is governed by a BSD-style
+ // license that can be found in the LICENSE file.
+ 
+-//go:build ppc64 || ppc64le
++//go:build (ppc64 && ppc64.power8) || ppc64le
+ 
+ #include "go_asm.h"
+ #include "textflag.h"
+diff --git a/src/internal/bytealg/count_generic.go b/src/internal/bytealg/count_generic.go
+index e269a21..4e1ceb2 100644
+--- a/src/internal/bytealg/count_generic.go
++++ b/src/internal/bytealg/count_generic.go
+@@ -2,7 +2,7 @@
+ // Use of this source code is governed by a BSD-style
+ // license that can be found in the LICENSE file.
+ 
+-//go:build !amd64 && !arm && !arm64 && !loong64 && !mips64le && !mips64 && !ppc64le && !ppc64 && !riscv64 && !s390x
++//go:build !amd64 && !arm && !arm64 && !loong64 && !mips64le && !mips64 && !ppc64le && !(ppc64 && ppc64.power8) && !riscv64 && !s390x
+ 
+ package bytealg
+ 
+diff --git a/src/internal/bytealg/count_native.go b/src/internal/bytealg/count_native.go
+index ba48e24..2d0301f 100644
+--- a/src/internal/bytealg/count_native.go
++++ b/src/internal/bytealg/count_native.go
+@@ -2,7 +2,7 @@
+ // Use of this source code is governed by a BSD-style
+ // license that can be found in the LICENSE file.
+ 
+-//go:build amd64 || arm || arm64 || loong64 || mips64le || mips64 || ppc64le || ppc64 || riscv64 || s390x
++//go:build amd64 || arm || arm64 || loong64 || mips64le || mips64 || ppc64le || (ppc64 && ppc64.power8) || riscv64 || s390x
+ 
+ package bytealg
+ 
+diff --git a/src/internal/bytealg/count_ppc64x.s b/src/internal/bytealg/count_ppc64x.s
+index 55e02ce..f89b359 100644
+--- a/src/internal/bytealg/count_ppc64x.s
++++ b/src/internal/bytealg/count_ppc64x.s
+@@ -2,7 +2,7 @@
+ // Use of this source code is governed by a BSD-style
+ // license that can be found in the LICENSE file.
+ 
+-//go:build ppc64le || ppc64
++//go:build ppc64le || (ppc64 && ppc64.power8)
+ 
+ #include "go_asm.h"
+ #include "textflag.h"
+diff --git a/src/internal/bytealg/equal_ppc64x.s b/src/internal/bytealg/equal_ppc64x.s
+index 07dce80..f21309c 100644
+--- a/src/internal/bytealg/equal_ppc64x.s
++++ b/src/internal/bytealg/equal_ppc64x.s
+@@ -40,6 +40,50 @@ eq:
+ // R5 = len
+ // On exit:
+ // R3 = return value
++#ifdef GOPPC64_power4
++// 8 bytes at a time, without VSX
++TEXT memeqbody<>(SB),NOSPLIT|NOFRAME,$0-0
++	CMP	R5, $8
++	BLT	small
++	SRD	$3, R5, R6
++	MOVD	R6, CTR
++loop8:
++	MOVD	0(R3), R7
++	MOVD	0(R4), R8
++	ADD	$8, R3
++	ADD	$8, R4
++	CMP	R7, R8
++	BNE	noteq
++	BDNZ	loop8
++	ANDCC	$7, R5, R5
++	BEQ	equal
++	// the last 8 bytes, partly seen before
++	ADD	R5, R3
++	ADD	R5, R4
++	MOVD	-8(R3), R7
++	MOVD	-8(R4), R8
++	CMP	R7, R8
++	BNE	noteq
++equal:
++	MOVD	$1, R3
++	RET
++small:
++	CMP	R5, $0
++	BEQ	equal
++	MOVD	R5, CTR
++loop1:
++	MOVBZ	0(R3), R7
++	MOVBZ	0(R4), R8
++	ADD	$1, R3
++	ADD	$1, R4
++	CMP	R7, R8
++	BNE	noteq
++	BDNZ	loop1
++	BR	equal
++noteq:
++	MOVD	$0, R3
++	RET
++#else
+ TEXT memeqbody<>(SB),NOSPLIT|NOFRAME,$0-0
+ 	MOVD	R3, R8		// Move s1 into R8
+ 	ADD	R5, R3, R9	// &s1[len(s1)]
+@@ -205,3 +249,4 @@ check0_7:
+ 	ISEL	CR0EQ, R11, R0, R3
+ 	RET
+ #endif	// tail processing if !defined(GOPPC64_power10)
++#endif
+diff --git a/src/internal/bytealg/index_generic.go b/src/internal/bytealg/index_generic.go
+index 643bb59..5e2183c 100644
+--- a/src/internal/bytealg/index_generic.go
++++ b/src/internal/bytealg/index_generic.go
+@@ -2,7 +2,7 @@
+ // Use of this source code is governed by a BSD-style
+ // license that can be found in the LICENSE file.
+ 
+-//go:build !amd64 && !arm64 && !loong64 && !s390x && !ppc64le && !ppc64
++//go:build !amd64 && !arm64 && !loong64 && !s390x && !ppc64le && !(ppc64 && ppc64.power8)
+ 
+ package bytealg
+ 
+diff --git a/src/internal/bytealg/index_native.go b/src/internal/bytealg/index_native.go
+index f917c7a..64e6503 100644
+--- a/src/internal/bytealg/index_native.go
++++ b/src/internal/bytealg/index_native.go
+@@ -2,7 +2,7 @@
+ // Use of this source code is governed by a BSD-style
+ // license that can be found in the LICENSE file.
+ 
+-//go:build amd64 || arm64 || loong64 || s390x || ppc64le || ppc64
++//go:build amd64 || arm64 || loong64 || s390x || ppc64le || (ppc64 && ppc64.power8)
+ 
+ package bytealg
+ 
+diff --git a/src/internal/bytealg/index_ppc64x.go b/src/internal/bytealg/index_ppc64x.go
+index 720d517..a064bc1 100644
+--- a/src/internal/bytealg/index_ppc64x.go
++++ b/src/internal/bytealg/index_ppc64x.go
+@@ -2,7 +2,7 @@
+ // Use of this source code is governed by a BSD-style
+ // license that can be found in the LICENSE file.
+ 
+-//go:build ppc64 || ppc64le
++//go:build (ppc64 && ppc64.power8) || ppc64le
+ 
+ package bytealg
+ 
+diff --git a/src/internal/bytealg/index_ppc64x.s b/src/internal/bytealg/index_ppc64x.s
+index 80a1f85..dde1b54 100644
+--- a/src/internal/bytealg/index_ppc64x.s
++++ b/src/internal/bytealg/index_ppc64x.s
+@@ -22,7 +22,7 @@
+ // Work is still needed for a big endian
+ // implementation on power9.
+ 
+-//go:build ppc64 || ppc64le
++//go:build (ppc64 && ppc64.power8) || ppc64le
+ 
+ #include "go_asm.h"
+ #include "textflag.h"
+diff --git a/src/internal/bytealg/indexbyte_generic.go b/src/internal/bytealg/indexbyte_generic.go
+index b7fffcf..6658fb8 100644
+--- a/src/internal/bytealg/indexbyte_generic.go
++++ b/src/internal/bytealg/indexbyte_generic.go
+@@ -6,7 +6,7 @@
+ // SSE instructions on x86 machines, and those are classified as
+ // floating point instructions, which are illegal in a note handler.
+ 
+-//go:build !386 && (!amd64 || plan9) && !s390x && !arm && !arm64 && !loong64 && !ppc64 && !ppc64le && !mips && !mipsle && !mips64 && !mips64le && !riscv64 && !wasm
++//go:build !386 && (!amd64 || plan9) && !s390x && !arm && !arm64 && !loong64 && !(ppc64 && ppc64.power8) && !ppc64le && !mips && !mipsle && !mips64 && !mips64le && !riscv64 && !wasm
+ 
+ package bytealg
+ 
+diff --git a/src/internal/bytealg/indexbyte_native.go b/src/internal/bytealg/indexbyte_native.go
+index 8e46c31..e8ef8b8 100644
+--- a/src/internal/bytealg/indexbyte_native.go
++++ b/src/internal/bytealg/indexbyte_native.go
+@@ -2,7 +2,7 @@
+ // Use of this source code is governed by a BSD-style
+ // license that can be found in the LICENSE file.
+ 
+-//go:build 386 || (amd64 && !plan9) || s390x || arm || arm64 || loong64 || ppc64 || ppc64le || mips || mipsle || mips64 || mips64le || riscv64 || wasm
++//go:build 386 || (amd64 && !plan9) || s390x || arm || arm64 || loong64 || (ppc64 && ppc64.power8) || ppc64le || mips || mipsle || mips64 || mips64le || riscv64 || wasm
+ 
+ package bytealg
+ 
+diff --git a/src/internal/bytealg/indexbyte_ppc64x.s b/src/internal/bytealg/indexbyte_ppc64x.s
+index b6714f4..fa9470d 100644
+--- a/src/internal/bytealg/indexbyte_ppc64x.s
++++ b/src/internal/bytealg/indexbyte_ppc64x.s
+@@ -2,7 +2,7 @@
+ // Use of this source code is governed by a BSD-style
+ // license that can be found in the LICENSE file.
+ 
+-//go:build ppc64 || ppc64le
++//go:build (ppc64 && ppc64.power8) || ppc64le
+ 
+ #include "go_asm.h"
+ #include "textflag.h"
+diff --git a/src/internal/runtime/atomic/atomic_ppc64x.s b/src/internal/runtime/atomic/atomic_ppc64x.s
+index a82a34e..c57b06b 100644
+--- a/src/internal/runtime/atomic/atomic_ppc64x.s
++++ b/src/internal/runtime/atomic/atomic_ppc64x.s
+@@ -246,6 +246,32 @@ TEXT ·Xadd64(SB), NOSPLIT, $0-24
+ //	*ptr = new;
+ //	return old;
+ TEXT ·Xchg8(SB), NOSPLIT, $0-17
++#ifdef GOPPC64_power4
++	MOVD	ptr+0(FP), R3
++	MOVBZ	new+8(FP), R4
++	// R7 = the word that holds the byte, R8 = how far to shift, R9 = mask
++	ANDCC	$3, R3, R8
++	SUB	R8, R3, R7
++#ifdef GOARCH_ppc64
++	XOR	$3, R8
++#endif
++	SLD	$3, R8
++	SLD	R8, R4, R4
++	MOVD	$0xFF, R9
++	SLD	R8, R9, R9
++	NOR	R9, R9, R9
++	LWSYNC
++p4again:
++	LWAR	(R7), R6
++	AND	R9, R6, R5
++	OR	R4, R5
++	STWCCC	R5, (R7)
++	BNE	p4again
++	ISYNC
++	SRD	R8, R6, R6
++	MOVB	R6, ret+16(FP)
++	RET
++#else
+ 	MOVD	ptr+0(FP), R4
+ 	MOVB	new+8(FP), R5
+ 	LWSYNC
+@@ -255,6 +281,7 @@ TEXT ·Xchg8(SB), NOSPLIT, $0-17
+ 	ISYNC
+ 	MOVB	R3, ret+16(FP)
+ 	RET
++#endif
+ 
+ // uint32 Xchg(ptr *uint32, new uint32)
+ // Atomically:
+@@ -337,6 +364,28 @@ TEXT ·StoreRel64(SB), NOSPLIT, $0-16
+ 
+ // void ·Or8(byte volatile*, byte);
+ TEXT ·Or8(SB), NOSPLIT, $0-9
++#ifdef GOPPC64_power4
++	MOVD	ptr+0(FP), R3
++	MOVBZ	val+8(FP), R4
++	// R7 = the word that holds the byte, R8 = how far to shift, R9 = mask
++	ANDCC	$3, R3, R8
++	SUB	R8, R3, R7
++#ifdef GOARCH_ppc64
++	XOR	$3, R8
++#endif
++	SLD	$3, R8
++	SLD	R8, R4, R4
++	MOVD	$0xFF, R9
++	SLD	R8, R9, R9
++	LWSYNC
++p4again:
++	LWAR	(R7), R6
++	OR	R4, R6
++	STWCCC	R6, (R7)
++	BNE	p4again
++	LWSYNC
++	RET
++#else
+ 	MOVD	ptr+0(FP), R3
+ 	MOVBZ	val+8(FP), R4
+ 	LWSYNC
+@@ -347,9 +396,34 @@ again:
+ 	BNE	again
+ 	LWSYNC
+ 	RET
++#endif
+ 
+ // void ·And8(byte volatile*, byte);
+ TEXT ·And8(SB), NOSPLIT, $0-9
++#ifdef GOPPC64_power4
++	MOVD	ptr+0(FP), R3
++	MOVBZ	val+8(FP), R4
++	// R7 = the word that holds the byte, R8 = how far to shift, R9 = mask
++	ANDCC	$3, R3, R8
++	SUB	R8, R3, R7
++#ifdef GOARCH_ppc64
++	XOR	$3, R8
++#endif
++	SLD	$3, R8
++	SLD	R8, R4, R4
++	MOVD	$0xFF, R9
++	SLD	R8, R9, R9
++	NOR	R9, R9, R9
++	OR	R9, R4		// ones around the byte
++	LWSYNC
++p4again:
++	LWAR	(R7), R6
++	AND	R4, R6
++	STWCCC	R6, (R7)
++	BNE	p4again
++	LWSYNC
++	RET
++#else
+ 	MOVD	ptr+0(FP), R3
+ 	MOVBZ	val+8(FP), R4
+ 	LWSYNC
+@@ -360,6 +434,7 @@ again:
+ 	BNE	again
+ 	LWSYNC
+ 	RET
++#endif
+ 
+ // func Or(addr *uint32, v uint32)
+ TEXT ·Or(SB), NOSPLIT, $0-12
+diff --git a/src/math/floor_asm.go b/src/math/floor_asm.go
+index 1b06b8d..93b9e74 100644
+--- a/src/math/floor_asm.go
++++ b/src/math/floor_asm.go
+@@ -2,7 +2,7 @@
+ // Use of this source code is governed by a BSD-style
+ // license that can be found in the LICENSE file.
+ 
+-//go:build 386 || amd64 || arm64 || loong64 || ppc64 || ppc64le || riscv64 || s390x || wasm
++//go:build 386 || amd64 || arm64 || loong64 || (ppc64 && ppc64.power8) || ppc64le || riscv64 || s390x || wasm
+ 
+ package math
+ 
+diff --git a/src/math/floor_noasm.go b/src/math/floor_noasm.go
+index 34bd292..a88d29e 100644
+--- a/src/math/floor_noasm.go
++++ b/src/math/floor_noasm.go
+@@ -2,7 +2,7 @@
+ // Use of this source code is governed by a BSD-style
+ // license that can be found in the LICENSE file.
+ 
+-//go:build !386 && !amd64 && !arm64 && !loong64 && !ppc64 && !ppc64le && !riscv64 && !s390x && !wasm
++//go:build !386 && !amd64 && !arm64 && !loong64 && !(ppc64 && ppc64.power8) && !ppc64le && !riscv64 && !s390x && !wasm
+ 
+ package math
+ 
+diff --git a/src/math/floor_ppc64x.s b/src/math/floor_ppc64x.s
+index e9c5d49..c0b03ba 100644
+--- a/src/math/floor_ppc64x.s
++++ b/src/math/floor_ppc64x.s
+@@ -2,7 +2,7 @@
+ // Use of this source code is governed by a BSD-style
+ // license that can be found in the LICENSE file.
+ 
+-//go:build ppc64 || ppc64le
++//go:build (ppc64 && ppc64.power8) || ppc64le
+ 
+ #include "textflag.h"
+ 
+diff --git a/src/runtime/memclr_ppc64x.s b/src/runtime/memclr_ppc64x.s
+index ffe40e1..7727673 100644
+--- a/src/runtime/memclr_ppc64x.s
++++ b/src/runtime/memclr_ppc64x.s
+@@ -14,6 +14,48 @@ TEXT runtime·memclrNoHeapPointers<ABIInternal>(SB), NOSPLIT|NOFRAME, $0-16
+ 	// R4 = n
+ 
+ 	// Determine if there are doublewords to clear
++#ifdef GOPPC64_power4
++	// R3 = ptr, R4 = n; stores of 8 bytes, without VSX
++	SRDCC	$6, R4, R6
++	BEQ	p4lt64
++	MOVD	R6, CTR
++p4loop64:
++	MOVD	R0, 0(R3)
++	MOVD	R0, 8(R3)
++	MOVD	R0, 16(R3)
++	MOVD	R0, 24(R3)
++	MOVD	R0, 32(R3)
++	MOVD	R0, 40(R3)
++	MOVD	R0, 48(R3)
++	MOVD	R0, 56(R3)
++	ADD	$64, R3
++	BDNZ	p4loop64
++	ANDCC	$63, R4, R4
++p4lt64:
++	SRDCC	$3, R4, R6
++	BEQ	p4lt8
++	MOVD	R6, CTR
++p4loop8:
++	MOVD	R0, 0(R3)
++	ADD	$8, R3
++	BDNZ	p4loop8
++p4lt8:
++	ANDCC	$4, R4, R6
++	BEQ	p4lt4
++	MOVW	R0, 0(R3)
++	ADD	$4, R3
++p4lt4:
++	ANDCC	$2, R4, R6
++	BEQ	p4lt2
++	MOVH	R0, 0(R3)
++	ADD	$2, R3
++p4lt2:
++	ANDCC	$1, R4, R6
++	BEQ	p4done
++	MOVB	R0, 0(R3)
++p4done:
++	RET
++#else
+ check:
+ 	ANDCC $7, R4, R5  // R5: leftover bytes to clear
+ 	SRD   $3, R4, R6  // R6: double words to clear
+@@ -188,3 +230,4 @@ smaller:
+ 
+ done:
+ 	RET
++#endif
+diff --git a/src/runtime/memmove_ppc64x.s b/src/runtime/memmove_ppc64x.s
+index 9892028..fda88db 100644
+--- a/src/runtime/memmove_ppc64x.s
++++ b/src/runtime/memmove_ppc64x.s
+@@ -80,6 +80,25 @@ forward64setup:
+ 	PCALIGN	$16
+ 
+ forward64:
++#ifdef GOPPC64_power4
++	MOVD	0(SRC), IDX16
++	MOVD	8(SRC), TMP
++	MOVD	16(SRC), IDX32
++	MOVD	24(SRC), IDX48
++	MOVD	IDX16, 0(TGT)
++	MOVD	TMP, 8(TGT)
++	MOVD	IDX32, 16(TGT)
++	MOVD	IDX48, 24(TGT)
++	MOVD	32(SRC), IDX16
++	MOVD	40(SRC), TMP
++	MOVD	48(SRC), IDX32
++	MOVD	56(SRC), IDX48
++	MOVD	IDX16, 32(TGT)
++	MOVD	TMP, 40(TGT)
++	MOVD	IDX32, 48(TGT)
++	MOVD	IDX48, 56(TGT)
++	ADD	$64, SRC
++#else
+ 	LXVD2X	(R0)(SRC), VS32		// load 64 bytes
+ 	LXVD2X	(IDX16)(SRC), VS33
+ 	LXVD2X	(IDX32)(SRC), VS34
+@@ -89,6 +108,7 @@ forward64:
+ 	STXVD2X	VS33, (IDX16)(TGT)
+ 	STXVD2X	VS34, (IDX32)(TGT)
+ 	STXVD2X VS35, (IDX48)(TGT)
++#endif
+ 	ADD	$64,TGT			// bump up for next set
+ 	BC	16, 0, forward64	// continue
+ 	ANDCC	$7, DWORDS		// remaining doublewords
+@@ -97,11 +117,23 @@ forward64:
+ lt64gt8:
+ 	CMP	DWORDS, $4
+ 	BLT	lt32gt8
++#ifdef GOPPC64_power4
++	MOVD	0(SRC), IDX16
++	MOVD	8(SRC), TMP
++	MOVD	16(SRC), IDX32
++	MOVD	24(SRC), IDX48
++	MOVD	IDX16, 0(TGT)
++	MOVD	TMP, 8(TGT)
++	MOVD	IDX32, 16(TGT)
++	MOVD	IDX48, 24(TGT)
++	ADD	$-4, DWORDS
++#else
+ 	LXVD2X	(R0)(SRC), VS32
+ 	LXVD2X	(IDX16)(SRC), VS33
+ 	ADD	$-4, DWORDS
+ 	STXVD2X	VS32, (R0)(TGT)
+ 	STXVD2X	VS33, (IDX16)(TGT)
++#endif
+ 	ADD	$32, SRC
+ 	ADD	$32, TGT
+ 
+@@ -110,9 +142,17 @@ lt32gt8:
+ 	// Move 16 bytes if possible
+ 	CMP     DWORDS, $2
+ 	BLT     lt16
++#ifdef GOPPC64_power4
++	MOVD	0(SRC), IDX16
++	MOVD	8(SRC), TMP
++	MOVD	IDX16, 0(TGT)
++	MOVD	TMP, 8(TGT)
++	ADD	$-2, DWORDS
++#else
+ 	LXVD2X	(R0)(SRC), VS32
+ 	ADD	$-2, DWORDS
+ 	STXVD2X	VS32, (R0)(TGT)
++#endif
+ 	ADD     $16, SRC
+ 	ADD     $16, TGT
+ 
+@@ -211,10 +251,21 @@ backward32setup:
+ backward32loop:
+ 	SUB	$32, TGT
+ 	SUB	$32, SRC
++#ifdef GOPPC64_power4
++	MOVD	0(SRC), IDX16
++	MOVD	8(SRC), TMP
++	MOVD	16(SRC), IDX32
++	MOVD	24(SRC), IDX48
++	MOVD	IDX16, 0(TGT)
++	MOVD	TMP, 8(TGT)
++	MOVD	IDX32, 16(TGT)
++	MOVD	IDX48, 24(TGT)
++#else
+ 	LXVD2X	(R0)(SRC), VS32		// load 16x2 bytes
+ 	LXVD2X	(IDX16)(SRC), VS33
+ 	STXVD2X	VS32, (R0)(TGT)		// store 16x2 bytes
+ 	STXVD2X	VS33, (IDX16)(TGT)
++#endif
+ 	BDNZ	backward32loop
+ 	BEQ	CR0, LR                 // return if DWORDS == 0
+ 	BR	backward24

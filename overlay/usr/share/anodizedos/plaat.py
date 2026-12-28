@@ -79,10 +79,11 @@ def jaartal(j):
     return of(*s)
 
 class Plaat(Gtk.DrawingArea):
-    """the plate itself; toon(shape, colour) puts another picture on it"""
+    """the plate itself; toon(shape, colour) puts another picture on it, with voor (a picture as wide and high as the plate) standing in front of it"""
     def __init__(s, donker=False):
-        super().__init__(); s.set_size_request(B, H); s.donker = donker; s.vorm = None; s.kleur = "blauw"; s.beeld = None; s.connect("draw", s.teken)
-    def toon(s, vorm=None, kleur=None, donker=None):
+        super().__init__(); s.set_size_request(B, H); s.donker = donker; s.vorm = s.voor = None; s.kleur = "blauw"; s.beeld = None; s.connect("draw", s.teken)
+    def toon(s, vorm=None, kleur=None, donker=None, voor=None):
+        if vorm is not None: s.voor = voor
         n = (vorm if vorm is not None else s.vorm, kleur or s.kleur, s.donker if donker is None else donker); s.vorm, s.kleur, s.donker = n; s.beeld = None; s.queue_draw()
     def maak(s):
         m = "donker" if s.donker else "licht"; s.beeld = cairo.ImageSurface(cairo.FORMAT_RGB24, B, H); c = cairo.Context(s.beeld); c.set_source_surface(foto("uit-" + m)); c.paint()
@@ -90,6 +91,7 @@ class Plaat(Gtk.DrawingArea):
             for x, y in GATEN:
                 if s.vorm(x, y): c.new_sub_path(); c.arc(x, y, 5.2, 0, 2 * math.pi)   # the hole and its bright edge
             c.set_source_surface(foto(s.kleur + "-" + m)); c.fill()
+        if s.voor: c.set_source_surface(s.voor); c.paint()
     def teken(s, w, c):
         if not s.beeld: s.maak()
         c.set_source_surface(s.beeld); c.paint(); return True

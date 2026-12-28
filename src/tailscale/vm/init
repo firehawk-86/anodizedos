@@ -1,0 +1,21 @@
+#!/bin/busybox sh
+# first program of the test machine: network, Tailscale with a real tun device, and a few measurements
+/bin/busybox --install -s /bin; export PATH=/bin HOME=/root
+mkdir -p /proc /sys /dev; mount -t proc p /proc; mount -t sysfs s /sys; mount -t devtmpfs d /dev; mkdir -p /dev/net /run /tmp /var/lib/tailscale /root/in /www /etc; mount -t tmpfs t /tmp
+exec >/dev/console 2>&1; echo 0 > /proc/sys/kernel/printk; echo /bin/modprobe > /proc/sys/kernel/modprobe
+echo "root::0:0::/root:/bin/sh" > /etc/passwd; echo "root:x:0:" > /etc/group; echo "nameserver 10.0.2.3" > /etc/resolv.conf
+uname -r; grep -m1 cpu /proc/cpuinfo; modprobe sungem; modprobe tun; ifconfig lo up; ifconfig eth0 10.0.2.15 netmask 255.255.255.0 up; route add default gw 10.0.2.2
+dd if=/dev/urandom of=/www/data bs=64k count=64 2>/dev/null; sha256sum < /www/data > /www/som; httpd -p 80 -h /www
+tailscaled --statedir=/var/lib/tailscale --socket=/run/ts.sock --no-logs-no-support >/tmp/ts.log 2>&1 &
+i=0; while [ ! -S /run/ts.sock ] && [ $i -lt 40 ]; do sleep 1; i=$((i+1)); done; echo "T socket after $i s"; [ -S /run/ts.sock ] || { tail -30 /tmp/ts.log; echo KLAAR; sleep 100000; }
+T="tailscale --socket=/run/ts.sock"; $T up --login-server=http://10.9.9.1:18080 --hostname=g5 --accept-routes --timeout=40s && echo "T up"
+ifconfig tailscale0 | head -3; ip rule | grep -c fwmark; ip route show table 52 | head -4
+P=$($T status | awk '$2 ~ /^pc/ {print $1}'); echo "T peer $P"; $T ping --c=3 $P
+ping -c 3 $P | tail -2
+echo "T download from pc: $(wget -q -O - http://$P:18081/ | sha256sum)"
+dd if=/www/data of="/root/from g5.bin" bs=64k count=16 2>/dev/null; $T file cp "/root/from g5.bin" $P: && echo "T taildrop sent"
+timeout 40 $T file get --wait /root/in; echo "T taildrop got: $(cat /root/in/* | sha256sum)"
+sleep 1; echo "T memory $(grep VmRSS /proc/$(pidof tailscaled)/status)"; a=$(awk '{print $14+$15}' /proc/$(pidof tailscaled)/stat); sleep 10; b=$(awk '{print $14+$15}' /proc/$(pidof tailscaled)/stat); echo "T at rest $((b-a)) ticks of processor time in 10 s"
+lsmod | grep -E "^(nf_tables|nft_|tun|xt_)" | awk '{print $1}' | tr '\n' ' '; echo; grep -iE "router|nftables|netfilter|firewall|gro|gso|offload|panic|error" /tmp/ts.log | cut -c1-200 | head -30
+$T down; $T up --login-server=http://10.9.9.1:18080 --hostname=g5 --accept-routes --timeout=20s && echo "T up again"; killall tailscaled; sleep 2; ifconfig tailscale0 2>/dev/null | head -1; ip rule | grep -c fwmark
+echo KLAAR; sleep 100000

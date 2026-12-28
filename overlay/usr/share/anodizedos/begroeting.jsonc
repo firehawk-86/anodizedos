@@ -1,4 +1,4 @@
-// greeting of a new terminal window. bash.sh fills in the three words between < and > (weetje.sh) and leaves out what has no answer: one line per module, please
+// greeting of a new terminal window. bash.sh fills in the five words between < and > (weetje.sh) and leaves out what has no answer: one line per module, please
 {"logo": {"source": "/usr/share/anodizedos/logo-klein.txt", "type": "file-raw", "padding": {"top": 1, "left": 2, "right": 4}, "width": 24, "height": 10}, "display": {"separator": "  ", "color": {"keys": "blue", "title": "blue"}, "key": {"width": 12}}, "modules": [
  "break",
  {"type": "os", "key": "System", "format": "{pretty-name}"},
@@ -11,6 +11,8 @@
  {"type": "custom", "key": "Cooling", "format": "<koeling>"},
  {"type": "custom", "key": "OS age", "format": "<leeftijd>"},
  {"type": "uptime", "key": "Uptime"},
+ "break", {"type": "custom", "format": "<vechter>"},
+ {"type": "custom", "format": "<maat>"},
  "break",
  {"type": "colors", "symbol": "circle"},
  "break"

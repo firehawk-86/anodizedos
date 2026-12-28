@@ -9,7 +9,7 @@
 </picture>
 
 > [!NOTE]
-> **Test version.** Made for and tested on one machine: a Power Mac G5 Dual Core 2.0 (PowerMac11,2), with a Radeon X1900 and with the GeForce 6600 LE that Apple put in it. Other G5s may work; please [report what happens](https://github.com/firehawk-86/anodizedos/issues), also when it simply works.
+> **Test version.** Made for one machine and tested on it: a Power Mac G5 Dual Core 2.0 (PowerMac11,2), with a Radeon X1900 and with the GeForce 6600 LE that Apple put in it. It has also run on a Quad 2.5. Other G5s may work; please [report what happens](https://github.com/firehawk-86/anodizedos/issues), also when it simply works.
 >
 > **Mainly built by an AI, steered and tested by me.** Claude, the AI model of Anthropic, wrote most of the code. I ([firehawk-86](https://github.com/firehawk-86)) thought up AnodizedOS, decide what goes in and try it on my own G5. [How it was made](#how-it-was-made) says who did what, and what nobody has checked.
 
@@ -27,9 +27,11 @@ https://github.com/user-attachments/assets/fc6b2e8b-5d51-49ee-8c68-c8818fe4be99
 - ***Backups* (Back In Time):** only what changed takes room, and every day can be opened
 - **Your own look:** light or dark, four screensavers of our own, and a lock that follows five minutes later. *First Steps* asks for your choices after installing
 - **15 languages** for the desktop and most programs. Our own windows, Help, Anode and LibreOffice are in English and Dutch only
-- **Meters, if you want them:** processor, memory, graphics card (ATI up to the X1950, in btop too), temperature, fans, network and the weather in the bar
+- **Meters, if you want them:** processor, memory, graphics card (ATI up to the X1950, in btop too; NVIDIA since 1.0.26), temperature, fans, network and the weather in the bar
 - **Sound where you want it:** speakers, headphones, line out or the optical output, chosen by name in the bar
-- **Network:** folders over SMB and NFS, printing, and remote login (SSH), which stays off until you switch it on, in the installer or later in *First Steps*
+- **Messages you can read back:** a bell in the bar keeps the last ones, with their whole text and the time. A click opens the program that sent it
+- **The G5 family:** a figure for your processor and one for your graphics card, in *About This Mac*, in the terminal and as a wallpaper. One switch turns them off
+- **Network:** folders over SMB and NFS, printing, and remote login (SSH), which stays off until you switch it on, in the installer or later in *First Steps*. Tailscale, to reach your own computers from anywhere, is one click away in *Programs and Updates*
 
 Everything runs natively on the 64-bit PowerPC processor. Video, the browser and the desktop use AltiVec, its unit for doing many sums at once.
 
@@ -45,6 +47,34 @@ Everything runs natively on the 64-bit PowerPC processor. Video, the browser and
 </table>
 
 <sub>The screenshots were made on the real G5, except First Steps, which comes from an emulated one. The page shown in the browser Anode is the article <a href="https://en.wikipedia.org/wiki/Power_Mac_G5">Power Mac G5</a> on Wikipedia (text <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>, photo by <a href="https://commons.wikimedia.org/wiki/File:Apple_Power_Macintosh_G5_Late_2005_02.jpg">Bernie Kohl</a>, CC0). The film is <a href="https://studio.blender.org/projects/spring/">Spring</a>, (CC) Blender Foundation | studio.blender.org (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>).</sub>
+
+<p align="center"><img src="schermen/g5-familie.jpg" alt="Poster of the G5 family: thirteen samurai animals in Power Mac armour, four for the processors and nine for the graphics cards"></p>
+
+<details>
+<summary><b>Which one is yours?</b></summary>
+
+| Processor | Figure |
+|---|---|
+| One processor | kitten |
+| Two processors | two cats, brothers |
+| Dual Core | cat |
+| Quad | bear |
+
+| Graphics card | Figure |
+|---|---|
+| GeForce FX 5200 | tortoise |
+| GeForce 6600 | tanuki |
+| GeForce 6800 | frog |
+| GeForce 7800 | crocodile |
+| Quadro FX 4500 | beetle |
+| Radeon 9600, X600 | squirrel |
+| Radeon 9700, 9800 | rooster |
+| Radeon X800, X850 | fox |
+| Radeon X1800, X1900, X1950 | red panda |
+
+Seen on real Macs so far: the Dual Core with a Radeon X1900, and the Quad with a GeForce 6600. Do you get the wrong one, or none? Please [tell us](https://github.com/firehawk-86/anodizedos/issues), with the name of your card.
+
+</details>
 
 ## What is different from plain Debian
 Debian runs on a G5, but is not tuned for one. These are our main changes, measured on a Dual Core 2.0 with a Radeon X1900.
@@ -113,6 +143,7 @@ All changes and their patches: [BUILDING.md](BUILDING.md).
 | Mac | Status |
 |---|---|
 | Power Mac G5 Dual Core 2.0 (PowerMac11,2) | **Tested** |
+| Power Mac G5 Quad 2.5 (PowerMac11,2) | **Works**, tested at half speed only: the liquid cooling of that Mac is worn out |
 | Other Power Mac G5, iMac G5, Xserve G5 | Not tested, the drivers are there |
 | Power Mac G4, iBook, PowerBook | **No**, they are 32-bit |
 
@@ -121,7 +152,8 @@ All changes and their patches: [BUILDING.md](BUILDING.md).
 | Radeon X1900 for the Mac, or a PC card flashed as one | **Tested** on a flashed card, 3D works without extra files |
 | GeForce 6600 LE, Apple's own card for this Mac | **Tested**, 3D works, with repairs of our own |
 | Radeon 9600, 9800, X600, X800 | Not tested, the driver supports them |
-| GeForce 6600, 6800, 7800 GT, Quadro FX 4500 | Not tested, same driver as the 6600 LE |
+| GeForce 6600 | **Works**, 3D too, seen in the Quad |
+| GeForce 6800, 7800 GT, Quadro FX 4500 | Not tested, same driver as the 6600 LE |
 | Other NVIDIA cards | Not tested, the open driver is known to be weak on these Macs |
 
 You need 2 GB of memory (4 GB or more is better) and, to install, a disk of at least 14 GB. Every model and card, one by one: [MODELS.md](MODELS.md).
@@ -154,7 +186,7 @@ gpg --verify SHA256SUMS.asc SHA256SUMS
 It should say *Good signature from "AnodizedOS"* with the fingerprint `EBDD E539 386F BDD3 6C75 9377 CC5C 37C3 314A F672`. The warning that the key is not certified only means that you have not marked it as trusted yourself.
 
 ## Updates
-You install once. After that *Programs and Updates* brings everything: a new kernel, a new Anode, changes to the desktop and the updates from Debian. Once a day your Mac looks whether there is something new. If so, a small arrow appears in the bar; click it to see what is waiting. Nothing is installed by itself, and the arrow is gone when you are up to date.
+You install once. After that *Programs and Updates* brings everything: a new kernel, a new Anode, changes to the desktop and the updates from Debian. Once a day your Mac looks whether there is something new. If so, a small arrow appears in the bar; click it to see what is waiting. Nothing is installed by itself, and the arrow is gone when you are up to date. A red arrow means that an update should not wait; the message says why.
 
 - Settings you changed stay as you made them.
 - Your Mac refuses to shut down or restart while programs are being installed, so an update is not cut off halfway.
@@ -194,9 +226,11 @@ AnodizedOS is mainly built by an AI, and steered and tested by me. I would rathe
 
 What that means for you:
 
-- **What is tested:** AnodizedOS runs on my own G5, installed on its disk and started from a stick, and the numbers on this page were measured there. Scripts also start, install and update every version in an emulated G5. Version 1.0.26 went through all of it on the real G5 too, with the Radeon X1900: started from a USB stick, freshly installed from it, and put over the version before it as an update. The repairs for the GeForce 6600 LE were looked at on the real card before that version was put together. The DVD was tried with an earlier version.
+- **What is tested:** AnodizedOS runs on my own G5, installed on its disk and started from a stick, and the numbers on this page were measured there. Scripts also start, install and update every version in an emulated G5. Version 1.1.27 went on the real G5 with the Radeon X1900 too: put over 1.0.26 as an update, and started from a USB stick. Installing from the stick was last done on the real G5 with 1.0.26, and with 1.1.27 in the emulator. The GeForce 6600 LE was last looked at on the real card just before 1.0.26. Version 1.1.27 has also run on a Quad 2.5 with a GeForce 6600, from the same disk: the desktop, 3D, sound, a 720p film, and all four cores at work for 44 seconds. That was at 1.25 GHz, because the liquid cooling of that Mac is worn out; at full speed it was not tried. The DVD was tried with an earlier version.
 - **What is not:** no human has reviewed our code line by line, and no kernel or graphics specialist has looked at the patches. Installing erases a whole disk, so make a backup of what matters to you first, and do not use this as your only computer.
 - **Look for yourself:** every patch, script and test is in this repository. If you find a mistake, please open an [issue](https://github.com/firehawk-86/anodizedos/issues).
+
+The figures of the G5 family were drawn by an AI image model (Krea 2), from descriptions by Claude; I chose the style and the figures. The logo on the helmets, the cut-outs, the wallpapers and the poster were made with programs of our own.
 
 The system underneath is not ours: that is Debian, with the work of the projects named below.
 
@@ -211,10 +245,10 @@ Thanks also to runlevel5/firefox-ppc64 (the browser on this processor), Olsro/po
 Everything is in this repository: see [BUILDING.md](BUILDING.md).
 
 ## Licences
-Our own scripts are MIT, our wallpapers and logo CC0. The kernel changes are GPL-2.0, the browser changes MPL-2.0. All other programs keep the licence they have in Debian. Details: [LICENSES.md](LICENSES.md).
+Our own scripts are MIT, our wallpapers, logo and the figures of the G5 family CC0. The kernel changes are GPL-2.0, the browser changes MPL-2.0. All other programs keep the licence they have in Debian. Details: [LICENSES.md](LICENSES.md).
 
 The complete source code is next to the images in every release, in the files `source-1.tar`, `source-2.tar` and so on. You do not need them to use AnodizedOS.
 
 The weather comes from [Open-Meteo.com](https://open-meteo.com/) (CC BY 4.0). It is asked only when you switch the weather on, and then gets the place you chose.
 
-AnodizedOS is not made or endorsed by Apple, Mozilla, Debian, AMD, Anthropic, id Software or Wikipedia. Power Mac is a trademark of Apple, Firefox of Mozilla. Debian is a registered trademark owned by Software in the Public Interest, Inc.; AnodizedOS is not affiliated with Debian.
+AnodizedOS is not made or endorsed by Apple, Mozilla, Debian, AMD, NVIDIA, Krea, Anthropic, id Software or Wikipedia. Power Mac is a trademark of Apple, Firefox of Mozilla. GeForce, Quadro and Radeon are names of NVIDIA and AMD, used here only to say which card is meant. Debian is a registered trademark owned by Software in the Public Interest, Inc.; AnodizedOS is not affiliated with Debian.

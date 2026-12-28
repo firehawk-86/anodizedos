@@ -21,6 +21,6 @@ apt-get $O --with-new-pkgs upgrade | grep -E "^([0-9]+ upgraded|AnodizedOS|start
 [ -e /usr/share/doc/anodizedos/LICENSES.md ] || apt-get $O install --reinstall anodizedos-system >/dev/null; [ -e /usr/share/doc/anodizedos/LICENSES.md ] || g=1
 # Web, the second browser that nobody asked for, and the web engine only it used
 if dpkg-query -W epiphany-browser >/dev/null 2>&1; then apt-get -s purge epiphany-browser | grep ^Purg | cut -d' ' -f2 | paste -sd' '; apt-get $O purge epiphany-browser epiphany-browser-data >/dev/null; for p in libwebkit2gtk-4.1-0 libjavascriptcoregtk-4.1-0 libwebkitgtk-6.0-4 libjavascriptcoregtk-6.0-1; do [ -n "$(apt-get -s purge $p 2>/dev/null | grep ^Purg | grep -v "Purg $p ")" ] || apt-get $O purge $p >/dev/null 2>&1; done; fi
-rm /etc/apt/sources.list.d/bij.sources; apt-get -qq update; dpkg --audit; dpkg-query -W anodizedos-system anodizedos-look xfce4-screensaver backintime-qt mpv firefox; df -h / | tail -1; sync; [ $g = 0 ] && echo READY || echo "NOT COMPLETE, see $L"
+rm /etc/apt/sources.list.d/bij.sources; apt-get -qq update; dpkg --audit; dpkg-query -W anodizedos-system anodizedos-look anodizedos-team xfce4-screensaver backintime-qt mpv firefox; df -h / | tail -1; sync; [ $g = 0 ] && echo READY || echo "NOT COMPLETE, see $L"
 Z
 bash -n $O/bij.sh; du -sh $O | cut -f1

@@ -1,0 +1,3 @@
+#!/bin/bash
+# vssh CMD: run a command inside the emulated Mac. In the test box: with the password of the test account, no key of the owner is needed here.
+exec sshpass -f <(cut -d: -f2- /work/tests/testaccount) ssh -q -p 2222 -o ConnectTimeout=20 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o PubkeyAuthentication=no ${VU:-$(cut -d: -f1 /work/tests/testaccount)}@127.0.0.1 "$@"

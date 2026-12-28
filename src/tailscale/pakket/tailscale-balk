@@ -1,0 +1,45 @@
+#!/usr/bin/python3
+"""tailscale-balk zet|eerst|weg|toon: the Tailscale item in the bar of this user. zet: put it there, before the network icon. eerst: the same, but only once (at login); who takes it out keeps it out. weg: take it out (the package goes). toon: open its window (the item in the menu).
+As root "allen zet" or "allen weg": for everybody whose bar is running now."""
+import os, pwd, subprocess, sys
+K = "xfce4-panel"; IDS = "/panels/panel-1/plugin-ids"; NAAM = "anodtailscale"
+def q(*a):
+    r = subprocess.run(["xfconf-query", "-c", K, *a], capture_output=True, text=True); return [l.strip() for l in r.stdout.splitlines() if l.strip()] if not r.returncode else []
+def balken():
+    """(user, environment) of every running bar: from the process itself, so it also fits an unusual screen or bus"""
+    gezien = set()
+    for p in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            if open(f"/proc/{p}/comm").read().strip() != K: continue
+            u = os.stat(f"/proc/{p}").st_uid; e = dict(x.split("=", 1) for x in open(f"/proc/{p}/environ", errors="surrogateescape").read().split("\0") if "=" in x)
+        except OSError: continue
+        if u >= 1000 and u not in gezien: gezien.add(u); yield pwd.getpwuid(u), {k: v for k, v in e.items() if k in ("DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "HOME", "USER", "LANG")}
+if sys.argv[1:2] == ["allen"]:
+    if os.geteuid() or sys.argv[2:] not in (["zet"], ["weg"]): sys.exit(1)
+    for u, e in balken(): subprocess.run([sys.executable, os.path.abspath(__file__), sys.argv[2]], user=u.pw_uid, group=u.pw_gid, extra_groups=[], cwd="/", env={"PATH": "/usr/bin:/bin", "HOME": u.pw_dir, "USER": u.pw_name, **e}, stdin=subprocess.DEVNULL, timeout=40)
+    sys.exit()
+doe = sys.argv[1] if len(sys.argv) == 2 else ""
+if doe not in ("zet", "eerst", "weg", "toon") or not os.geteuid(): sys.exit(1)
+D = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "anodizedos"); M = D + "/tailscale-balk"   # M: it was put there once
+if doe == "eerst" and os.path.exists(M): sys.exit()
+ids = [int(x) for x in q("-p", IDS) if x.isdigit()]; soort = {}
+if not ids: sys.exit(1)   # no bar of ours: leave it alone
+for r in q("-lv", "-p", "/plugins"):
+    d = r.split(None, 1); w = d[0].split("/")
+    if len(d) == 2 and len(w) == 3 and w[2][7:].isdigit(): soort[int(w[2][7:])] = d[1].strip()
+er = [i for i in ids if soort.get(i) == NAAM]; nieuw = ids
+if doe == "weg":
+    nieuw = [i for i in ids if i not in er]
+    if os.path.exists(M): os.remove(M)
+elif not er:
+    n = max([*soort, *ids, 0]) + 1; q("-p", f"/plugins/plugin-{n}", "-n", "-t", "string", "-s", NAAM)
+    plek = next((k for w in ("systray", "pulseaudio") for k, i in enumerate(ids) if soort.get(i) == w), len(ids) - (soort.get(ids[-1]) == "separator")); nieuw = ids[:plek] + [n] + ids[plek:]
+if nieuw != ids:
+    subprocess.run(["xfconf-query", "-c", K, "-p", IDS, "-a"] + [x for i in nieuw for x in ("-t", "int", "-s", str(i))])
+    if doe == "weg": [q("-p", f"/plugins/plugin-{i}", "-r", "-R") for i in er]
+    subprocess.run([K, "-r"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+if doe != "weg": os.makedirs(D, 0o700, exist_ok=True); open(M, "w").close()
+if doe == "toon":
+    import time
+    if nieuw != ids: time.sleep(4)   # the bar is starting again
+    subprocess.run([K, f"--plugin-event={NAAM}:toon"])

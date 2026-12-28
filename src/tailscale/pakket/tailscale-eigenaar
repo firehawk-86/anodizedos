@@ -1,0 +1,5 @@
+#!/bin/sh
+# tailscale-eigenaar: (as root, through pkexec) the user who asks may switch Tailscale on and off and log in, without a password every time. One user at a time: that is how tailscaled does it.
+U=${PKEXEC_UID:-$SUDO_UID}; case $U in ""|*[!0-9]*) exit 1;; esac
+N=$(id -nu "$U") || exit 1
+exec /usr/bin/tailscale set --operator="$N"

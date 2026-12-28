@@ -1,0 +1,3 @@
+# Important updates: package, version, reason in English, reason in Dutch (tab between them). Whoever has something OLDER than that version gets a red arrow in the bar, a message that stays, and the reason in the window.
+# Only for a leak that can be abused, or something that stops working or can cost work. One sentence, about what the user notices. A line stays, also when newer versions follow.
+libxi6	2:1.8.4-1+poweros1	Without this update a program can close by itself when you drag something.	Zonder deze update kan een programma vanzelf sluiten als je iets versleept.

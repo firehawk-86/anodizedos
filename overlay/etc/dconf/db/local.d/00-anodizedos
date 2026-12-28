@@ -36,3 +36,7 @@ suppress-wireless-networks-available=true
 # the old alignment rebuilds every item of every menu at each start: 1576 ms of processor time, 1203 without it (G5)
 [org/xfce/mousepad/preferences/window]
 old-style-menu=false
+
+# LibreOffice: no tip of the day on top of the first document of the day
+[org/libreoffice/registry/org.openoffice.Office.Common/Misc]
+ShowTipOfTheDay=false

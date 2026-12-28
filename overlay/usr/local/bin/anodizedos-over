@@ -26,7 +26,13 @@ class W(Gtk.Window):
         super().__init__(title="", resizable=False, window_position=Gtk.WindowPosition.CENTER, icon_name="anodizedos"); s.set_default_size(320, 460); s.connect("destroy", Gtk.main_quit)
         s.connect("key-press-event", lambda w, e: w.destroy() if e.keyval == Gdk.KEY_Escape else None); name, rows = info()
         v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, margin=28, margin_top=20); s.add(v)
-        i = Gtk.Image.new_from_icon_name("anodizedos", Gtk.IconSize.DIALOG); i.set_pixel_size(128); v.pack_start(i, False, False, 8)
+        i = Gtk.Image.new_from_icon_name("anodizedos", Gtk.IconSize.DIALOG); i.set_pixel_size(128); h = Gtk.Box(spacing=6, halign=Gtk.Align.CENTER); h.pack_start(i, False, False, 0); v.pack_start(h, False, False, 8)
+        try:   # the figures of this Mac on both sides of the mark: the fighter of the processor and the mate of the graphics card (team.py)
+            import team; a, b, na, nb, zin = team.wie(); f = s.get_scale_factor()
+            for n, links, naam in ((a, True, na), (b, False, nb)):
+                if n: p = Gtk.Image.new_from_surface(team.klein(n, 104 if links else 84, f)); p.set_valign(Gtk.Align.END); p.set_tooltip_text(naam); h.pack_start(p, False, False, 0); links and h.reorder_child(p, 0)
+            if a and not b: h.pack_start(Gtk.Box(width_request=team.klein(a, 104, 1).get_width()), False, False, 0)   # one figure: the mark stays in the middle
+        except Exception as e: print("no figures:", e, file=sys.stderr)   # a picture less, never a window less
         l = Gtk.Label(); l.set_markup(f'<span size="x-large" weight="bold">{name}</span>'); v.pack_start(l, False, False, 0)
         m = Gtk.Label(); m.set_markup(f'<span alpha="60%" size="small">{rd("/proc/device-tree/model")}</span>'); v.pack_start(m, False, False, 0)
         g = Gtk.Grid(row_spacing=5, column_spacing=10, halign=Gtk.Align.CENTER, margin_top=18, margin_bottom=20); v.pack_start(g, False, False, 0)

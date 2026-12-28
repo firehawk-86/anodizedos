@@ -25,6 +25,7 @@ for f, v in [*N.items(), *((h, None) for h in HIDE)]:
         if v[0]:
             if f == "xfce-ui-settings": head = re.sub(r"^Name\[.*\n", "", head, flags=re.M)   # its translations clash with the name of our own window
             head = re.sub(r"^Name(\[(nl|en|en_\w+)\])?=.*\n?", "", head, flags=re.M).replace("[Desktop Entry]\n", f"[Desktop Entry]\nName={v[0]}\nName[nl]={v[1]}\n", 1)
+        if f == "xfce-session-settings": head = head.replace("X-XfcePluggable=true", "X-XfcePluggable=false")   # opens beside Settings: inside it, it never comes on a 64-bit big-endian machine (see src/bureau/xfwm4-venster.patch; the session package is Debian's own)
         if v[2:]: head = re.sub(r"^Icon=.*$", f"Icon={v[2]}", head, flags=re.M)
     x = re.search(r"^Exec=(\S+)", head, re.M)   # TryExec: our copy disappears from the grid when the program itself is removed
     if x and x[1] not in ("env", "sh", "bash") and "\nTryExec=" not in head: head = head.rstrip("\n") + f"\nTryExec={x[1]}\n"

@@ -98,6 +98,12 @@ static gboolean stil(double minst)   /* waits until the windows are done; FALSE 
 static void wie(void) { if (g_getenv("UITERLIJK_SPOOR")) for (int i = 0; i < nven; i++) { XClassHint h = { 0 }; XGetClassHint(d, ven[i].w, &h); g_printerr("      %-22s at work %4.0f ms, until %5.0f\n", h.res_class ? h.res_class : "?", ven[i].som, ven[i].druk ? ven[i].druk - t0 : 0); } }
 static void weg(Window w) { double b = nu(), x; while ((x = (nu() - b) / VERVAAG) < 1) { double r = 1 - x; dekking(w, r * r * (3 - 2 * r)); XSync(d, False); g_usleep(9000); } XDestroyWindow(d, w); XSync(d, False); }
 /* ---- */
+static void kantoor(void)
+{
+    /* LibreOffice hears it from portaal.c now, also while it is open. In the trials of 27 its choice was written here: take that away again */
+    char *a[] = { "dconf", "reset", "/org/libreoffice/registry/org.openoffice.Office.Common/Appearance/ApplicationAppearance", NULL };
+    g_spawn_async(NULL, a, NULL, G_SPAWN_SEARCH_PATH | G_SPAWN_STDOUT_TO_DEV_NULL | G_SPAWN_STDERR_TO_DEV_NULL, NULL, NULL, NULL, NULL);
+}
 static void doe(const char *m, gboolean login)
 {
     gboolean k = !strcmp(m, "donker"); const char *L = k ? "Dark" : "Light", *l = k ? "dark" : "light"; g_autofree char *T = g_strconcat("WhiteSur-", L, NULL), *I = g_strconcat("AnodizedOS-", l, NULL), *D = g_strconcat("AnodizedOS-", L, NULL), *f = papier_van(m);
@@ -130,7 +136,7 @@ int main(int n, char **a)
     if (!strcmp(o, "licht") || !strcmp(o, "donker") || !strcmp(o, "auto")) { schrijf("uiterlijk", o); doe(WENS(o), FALSE); }
     else if (!strcmp(o, "wissel")) { const char *m = !strcmp(act, "donker") ? "licht" : "donker"; schrijf("uiterlijk", m); doe(m, FALSE); }
     else if (!strcmp(o, "achtergrond") && n > 2 && g_file_test(a[2], G_FILE_TEST_IS_REGULAR)) { char *f = realpath(a[2], NULL); g_autofree char *k = g_strconcat("achtergrond-", *act ? act : "licht", NULL); if (!f) return 1; schrijf(k, f); papier(f); afwachten(); }
-    else if (!strcmp(o, "bijwerken")) { gboolean login = n > 2 && !strcmp(a[2], "start"); if (strcmp(WENS(stand), act)) doe(WENS(stand), login); else if (login) { g_autofree char *f = papier_van(act); papier(f); zet("xfce4-panel", "/panels/dark-mode", g_variant_new_boolean(FALSE)); afwachten(); } }
+    else if (!strcmp(o, "bijwerken")) { gboolean login = n > 2 && !strcmp(a[2], "start"); if (strcmp(WENS(stand), act)) doe(WENS(stand), login); else if (login) { kantoor(); g_autofree char *f = papier_van(act); papier(f); zet("xfce4-panel", "/panels/dark-mode", g_variant_new_boolean(FALSE)); afwachten(); } }
     else if (!strcmp(o, "balk")) { static const int w[] = { 1, 2, 7 }; for (int i = 0; i < 3; i++) { sleep(w[i]); balkiconen(); } }
     else { g_printerr("anodizedos-uiterlijk licht|donker|auto|wissel|status|achtergrond FILE|bijwerken\n"); return 1; }
     return 0;

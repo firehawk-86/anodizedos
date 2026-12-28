@@ -1,0 +1,37 @@
+Three pages of Settings (Windows, Windows: More Options, Workspaces) read the number of the window in which they have to
+come as G_OPTION_ARG_INT (32 bits) into a Window (64 bits). On a 64-bit big-endian machine it ends up in the upper half:
+GtkPlug gets 0 and the page never opens. Same as xfdesktop-venster.patch.
+
+--- a/settings-dialogs/tweaks-settings.c
++++ b/settings-dialogs/tweaks-settings.c
+@@ -47,7 +47,7 @@
+ #include "range-debouncer.h"
+ 
+ #ifdef ENABLE_X11
+-static Window opt_socket_id = 0;
++static gint opt_socket_id = 0;
+ #endif
+ static gboolean opt_version = FALSE;
+ 
+--- a/settings-dialogs/workspace-settings.c
++++ b/settings-dialogs/workspace-settings.c
+@@ -46,7 +46,7 @@
+ #define WORKSPACE_COUNT_PROP       "/general/workspace_count"
+ 
+ #ifdef ENABLE_X11
+-static Window opt_socket_id = 0;
++static gint opt_socket_id = 0;
+ #endif
+ static gboolean opt_version = FALSE;
+ 
+--- a/settings-dialogs/xfwm4-settings.c
++++ b/settings-dialogs/xfwm4-settings.c
+@@ -234,7 +234,7 @@
+ 
+ 
+ static gboolean           opt_version = FALSE;
+-static Window             opt_socket_id = 0;
++static gint               opt_socket_id = 0;
+ static GOptionEntry       opt_entries[] = {
+   { "socket-id", 's', G_OPTION_FLAG_IN_MAIN, G_OPTION_ARG_INT, &opt_socket_id,
+     N_("Settings manager socket"), N_("SOCKET ID") },

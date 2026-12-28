@@ -1,0 +1,47 @@
+#!/usr/bin/python3
+"""anodizedos-team aan|uit|gebruik|gebruikt|maak: the figures of the G5 family that belong to this Mac.
+aan: show them in the terminal, in About This Mac and after a card swap; gebruik: and put them on the wallpaper, for light and for dark; uit: nothing of it any more, the wallpaper from before comes back;
+gebruikt: are they on the wallpaper? (exit code); maak: only make the wallpaper when it is not there yet"""
+import sys; sys.path.insert(0, "/usr/share/anodizedos"); import licht   # first: a quicker gi
+import fcntl, glob, os, re, subprocess, team
+from gi.repository import GLib
+C = os.path.join(GLib.get_user_config_dir(), "anodizedos", ""); M = os.path.join(GLib.get_user_data_dir(), "anodizedos", "team", ""); STAND = ("licht", "donker"); wat = (sys.argv[1:] or [""])[0]
+def lees(n):
+    try: return open(C + n).read().strip()
+    except OSError: return ""
+def schrijf(n, w):
+    if w: open(C + n, "w").write(w + "\n")
+    elif os.path.exists(C + n): os.unlink(C + n)
+def vers(p, *namen):
+    """is this wallpaper there, and not older than its parts? (an update can bring other colours)"""
+    try: return os.path.getmtime(p) > max(os.path.getmtime(q) for q in [glob.glob(team.D + "grond-*.jpg")[0]] + [f"{team.D}{n}.jpg" for n in namen if n])
+    except (OSError, IndexError): return False
+def maak():
+    a, b, na, nb, _ = team.wie(True)
+    if not a: sys.exit("this Mac has no figures")
+    n = re.sub(r"[^A-Za-z0-9]+", "-", na + (f" and {nb}" if b else "")); f = {s: f"{M}{n}-{'Light' if s == 'licht' else 'Dark'}.jpg" for s in STAND}; os.makedirs(M, exist_ok=True)
+    for s in STAND: vers(f[s], a, b) or team.muur(s, f[s], a, b, na, nb)
+    return f
+def zet(f):   # "" = the normal wallpaper. What is active now goes through the program that also tells the desktop, the other one waits in its file
+    nu = lees("actief") or "licht"
+    for s in STAND: s == nu or schrijf("achtergrond-" + s, f[s])
+    subprocess.run(["anodizedos-uiterlijk", "achtergrond", f[nu] or f"/usr/share/backgrounds/anodizedos-{nu}.jpg"], check=True); f[nu] or schrijf("achtergrond-" + nu, "")
+nu_erop = lambda: {s: lees("achtergrond-" + s) for s in STAND}
+def terug(ook_vaste):
+    """the pair from the wallpaper, only where it is: what somebody chose since then stays"""
+    weg = lambda p: p.startswith(M) or ook_vaste and team.van_team(p); f = nu_erop()
+    if any(map(weg, f.values())):
+        oud = {s: lees("achtergrond-voor-team-" + s) for s in STAND}; zet({s: (oud[s] if os.path.exists(oud[s]) and not weg(oud[s]) else "") if weg(p) else p for s, p in f.items()})
+    for s in STAND: schrijf("achtergrond-voor-team-" + s, "")
+if wat not in ("aan", "uit", "gebruik", "gebruikt", "maak"): sys.exit(__doc__)
+if wat == "gebruikt": sys.exit(not any(p.startswith(M) for p in nu_erop().values()))
+os.makedirs(C, 0o700, exist_ok=True); slot = open(C + "team.slot", "w"); fcntl.flock(slot, fcntl.LOCK_EX)   # two clicks in a row: one after the other
+if wat == "maak": maak(); sys.exit()
+schrijf("team-keuze", "uit" if wat == "uit" else "aan")
+try:   # chosen in a window: the question of team-kijk can go
+    f = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or C, "anodizedos-team-bericht"); n = int(open(f).readline())
+    subprocess.run(["gdbus", "call", "--session", "-d", "org.freedesktop.Notifications", "-o", "/org/freedesktop/Notifications", "-m", "org.freedesktop.Notifications.CloseNotification", str(n)], capture_output=True, timeout=5)
+except (OSError, ValueError, subprocess.TimeoutExpired): pass
+if wat == "gebruik":
+    f = maak(); [schrijf("achtergrond-voor-team-" + s, p) for s, p in nu_erop().items() if not p.startswith(M)]; zet(f)
+else: terug(wat == "uit")

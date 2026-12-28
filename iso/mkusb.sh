@@ -1,6 +1,6 @@
 #!/bin/bash
 # USB stick image for the G5: Apple partition map, HFS boot partition (tbxi), ext4 with the live system
-set -e; O=/work/build/AnodizedOS-1.0-g5-usb${SUF}.img; T=/tmp/u; mkdir -p $T/{g,l/live,l/boot/grub,iso}
+set -e; O=/work/build/AnodizedOS-1.1-g5-usb${SUF}.img; T=/tmp/u; mkdir -p $T/{g,l/live,l/boot/grub,iso}
 F=$(awk -v RS= '/^Package: grub-ieee1275-bin\n/' /work/build/Packages-sid | sed -n 's/^Filename: //p'); curl -sfL http://ftp.ports.debian.org/debian-ports/$F -o $T/g.deb; dpkg-deb -x $T/g.deb $T/g; M=$T/g/usr/lib/grub/powerpc-ieee1275; which grub-mkimage >/dev/null || (apt-get update -qq; apt-get install -y -qq --no-install-recommends grub-common grub2-common) >/dev/null 2>&1
 C=$T/c; cp -r /work/overlay/usr/share/anodizedos/boot $C
 # The system is on partition 3 of the disk GRUB came from: look there first, and on all disks (slow in this firmware) only when it is not there. This first piece does not know "if".

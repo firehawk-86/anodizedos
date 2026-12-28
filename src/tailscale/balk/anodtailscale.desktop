@@ -1,0 +1,11 @@
+[Xfce Panel]
+Type=X-XFCE-PanelPlugin
+Encoding=UTF-8
+Name=Tailscale
+Comment=Your own computers, connected wherever you are
+Comment[nl]=Je eigen computers, met elkaar verbonden waar je ook bent
+Icon=anodizedos-tailscale-symbolic
+X-XFCE-Module=anodtailscale
+X-XFCE-Internal=true
+X-XFCE-API=2.0
+X-XFCE-Unique=TRUE

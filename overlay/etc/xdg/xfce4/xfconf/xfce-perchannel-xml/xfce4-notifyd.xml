@@ -2,4 +2,17 @@
 <!-- the window itself is see-through like the bar (colour in css/Light.css and Dark.css of AnodizedOS), so not the letters and the picture as well -->
 <channel name="xfce4-notifyd" version="1.0">
   <property name="initial-opacity" type="double" value="1"/>
+  <!-- the bell in the bar: the last messages can be read back there -->
+  <property name="notification-log" type="bool" value="true"/>
+  <property name="log-level" type="string" value="always"/>
+  <property name="log-level-apps" type="string" value="all"/>
+  <property name="log-max-size-enabled" type="bool" value="true"/>
+  <property name="log-max-size" type="uint" value="100"/>
+  <property name="date-time-format" type="string" value="custom"/>
+  <property name="date-time-custom-format" type="string" value="%a %-d %b %H:%M"/>
+  <property name="plugin" type="empty">
+    <property name="log-display-limit" type="int" value="8"/>
+    <property name="log-icon-size" type="int" value="24"/>
+    <property name="hide-clear-prompt" type="bool" value="true"/>
+  </property>
 </channel>

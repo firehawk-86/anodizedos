@@ -1,0 +1,4 @@
+#!/bin/sh
+# Right click on the desktop, "Desktop Settings": our own Appearance, which knows light and dark and all our wallpapers. The window of Xfce (icons on the desktop, menus) is one button further there; Settings itself still opens that one, inside its own window (--socket-id).
+[ $# = 0 ] && exec /usr/local/bin/anodizedos-uiterlijk-venster
+exec /usr/bin/xfdesktop-settings "$@"

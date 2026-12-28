@@ -1,0 +1,11 @@
+# The update test in one box, for a machine without podman and without this source tree (the owner's NAS): the same emulator and scripts as on the PC.
+# Build with tests/nas/zet.sh. No ports, no folders of the machine: disks, package sources and reports live in one volume on /work/tests/run.
+FROM localhost/poweros-build
+RUN apt-get update && apt-get install -y --no-install-recommends openssh-client sshpass && apt-get clean
+COPY tests/pc-bios /work/tests/pc-bios
+COPY tests/vm.sh tests/shot.sh tests/bijwerkproef.sh tests/testaccount /work/tests/
+COPY overlay/etc/apt /work/overlay/etc/apt
+COPY tests/nas/vssh /work/tests/vssh
+COPY tests/nas/podman /usr/local/bin/podman
+COPY tests/nas/ronde.sh tests/nas/na.sh /work/tests/nas/
+ENTRYPOINT ["bash", "/work/tests/nas/ronde.sh"]

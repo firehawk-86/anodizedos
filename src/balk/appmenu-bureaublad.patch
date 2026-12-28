@@ -37,3 +37,35 @@ when it is shown, but the bar puts its plugins in a GtkPlug, which skips that st
          }
          protected override void get_preferred_height(out int minimum_height, out int natural_height)
          {
+
+The plugin asked for all the free room and for the right to shrink; the bar allows one of the two, so it depended on
+the order at start whether the menus took the whole bar and pushed the date out of the middle (2026-12-28). In our bar
+the empty stretches take the room, the menus only what they need.
+
+--- a/applets/xfce4-plugin-appmenu.vala
++++ b/applets/xfce4-plugin-appmenu.vala
+@@ -37,13 +37,11 @@
+             channel = this.get_channel();
+             Xfconf.Property.bind(channel,this.get_property_base()+"/"+Key.COMPACT_MODE,typeof(bool),widget,Key.COMPACT_MODE);
+             Xfconf.Property.bind(channel,this.get_property_base()+"/"+Key.BOLD_APPLICATION_NAME,typeof(bool),widget,Key.BOLD_APPLICATION_NAME);
+-            Xfconf.Property.bind(channel,this.get_property_base()+"/"+"expand",typeof(bool),this,"expand");
+             this.menu_show_configure();
+         } catch (Xfconf.Error e) {
+             stderr.printf("Xfconf init failed. Configuration will not be saved.\n");
+         }
+         this.shrink = true;
+-        this.set_expand(true);
+         widget.show();
+     }
+     public override void configure_plugin()
+@@ -60,10 +58,6 @@
+         widget.bind_property(Key.BOLD_APPLICATION_NAME, entry, "active", BindingFlags.BIDIRECTIONAL | BindingFlags.SYNC_CREATE);
+         dlg_vbox.pack_start(entry,false,false,2);
+         entry.show();
+-        entry = new CheckButton.with_label(_("Expand plugin on panel"));
+-        this.bind_property("expand", entry, "active", BindingFlags.BIDIRECTIONAL | BindingFlags.SYNC_CREATE);
+-        dlg_vbox.pack_start(entry,false,false,2);
+-        entry.show();
+         dlg.show();
+         dlg.present();
+         dlg.unmap.connect(()=>{

@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Tailscale in the bar
+TryExec=/usr/lib/anodizedos/tailscale-eerst
+Exec=/usr/lib/anodizedos/tailscale-eerst
+OnlyShowIn=XFCE;
+NoDisplay=true

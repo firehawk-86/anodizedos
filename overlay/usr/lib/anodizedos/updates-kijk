@@ -10,4 +10,9 @@ else
   [ -n "$o" ] || touch $S/gekeken
 fi
 apt-get -s --with-new-pkgs upgrade 2>/dev/null | awk '/^Inst /{print $2, $3, $4}' > $S/updates.n || exit 0
+# Is one of them important? Our own package source says so (uitgave/dringend.tsv): "Anodized-Urgent: VERSION" = whoever has something older than VERSION should not wait. The reason goes behind a tab, English and Dutch: for the bar, the message and the window.
+p=$(cut -d' ' -f1 $S/updates.n); [ -z "$p" ] || LC_ALL=C.UTF-8 apt-cache show --no-all-versions $p 2>/dev/null | awk '/^Package: /{p=$2} /^Anodized-Urgent: /{v=$2} /^Anodized-Urgent-En: /{sub(/^[^ ]* /,""); e=$0} /^Anodized-Urgent-Nl: /{sub(/^[^ ]* /,""); n=$0} /^$/{if(v)print p"\t"v"\t"e"\t"(n?n:e); v=e=n=""} END{if(v)print p"\t"v"\t"e"\t"(n?n:e)}' | while IFS='	' read -r p v e n; do
+  o=$(awk -v p="$p" '$1==p && $2~/^\[/{print substr($2, 2, length($2)-2); exit}' $S/updates.n); [ -n "$o" ] && dpkg --compare-versions "$o" lt "$v" || continue
+  awk -v p="$p" -v e="$e" -v n="$n" '$1==p{print $0"\t"e"\t"n; next} {print}' $S/updates.n > $S/updates.m && mv $S/updates.m $S/updates.n
+done
 if cmp -s $S/updates.n $S/updates; then rm $S/updates.n; else chmod 644 $S/updates.n; mv $S/updates.n $S/updates; fi

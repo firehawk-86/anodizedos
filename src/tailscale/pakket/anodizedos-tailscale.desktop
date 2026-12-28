@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Tailscale
+Comment=Connect your own computers, wherever you are
+Comment[nl]=Je eigen computers met elkaar verbinden, waar je ook bent
+Exec=/usr/lib/anodizedos/tailscale-balk toon
+Icon=anodizedos-tailscale
+Categories=Network;
+Keywords=vpn;network;remote;netwerk;verbinding;op afstand;
+StartupNotify=false

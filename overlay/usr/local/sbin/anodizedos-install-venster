@@ -21,6 +21,10 @@ def tijdzone(code):
     return next((l.split("\t")[2].strip() for l in open("/usr/share/zoneinfo/zone.tab") if l.startswith(c + "\t")), "Etc/UTC")
 OOK = {"US": "USA America", "GB": "UK England Scotland Wales Great Britain Engeland Groot-Brittannie", "NL": "Holland", "AE": "UAE Dubai", "CZ": "Czech Republic", "TR": "Turkey"}   # what people also type
 def kaal(t): return " " + re.sub(r"[^\w]+", " ", "".join(c for c in unicodedata.normalize("NFD", t) if not unicodedata.combining(c)).lower())
+def team_aan():
+    """the box "G5 team": on, unless whoever tries AnodizedOS from the stick has already switched the figures off there"""
+    try: return open(pwd.getpwuid(int(os.environ["PKEXEC_UID"])).pw_dir + "/.config/anodizedos/team-keuze").read().strip() != "uit"
+    except (KeyError, ValueError, OSError): return True
 def plaatsen(code):
     """every time zone as (id, text for the list, text to search in): "Amsterdam, Nederland". The names of the countries come in the language that was chosen."""
     try: land = gettext.translation("iso_3166-1", "/usr/share/locale", [code.split(".")[0], code[:2]]).gettext
@@ -37,7 +41,7 @@ class W(Gtk.Window):
     def __init__(s):
         super().__init__(title="AnodizedOS", window_position=Gtk.WindowPosition.CENTER, icon_name="anodizedos", resizable=False); s.busy = False; s.connect("delete-event", lambda *_: s.busy or Gtk.main_quit())
         p = Gtk.CssProvider(); p.load_from_data(CSS); Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), p, 600)
-        s.code = next((c for c in (sys.argv[1:2] + [os.environ.get("LANG", "")]) if c in dict(TALEN)), "en_US.UTF-8"); s.en = not s.code.startswith("nl"); s.key = s.zone = None; s.eigen = set(); s.mode = "auto"; s.disk = s.wek = s.p = None; s.klaar = s.wacht = False; s.uit = Gtk.TextBuffer()
+        s.code = next((c for c in (sys.argv[1:2] + [os.environ.get("LANG", "")]) if c in dict(TALEN)), "en_US.UTF-8"); s.en = not s.code.startswith("nl"); s.key = s.zone = None; s.eigen = set(); s.mode = "auto"; s.team = team_aan(); s.disk = s.wek = s.p = None; s.klaar = s.wacht = False; s.uit = Gtk.TextBuffer()
         # left the plate; right the page, and below it the progress as soon as there is any
         h = Gtk.Box(); s.add(h); s.plaat = P.Plaat(); h.pack_start(s.plaat, False, False, 0); v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL); v.set_size_request(592, P.H); h.pack_start(v, True, True, 0); s.st = Gtk.Stack(transition_type=Gtk.StackTransitionType.NONE); v.pack_start(s.st, True, True, 0)
         s.voet = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=7, margin_start=36, margin_end=36, margin_bottom=20, no_show_all=True); s.strook = P.Strook(57); s.strook.show(); s.lab = Gtk.Label(xalign=0); s.lab.get_style_context().add_class("klein"); s.lab.show(); s.voet.pack_start(s.strook, False, False, 0); s.voet.pack_start(s.lab, False, False, 0); v.pack_end(s.voet, False, False, 0)
@@ -130,7 +134,15 @@ class W(Gtk.Window):
             v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8); r = Gtk.RadioButton.new_with_label_from_widget(grp, n); grp = grp or r; r.set_halign(Gtk.Align.CENTER); e = Gtk.EventBox(); e.add(preview(k, 162, 102)); e.connect("button-press-event", lambda w, ev, r=r: r.set_active(True)); v.pack_start(e, False, False, 0); v.pack_start(r, False, False, 0); row.pack_start(v, False, False, 0)
             if k == s.mode: r.set_active(True)
             r.connect("toggled", lambda r, k=k: r.get_active() and (s.plaat.toon(F[k]()), s.show_look(k)))
-        l = Gtk.Label(label=s.t("Automatisch: overdag licht, tussen 19 en 7 uur donker.", "Auto: light during the day, dark between 7 pm and 7 am."), xalign=0); l.get_style_context().add_class("klein"); b.pack_start(l, False, False, 10); b.show_all()
+        l = Gtk.Label(label=s.t("Automatisch: overdag licht, tussen 19 en 7 uur donker.", "Auto: light during the day, dark between 7 pm and 7 am."), xalign=0); l.get_style_context().add_class("klein"); b.pack_start(l, False, False, 10)
+        try:   # the figures of the G5 family: not everybody likes them
+            import team; beeld = team.samen(84, s.get_scale_factor(), True)
+            if beeld:
+                r = Gtk.Box(spacing=16, margin_top=14); i = Gtk.Image.new_from_surface(beeld); i.set_opacity(s.team); r.pack_end(i, False, False, 0); v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, valign=Gtk.Align.CENTER); r.pack_start(v, True, True, 0)
+                k = Gtk.CheckButton(label=s.t("G5-team tonen", "Show the G5 team"), active=s.team); k.connect("toggled", lambda k: (setattr(s, "team", k.get_active()), i.set_opacity(s.team))); v.pack_start(k, False, False, 0)
+                l = Gtk.Label(label=s.t("De figuren bij jouw processor en videokaart, in de terminal en bij Over deze Mac. Je achtergrond verandert niet.", "The figures of your processor and graphics card, in the terminal and in About This Mac. Your wallpaper does not change."), wrap=True, max_width_chars=44, xalign=0); l.get_style_context().add_class("klein"); v.pack_start(l, False, False, 0); b.pack_start(r, False, False, 0)
+        except Exception as e: print("no figures:", e, file=sys.stderr)   # never a reason to stop installing
+        b.show_all()
     def show_look(s, k):
         s.mode = k; u = os.environ.get("PKEXEC_UID", ""); g = Gtk.Settings.get_default(); d = k == "donker" or k == "auto" and not 7 <= time.localtime().tm_hour < 19
         g.set_property("gtk-theme-name", "WhiteSur-" + ("Dark" if d else "Light")); g.set_property("gtk-icon-theme-name", "AnodizedOS-" + ("dark" if d else "light"))
@@ -156,7 +168,7 @@ class W(Gtk.Window):
     def antwoord(s):
         """the last question is answered: hand everything to the installer, which is copying or already waiting for it"""
         g = {k: e.get_text() for k, e in s.e.items()}; s.klaar = True; s.wacht = False
-        try: s.p.stdin.write(json.dumps(dict(user=g["user"], fullname=g["fullname"].replace(":", " "), host=g["host"], password=g["pw"], lang=s.code, keymap=s.key, timezone=s.zone, look=s.mode, autologin=s.auto.get_active(), ssh=s.ssh.get_active())) + "\n"); s.p.stdin.flush()
+        try: s.p.stdin.write(json.dumps(dict(user=g["user"], fullname=g["fullname"].replace(":", " "), host=g["host"], password=g["pw"], lang=s.code, keymap=s.key, timezone=s.zone, look=s.mode, team=s.team, autologin=s.auto.get_active(), ssh=s.ssh.get_active())) + "\n"); s.p.stdin.flush()
         except (OSError, ValueError): return   # it stopped just now; done() shows why
         s.vertel()
     def wakker(s):
@@ -192,12 +204,12 @@ class W(Gtk.Window):
         s.strook.zet(int(n) / 100); s.strook.get_accessible().set_name(f"{n}%"); s.wacht or s.lab.set_text(f"{x}  {n}%")
     def vertel(s):
         """all questions answered: tell about the G5 until it is done. A new one every 12 seconds, or with the arrows"""
-        s.wt = weetjes.lijst(s.en); s.wi = -1; b = s.page("work", "", None, None); s.wtitel, s.wtekst = Gtk.Label(wrap=True, max_width_chars=22, xalign=0), Gtk.Label(wrap=True, max_width_chars=46, xalign=0, yalign=0); s.wtitel.get_style_context().add_class("groot"); s.wtekst.get_style_context().add_class("tekst")
+        s.wt = weetjes.lijst(s.en, s.team); s.wi = -1; b = s.page("work", "", None, None); s.wtitel, s.wtekst = Gtk.Label(wrap=True, max_width_chars=22, xalign=0), Gtk.Label(wrap=True, max_width_chars=46, xalign=0, yalign=0); s.wtitel.get_style_context().add_class("groot"); s.wtekst.get_style_context().add_class("tekst")
         b.set_spacing(12); b.set_margin_top(54); b.pack_start(s.wtitel, False, False, 0); b.pack_start(s.wtekst, False, False, 0); k = Gtk.Box(spacing=6); b.pack_end(k, False, False, 0); s.details(b, k)
         for t, d, n in (("‹", -1, s.t("Vorige", "Previous")), ("›", 1, s.t("Volgende", "Next"))): p = Gtk.Button(label=t, tooltip_text=n); p.get_accessible().set_name(n); p.get_style_context().add_class("pijl"); p.connect("clicked", lambda _, d=d: s.weetje(d)); k.pack_start(p, False, False, 0)
         b.show_all(); s.weetje(1)
     def weetje(s, d):
-        s.wi = (s.wi + d) % len(s.wt); w = s.wt[s.wi] or weetjes.nu(s.en) or s.wt[0]; s.plaat.toon(w[0], w[1]); s.wtitel.set_text(w[2]); s.wtekst.set_text(w[3]); getattr(s, "wk", 0) and GLib.source_remove(s.wk); s.wk = GLib.timeout_add(12000, lambda: (setattr(s, "wk", 0), s.weetje(1), False)[2])
+        s.wi = (s.wi + d) % len(s.wt); w = s.wt[s.wi] or weetjes.nu(s.en) or s.wt[0]; s.plaat.toon(w[0], w[1], voor=w[4] if len(w) > 4 else None); s.wtitel.set_text(w[2]); s.wtekst.set_text(w[3]); getattr(s, "wk", 0) and GLib.source_remove(s.wk); s.wk = GLib.timeout_add(12000, lambda: (setattr(s, "wk", 0), s.weetje(1), False)[2])
     def details(s, b, rij, open=False):
         """a button with a terminal: what the installer is doing, line by line (the same text as the log; passwords are never in it)"""
         k = Gtk.ToggleButton(); h = Gtk.Box(spacing=8); h.pack_start(Gtk.Image.new_from_icon_name("utilities-terminal", Gtk.IconSize.BUTTON), False, False, 0); h.pack_start(Gtk.Label(label=s.t("Details", "Details")), False, False, 0); k.add(h)

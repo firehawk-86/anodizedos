@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN" "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+ <action id="org.anodizedos.tailscale">
+  <description>Use Tailscale</description><description xml:lang="nl">Tailscale gebruiken</description>
+  <message>Your password is needed once, so that you can use Tailscale on this Mac</message><message xml:lang="nl">Je wachtwoord is één keer nodig om Tailscale op deze Mac te gebruiken</message>
+  <defaults><allow_any>auth_admin</allow_any><allow_inactive>auth_admin</allow_inactive><allow_active>auth_admin_keep</allow_active></defaults>
+  <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/anodizedos/tailscale-eigenaar</annotate>
+ </action>
+</policyconfig>

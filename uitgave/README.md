@@ -6,6 +6,7 @@ Nobody has to install again. *Programs and Updates* (or `apt update && apt upgra
 |---|---|
 | **anodizedos-system** | our programs, settings, start-up, repaired 3D libraries; names the kernel and the programs every computer should have |
 | **anodizedos-look** | icons, themes, wallpapers (60 MB); a new version only when something in it changed |
+| **anodizedos-team** | the pictures of the G5 family (14 MB); a new version only when one of them changed |
 | **firefox** (Anode), kernel, mpv, X server, GTK, GLib, window manager, dock, PDF reader | built by us, see BUILDING.md |
 | everything else | Debian Ports, **frozen on the day this version was made and tested** (snapshot.debian.org) |
 
@@ -26,8 +27,8 @@ A hole in the browser or in something that reads from the internet: a version so
 
 ## Making a version
 1. Move the date in `overlay/etc/apt/sources.list.d/anodizedos.sources` if Debian should move too, raise `uitgave/versie`.
-2. `bash build-all.sh` builds the image; at its end `uitgave/pakket.py` makes the two packages and installs them in the image itself.
-3. Add the settings of this version to the history: `bash uitgave/geschiedenis.sh build/AnodizedOS-1.0-g5.iso`.
+2. `bash build-all.sh` builds the image; at its end `uitgave/pakket.py` makes the three packages and installs them in the image itself.
+3. Add the settings of this version to the history: `bash uitgave/geschiedenis.sh build/AnodizedOS-1.1-g5.iso`.
 4. When the image is approved: `bash uitgave/stand.sh build/goed-...`, so that the daily comparison starts from the new version.
-5. `bash uitgave/bron.sh FOLDER KEY` collects everything and signs it. Test it: `tests/bijwerkproef.sh`.
+5. `bash uitgave/bron.sh FOLDER KEY` collects everything and signs it. Test it: `tests/bijwerkproef.sh`. The same test with a restart and a verdict runs in a box on another machine (`tests/nas/zet.sh`), one round per older public version: every version that is out must be able to update to the new one.
 6. Put the files of FOLDER online as the assets of one GitHub release with a fixed tag (`packages`), replacing the old ones; `Packages` and `InRelease` last.

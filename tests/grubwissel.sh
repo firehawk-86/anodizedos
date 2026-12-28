@@ -1,6 +1,6 @@
 #!/bin/bash
 # grubwissel.sh IMAGE...: put a new grub.elf (first piece of iso/mkusb.sh) in the boot partition of finished stick images in build/. Runs in the container poweros-build:
-#   podman run --rm -v $PWD:/work localhost/poweros-build bash /work/tests/grubwissel.sh AnodizedOS-1.0-g5-usb.img
+#   podman run --rm -v $PWD:/work localhost/poweros-build bash /work/tests/grubwissel.sh AnodizedOS-1.1-g5-usb.img
 set -e; T=/tmp/u; mkdir -p $T/g; export HOME=$T DEBIAN_FRONTEND=noninteractive
 F=$(awk -v RS= '/^Package: grub-ieee1275-bin\n/' /work/build/Packages-sid | sed -n 's/^Filename: //p'); curl -sfL http://ftp.ports.debian.org/debian-ports/$F -o $T/g.deb; dpkg-deb -x $T/g.deb $T/g; M=$T/g/usr/lib/grub/powerpc-ieee1275
 { which grub-mkimage && which hmount; } >/dev/null || (apt-get update -qq; apt-get install -y -qq --no-install-recommends grub-common grub2-common hfsutils) >/dev/null 2>&1

@@ -1,0 +1,150 @@
+AnodizedOS: a click on a message in the list of the bell opens the program that sent it (it did nothing), and the whole message is in the list instead of one line with a tip that lay over the messages below (the owner, 2026-12-28).
+--- a/panel-plugin/notification-plugin-log.c	2026-12-28 16:40:33.914676812 +0100
++++ b/panel-plugin/notification-plugin-log.c	2026-12-28 16:40:41.900027604 +0100
+@@ -29,6 +29,7 @@
+ #include <stdlib.h>
+ #include <string.h>
+ 
++#include <gio/gdesktopappinfo.h>
+ #include <gtk/gtk.h>
+ #include <xfconf/xfconf.h>
+ #include <libxfce4util/libxfce4util.h>
+@@ -99,6 +100,79 @@
+ }
+ 
+ 
++/* AnodizedOS: a click on a message opens the program that sent it. app_id is the desktop file the sender named, or else its name. */
++static void
++notification_plugin_open_sender(GtkWidget *mi, XfceNotifyLogEntry *entry) {
++  const gchar *id = entry->app_id != NULL && entry->app_id[0] != '\0' ? entry->app_id : entry->app_name;
++  GAppInfo *info = NULL;
++  gchar *file;
++
++  if (id == NULL || id[0] == '\0') {
++    return;
++  }
++  if (g_strcmp0(id, "AnodizedOS") == 0) {  /* messages from before version 27 did not say which of our programs it was */
++    for (GList *l = entry->actions; l != NULL; l = l->next) {
++      const gchar *action = ((XfceNotifyLogEntryAction *)l->data)->id;
++      if (g_strcmp0(action, "show") == 0) {
++        id = "anodizedos-updates";
++      } else if (g_strcmp0(action, "zet") == 0) {
++        id = "anodizedos-uiterlijk";
++      }
++    }
++  }
++
++  file = g_str_has_suffix(id, ".desktop") ? g_strdup(id) : g_strconcat(id, ".desktop", NULL);
++  info = (GAppInfo *)g_desktop_app_info_new(file);
++  g_free(file);
++
++  if (info == NULL) {
++    GList *all = g_app_info_get_all();
++    for (GList *l = all; l != NULL && info == NULL; l = l->next) {
++      GAppInfo *app = l->data;
++      gchar *program = g_path_get_basename(g_app_info_get_executable(app) != NULL ? g_app_info_get_executable(app) : "");
++      if (g_app_info_should_show(app)
++          && (g_ascii_strcasecmp(g_app_info_get_name(app), id) == 0 || g_ascii_strcasecmp(program, id) == 0))
++      {
++        info = g_object_ref(app);
++      }
++      g_free(program);
++    }
++    g_list_free_full(all, g_object_unref);
++  }
++
++  if (info != NULL) {
++    GdkAppLaunchContext *context = gdk_display_get_app_launch_context(gtk_widget_get_display(mi));
++    GError *error = NULL;
++
++    gdk_app_launch_context_set_timestamp(context, gtk_get_current_event_time());
++    if (!g_app_info_launch(info, NULL, G_APP_LAUNCH_CONTEXT(context), &error)) {
++      g_warning("Could not open the sender of the message: %s", error->message);
++      g_error_free(error);
++    }
++    g_object_unref(context);
++    g_object_unref(info);
++  }
++}
++
++
++/* AnodizedOS: the whole message is in the list, so nothing has to lie over the messages below it. Only a very long one is cut off, without its markup. */
++static gchar *
++notification_plugin_whole_body(gchar *body_text) {
++  gchar *plain = NULL, *cut, *escaped;
++
++  if (body_text == NULL || !pango_parse_markup(body_text, -1, 0, NULL, &plain, NULL, NULL) || g_utf8_strlen(plain, -1) <= 400) {
++    g_free(plain);
++    return body_text;
++  }
++  cut = g_utf8_substring(plain, 0, 400);
++  escaped = g_markup_printf_escaped("%s…", cut);
++  g_free(cut);
++  g_free(plain);
++  g_free(body_text);
++  return escaped;
++}
++
++
+ GtkWidget *
+ notification_plugin_menu_new(NotificationPlugin *notification_plugin) {
+   GtkWidget *menu;
+@@ -214,13 +288,10 @@
+       XfceNotifyLogEntry *entry = l->data;
+       GtkWidget *hbox;
+       GtkWidget *timestamp, *summary, *body = NULL, *app_icon = NULL;
+-      const gchar *app_name;
+       gchar *timestamp_text;
+       gchar *summary_text;
+       gchar *body_text;
+       cairo_surface_t *icon;
+-      gchar *tooltip_timestamp_text;
+-      gchar *tooltip_text;
+ 
+       /* optionally only show notifications from today */
+       if (log_only_today == TRUE) {
+@@ -237,13 +308,10 @@
+         }
+       }
+ 
+-      app_name = entry->app_name != NULL && entry->app_name[0] != '\0' ? entry->app_name : entry->app_id;
+       timestamp_text = notify_log_format_timestamp(entry->timestamp, dt_format, custom_dt_format);
+       summary_text = notify_log_format_summary(entry->summary);
+-      body_text = notify_log_format_body(entry->body);
++      body_text = notification_plugin_whole_body(notify_log_format_body(entry->body));
+       icon = notify_log_load_icon(notify_log_icon_folder, entry->icon_id, entry->app_id, log_icon_size, scale_factor);
+-      tooltip_timestamp_text = notify_log_format_timestamp(entry->timestamp, XFCE_NOTIFY_DATETIME_LOCALE_DEFAULT, NULL);
+-      tooltip_text = notify_log_format_tooltip(app_name, tooltip_timestamp_text, body_text);
+ 
+       summary = g_object_new(GTK_TYPE_LABEL,
+                              "use-markup", TRUE,
+@@ -260,9 +328,8 @@
+         body = g_object_new(GTK_TYPE_LABEL,
+                             "use-markup", TRUE,
+                             "label", body_text,
+-                            "lines", 5,  /* AnodizedOS: this is where a message is read back, so all of it */
++                            "width-chars", 48,  /* AnodizedOS: this is where a message is read back, so all of it */
+                             "max-width-chars", 48,
+-                            "ellipsize", PANGO_ELLIPSIZE_END,
+                             "wrap", TRUE,
+                             "wrap-mode", PANGO_WRAP_WORD_CHAR,
+                             "xalign", 0.0,
+@@ -280,7 +347,8 @@
+       gtk_image_menu_item_set_image(GTK_IMAGE_MENU_ITEM(mi), app_icon);
+       gtk_image_menu_item_set_always_show_image(GTK_IMAGE_MENU_ITEM(mi), TRUE);  /* AnodizedOS: our menus have no pictures, but here they tell who sent it */
+ G_GNUC_END_IGNORE_DEPRECATIONS
+-      gtk_widget_set_tooltip_markup(mi, tooltip_text);
++      g_signal_connect_data(mi, "activate", G_CALLBACK(notification_plugin_open_sender), xfce_notify_log_entry_ref(entry),
++                            (GClosureNotify)(void (*)(void))xfce_notify_log_entry_unref, 0);
+ 
+       hbox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+       gtk_widget_show(hbox);
+@@ -308,8 +376,6 @@
+       g_free(timestamp_text);
+       g_free(summary_text);
+       g_free(body_text);
+-      g_free(tooltip_timestamp_text);
+-      g_free(tooltip_text);
+       if (icon != NULL) {
+           cairo_surface_destroy(icon);
+       }

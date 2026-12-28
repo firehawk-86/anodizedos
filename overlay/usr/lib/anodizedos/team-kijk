@@ -1,0 +1,16 @@
+#!/bin/sh
+# At login: did the Mac get another graphics card since last time? Then its figure introduces itself, once. Who comes from a version without the team meets it once, with a button to do without. The message stays until it is answered (-t 0); after a log out without an answer it comes again. In sh, because it runs at every login; nothing is started when all is as it was.
+C=${XDG_CONFIG_HOME:-$HOME/.config}/anodizedos; . "${TEAM:-/usr/share/anodizedos}/team.sh"; __ao_team; [ -n "$TV" ] || exit 0
+{ read -r oud < "$C/team"; } 2>/dev/null; nu="$TV $TK $TM"; [ "$oud" = "$nu" ] && exit 0
+gezien() { mkdir -p "$C"; echo "$nu" > "$C/team"; }; i=${TEAM:-/usr/share/anodizedos}/team/$TK-klein.png; F=${XDG_RUNTIME_DIR:-$C}/anodizedos-team-bericht
+case ${LC_ALL:-${LC_MESSAGES:-$LANG}} in nl*) k="Nieuw teamlid: $TM"; h="Maak kennis met je team"; u="Ze horen bij je processor en je videokaart, en staan in de terminal en bij Over deze Mac."; v="Ook als achtergrond?"; w="Later kan het ook: A-menu, Uiterlijk."; b="Ja, graag"; g="Nee, zo laten"; n="Geen figuren";; *) k="New team member: $TM"; h="Meet your team"; u="They go with your processor and graphics card, and are in the terminal and in About This Mac."; v="Also as your wallpaper?"; w="You can do it later too: A menu, Appearance."; b="Yes, please"; g="No, keep mine"; n="No figures";; esac
+vraag() {   # F holds the number of the message, so that anodizedos-team can take it away when the choice is made in a window; the second line is the button
+ notify-send -a AnodizedOS -h string:desktop-entry:anodizedos-uiterlijk -t 0 -p -i "$i" -A "zet=$b" -A "goed=$g" -A "uit=$n" "$1" "$2" > "$F" 2>/dev/null || { rm -f "$F"; exit 0; }
+ a=$(sed -n 2p "$F"); rm -f "$F"; gezien; case $a in zet) exec anodizedos-team gebruik;; uit) exec anodizedos-team uit;; esac; exit 0
+}
+if [ -z "$oud" ]; then   # the first time: whoever installed this version, or still has First Steps to come, gets the question there
+ [ -e "$C/team-keuze" ] || [ ! -e "$C/begin" ] && { gezien; exit 0; }; [ -n "$TK" ] || i=${i%/*}/$TV-klein.png
+ vraag "$h" "$TN${TM:+ + $TM}. $u $v $w"
+fi
+set -- $oud; [ -n "$TK" ] && { [ "$2" != "$TK" ] || [ "$1" != "$TV" ]; } && vraag "$k" "$TN + $TM. $TZ $v"
+gezien   # a card without a figure, or another card of the same family: say nothing

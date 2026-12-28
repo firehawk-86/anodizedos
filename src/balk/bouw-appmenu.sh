@@ -1,6 +1,6 @@
 #!/bin/bash
 # bouw-appmenu.sh (in a container of its own: podman run --rm --privileged -v ~/Work/poweros:/work localhost/poweros-build bash /work/src/balk/bouw-appmenu.sh): the menus in the bar (vala-panel-appmenu) from the Debian source + appmenu-bureaublad.patch.
-# Only the plugin file goes into Debian's own package (same version + poweros2), like src/nvidia/bouw-nouveau.sh. Result: build/debs/xfce4-appmenu-plugin_poweros1_ppc64.deb. A few minutes, most of it the build room.
+# Only the plugin file goes into Debian's own package (same version + poweros3), like src/nvidia/bouw-nouveau.sh. Result: build/debs/xfce4-appmenu-plugin_poweros1_ppc64.deb. A few minutes, most of it the build room.
 set -e; export QEMU_CPU=power7 LC_ALL=C.UTF-8 DEBIAN_FRONTEND=noninteractive; R=/tmp/r; N=vala-panel-appmenu; B=xfce4-appmenu-plugin; V=25.04+dfsg-2; c() { chroot $R "$@"; }
 sed "s/ plank glib2.0 gtk+3.0;/ $N;/" /work/src/bureau/chroot.sh > /tmp/chroot-n.sh; grep -q "nodoc,noudeb $N;" /tmp/chroot-n.sh; bash /tmp/chroot-n.sh; echo "room $SECONDS s"
 mkdir -p $R/b/n; cat > $R/b/n/haal.sh <<X
@@ -11,5 +11,5 @@ c sh -c "cd /b/n/bron && export DEB_CFLAGS_APPEND=-mcpu=970 DEB_BUILD_MAINT_OPTI
 rm -rf /tmp/p; dpkg-deb -R $R/b/n/${B}_*_ppc64.deb /tmp/p; P=$(find /tmp/p/usr/lib -name '*appmenu*.so' | head -1); F=$(find $R/b/n/bron/o -name "$(basename $P)" | head -1); echo "$P <- $F"; O=/tmp/a.so; powerpc64-linux-gnu-strip --strip-unneeded -o $O $F
 for v in $O $P; do n=/tmp/k-$(echo $v | tr / _); powerpc64-linux-gnu-readelf -Wd $v | grep -oE 'NEEDED.*|FLAGS.*' | sort > $n.a; powerpc64-linux-gnu-readelf -W --dyn-syms $v | awk 'NF>=8{print $4,$5,($7=="UND"?"needs":"has"),$8}' | sort -u > $n.b; done
 for k in a b; do diff /tmp/k-$(echo $O | tr / _).$k /tmp/k-$(echo $P | tr / _).$k > /tmp/v && echo "same $k" || { echo "!! differs from Debian's in $k:"; head -12 /tmp/v; }; done; ls -la $O $P
-install -m644 $O $P; sed -i 's/^\(Version: .*\)$/\1+poweros2/' /tmp/p/DEBIAN/control; (cd /tmp/p; find usr etc -type f 2>/dev/null | LC_ALL=C sort | xargs md5sum > DEBIAN/md5sums)
+install -m644 $O $P; sed -i 's/^\(Version: .*\)$/\1+poweros3/' /tmp/p/DEBIAN/control; (cd /tmp/p; find usr etc -type f 2>/dev/null | LC_ALL=C sort | xargs md5sum > DEBIAN/md5sums)
 D=${UIT:-/work/build/debs}/${B}_poweros1_ppc64.deb; dpkg-deb --root-owner-group -b /tmp/p $D; dpkg-deb -I $D | grep -E 'Version|Installed'; echo "APPMENU DONE $SECONDS s"

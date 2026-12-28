@@ -3,5 +3,7 @@
 f=/var/lib/anodizedos/updates; g=${XDG_CONFIG_HOME:-$HOME/.config}/anodizedos/updates-gezien; [ -s $f ] || exit 0
 h=$(sha256sum < $f); [ "$h" = "$(cat "$g" 2>/dev/null)" ] && exit 0; n=$(wc -l < $f); mkdir -p "${g%/*}"
 case ${LC_ALL:-${LC_MESSAGES:-$LANG}} in nl*) k="Updates voor je Mac"; t="Er staan $n updates klaar."; [ "$n" = 1 ] && t="Er staat 1 update klaar."; b="Bekijk";; *) k="Updates for your Mac"; t="$n updates are ready."; [ "$n" = 1 ] && t="1 update is ready."; b="Show";; esac
-echo "$h" > "$g"; [ "$(notify-send -a AnodizedOS -i system-software-install -A "show=$b" "$k" "$t" 2>/dev/null)" = show ] && exec anodizedos-programmas updates
+# important: say why, and stay until it is clicked
+w=; T=$(printf '\t'); if grep -q "$T" $f; then w="-t 0"; case $k in "Updates voor"*) k="Belangrijke update voor je Mac"; c=3;; *) k="Important update for your Mac"; c=2;; esac; t=$(grep "$T" $f | cut -f$c | awk '!z[$0]++' | head -3); fi
+echo "$h" > "$g"; [ "$(notify-send -a AnodizedOS -h string:desktop-entry:anodizedos-updates $w -i system-software-install -A "show=$b" "$k" "$t" 2>/dev/null)" = show ] && exec anodizedos-programmas updates
 exit 0

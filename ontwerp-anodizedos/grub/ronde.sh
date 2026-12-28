@@ -1,7 +1,7 @@
 #!/bin/bash
 # ronde.sh IMAGE [NAME]: the whole way with the boot menu of today, in a container of its own: stick -> desktop -> install -> start from the disk. IMAGE = a finished private stick image in build/ (the owner's key is needed for ssh).
 # The files of the menu go along as an extra squashfs layer, so the installed system gets them too. About 14 minutes; result in tests/run/ronde-*.png
-cd ~/Work/poweros; I=${1:-AnodizedOS-1.0-g5-usb-prive.img}; N=${2:-pwr-a}; P=proef-ronde.img; export VM=$N; bash ontwerp-anodizedos/grub/wissel.sh $I $P || exit 1
+cd ~/Work/poweros; I=${1:-AnodizedOS-1.1-g5-usb-prive.img}; N=${2:-pwr-a}; P=proef-ronde.img; export VM=$N; bash ontwerp-anodizedos/grub/wissel.sh $I $P || exit 1
 podman run --rm -v $PWD:/work localhost/poweros-build bash -c "U=/tmp/x; mkdir -p \$U; cd /work/overlay; cp -r --parents usr/local/sbin/anodizedos-opstart usr/local/sbin/anodizedos-grubkern usr/share/anodizedos/grub.cfg usr/share/anodizedos/opstartmenu \$U; chown -R 0:0 \$U; mksquashfs \$U /tmp/zz-menu.squashfs -comp zstd -noappend -quiet -no-progress; cd /tmp; debugfs -w -R 'write zz-menu.squashfs /live/zz-menu.squashfs' '/work/build/$P?offset=$((33*1048576))' 2>&1 | tail -1"
 (sleep 10; podman exec -e MON=mon-$N $N bash /work/tests/shot.sh ronde-menu; sleep 14; podman exec -e MON=mon-$N $N bash /work/tests/shot.sh ronde-laden) &
 MAX=600 RES=1920x1200 bash tests/live.sh $P $N; timeout 10 tests/vssh 'ls /usr/share/anodizedos/opstartmenu | wc -l' || exit 1

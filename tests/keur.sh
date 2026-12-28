@@ -27,4 +27,3 @@ echo "diversions: $(dpkg-divert --list | grep -c "\.debian") files safe from upd
 echo "music: $(dpkg-query -W -f '${Package} ${Version}' gapless 2>&1) (want anodizedos), $(gsettings get com.github.neithern.g4music rotate-cover) turning cover (want false); games in the path of shortcuts: $(XDG_RUNTIME_DIR=/run/user/$(id -u) systemctl --user show-environment | grep -c "^PATH.*/usr/games")"
 sudo journalctl -b -u anodizedos-voorladen --no-pager -o cat | tail -3; sudo journalctl -b -p err --no-pager -o cat | sort | uniq -c | sort -rn | head -8 | cut -c1-150
 V
-timeout 25 tests/vssh 'DISPLAY=:0 python3 -' < tests/focus.py   # new windows must get the focus

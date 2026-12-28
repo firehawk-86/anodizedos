@@ -4,4 +4,9 @@ C=${XDG_CONFIG_HOME:-$HOME/.config}/anodizedos
 grep -q boot=live /proc/cmdline && exit 0
 # who comes from an older version gets the arrow for updates in the bar, once: who takes it out keeps it out
 [ -e "$C/balk-18" ] || { sleep 3; /usr/local/bin/anodizedos-begin --balk; }
+# the bell with the messages, once, and date and weather in the middle for a bar that was never changed. A new user has them there already
+[ -e "$C/bel-27" ] || { { [ ! -e "$C/begin" ] || { sleep 2; /usr/local/bin/anodizedos-balk nieuw; }; } && mkdir -p "$C" && : > "$C/bel-27"; }   # not done: again at the next login
+# Files keeps its own copy of the line "Open Terminal Here", made when it had no translation yet. Untouched: let it make a new one (27).
+[ -e "$C/thunar-27" ] || { u="${XDG_CONFIG_HOME:-$HOME/.config}/Thunar/uca.xml"; [ "$(grep -v unique-id "$u" 2>/dev/null | md5sum | cut -c1-32)" != 3275609e09b7a32d998bc00065aaefa0 ] || rm -f "$u"; mkdir -p "$C"; : > "$C/thunar-27"; }
+( sleep 6; exec /usr/lib/anodizedos/team-kijk ) &   # another graphics card since last time?
 [ -e "$C/begin" ] || { sleep 1; exec /usr/local/bin/anodizedos-begin --eerste; }
