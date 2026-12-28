@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- the window itself is see-through like the bar (colour in css/Light.css and Dark.css of AnodizedOS), so not the letters and the picture as well -->
+<channel name="xfce4-notifyd" version="1.0">
+  <property name="initial-opacity" type="double" value="1"/>
+</channel>

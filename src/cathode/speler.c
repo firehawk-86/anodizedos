@@ -1,11 +1,13 @@
 /* speler.c: two programs beside ours. mpv draws into a place of our window and listens on a private line (a socket pair,
- * so nothing on disk and nobody else can reach it; mpv ends by itself when we are gone). cathode-zoek finds the film. */
+ * so nothing on disk and nobody else can reach it; mpv ends when we are gone). cathode-zoek finds the film. */
 #include "speler.h"
 #include <gdk/gdkx.h>
 #include <gio/gunixinputstream.h>
 #include <glib-unix.h>
 #include <json-glib/json-glib.h>
+#include <sys/prctl.h>
 #include <sys/socket.h>
+#include <signal.h>
 #include <errno.h>
 #include <string.h>
 #include <unistd.h>
@@ -74,6 +76,8 @@ static void mpv_lees(GObject *b, GAsyncResult *a, gpointer d)
     if (d == mpv) { gboolean was = bezig || geladen; bezig = geladen = FALSE; mpv_weg(); if (was) doen->fout("speler", "mpv"); }   /* stopped without us asking */
     g_object_unref(b); g_object_unref(d);
 }
+/* mpv does not always notice that its line is gone, for instance when Cathode is killed in the middle of a film: then the sound went on without a window. The kernel ends the child with us; there is nothing in it to save. */
+static void mee_dicht(gpointer d) { prctl(PR_SET_PDEATHSIG, SIGKILL); if (getppid() != GPOINTER_TO_INT(d)) _exit(1); }
 static gboolean mpv_start(void)
 {
     int s[2]; GError *e = NULL; char wid[40]; if (mpv) return TRUE;
@@ -81,7 +85,7 @@ static gboolean mpv_start(void)
     gtk_widget_realize(plek); g_snprintf(wid, sizeof wid, "--wid=%lu", (unsigned long)gdk_x11_window_get_xid(gtk_widget_get_window(plek))); gdk_display_sync(gtk_widget_get_display(plek));
     const char *a[] = { "mpv", wid, "--input-ipc-client=fd://3", "--idle=yes", "--keep-open=yes", "--force-window=no", "--ytdl=no", "--osc=no", "--osd-level=0", "--no-input-default-bindings", "--input-vo-keyboard=no", "--input-cursor=no", "--input-media-keys=no", "--cursor-autohide=no", "--load-scripts=no", "--load-stats-overlay=no", "--load-console=no",
         "--load-commands=no", "--load-context-menu=no", "--load-positioning=no", "--load-select=no", "--load-auto-profiles=no", "--media-controls=no", "--resume-playback=no", "--save-position-on-quit=no", "--terminal=no", "--audio-client-name=Cathode", "--sub-auto=no", "--alang=", "--slang=", NULL };
-    GSubprocessLauncher *l = g_subprocess_launcher_new(G_SUBPROCESS_FLAGS_NONE); g_subprocess_launcher_take_fd(l, s[1], 3); mpv = g_subprocess_launcher_spawnv(l, a, &e); g_object_unref(l);
+    GSubprocessLauncher *l = g_subprocess_launcher_new(G_SUBPROCESS_FLAGS_NONE); g_subprocess_launcher_take_fd(l, s[1], 3); g_subprocess_launcher_set_child_setup(l, mee_dicht, GINT_TO_POINTER(getpid()), NULL); mpv = g_subprocess_launcher_spawnv(l, a, &e); g_object_unref(l);
     if (!mpv) { g_warning("mpv: %s", e->message); g_error_free(e); close(s[0]); return FALSE; }
     lijn = s[0]; GInputStream *in = g_unix_input_stream_new(dup(lijn), TRUE); GDataInputStream *d = g_data_input_stream_new(in); g_object_unref(in);
     g_data_input_stream_read_line_async(d, G_PRIORITY_DEFAULT, NULL, mpv_lees, g_object_ref(mpv));

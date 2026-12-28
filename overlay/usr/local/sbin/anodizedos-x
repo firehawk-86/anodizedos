@@ -1,0 +1,19 @@
+#!/bin/sh
+# X for the login screen (lightdm). On a Radeon the login screen takes over the screen of the boot picture (tty1) and starts with the picture that is there, instead of with black.
+# Not on NVIDIA: nouveau then shows everything in the wrong shape, the login screen too (seen on the real 6600 LE, 2026-12-27). There, and on any card we do not know, X gets a screen of its own (tty7).
+#   anodizedos-x kies   before lightdm starts (lightdm.service): writes which of the two it is, in a file that belongs to no package, so an update has nothing to say about it
+#   anodizedos-x ...    X itself
+# A file /etc/anodizedos/opstartbeeld with "aan" or "uit" decides it by hand.
+F=/etc/lightdm/lightdm.conf.d/60-anodizedos-scherm.conf
+if [ "$1" = kies ]; then
+  v=7; [ -e /sys/module/radeon ] && [ ! -e /sys/module/nouveau ] && v=1
+  case "$(cat /etc/anodizedos/opstartbeeld 2>/dev/null)" in aan) v=1;; uit) v=7;; esac
+  n="# written at every start by anodizedos-x
+[LightDM]
+minimum-vt=$v"
+  [ "$(cat $F 2>/dev/null)" = "$n" ] || echo "$n" > $F
+  # tells the text login of tty1 to stay away (getty@tty1.service.d/anodizedos.conf); with tty7 it would be seen for a moment before the login screen
+  touch /run/anodizedos-inlogscherm; exit 0
+fi
+grep -q "^minimum-vt=1$" $F && exec /usr/bin/X "$@" -background none
+exec /usr/bin/X "$@"

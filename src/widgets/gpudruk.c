@@ -1,7 +1,7 @@
 /* gpudruk.c: how busy an old video card is, for the meter in the bar and for btop. The drivers do not tell it for these cards, but the cards themselves do:
  *   ATI before the HD 2000 (radeon)            bit 31 of RBBM_STATUS is on while any part of the drawing engine is at work;
  *   NVIDIA before the GeForce 8 (nouveau)      PGRAPH_STATUS is 0 when the drawing engine has nothing to do (nouveau waits for the same, nv04_gr_idle).
- *                                             Not tried on a real card yet, so only with the word "nvidia" behind the command; the service does not do that.
+ *                                             Tried on the real 6600 LE (2026-12-27): 0-4 with nothing to do, 95-100 with glxgears without vsync, 35-50 with a film in Cathode.
  * Runs as root because of the card's registers, only reads them. Looks about 50 times a second, never in step with the screen, and writes the percentage to /run/anodizedos-gpu-druk every two seconds. */
 #include <dirent.h>
 #include <fcntl.h>
@@ -17,9 +17,9 @@ static volatile uint32_t *kaart(const char *m, int n, off_t van) { /* one page o
     char p[400]; snprintf(p, sizeof p, "%s/resource%d", m, n); int h = open(p, O_RDONLY); if (h < 0) return NULL;
     void *q = mmap(NULL, 4096, PROT_READ, MAP_SHARED, h, van); close(h); return q == MAP_FAILED ? NULL : q; }
 static uint32_t om(uint32_t v, int draai) { return draai ? __builtin_bswap32(v) : v; }
-int main(int argc, char **argv) {
+int main(void) {
     static const char *const BUS[2] = { "/sys/bus/pci/drivers/radeon", "/sys/bus/pci/drivers/nouveau" }; char m[300], p[400], s[16]; volatile uint32_t *r = NULL; uint32_t bits = 0; int draai = 1;
-    int ook = argc > 1 && !strcmp(argv[1], "nvidia"); for (int nv = 0; nv <= ook && !r; nv++) { DIR *d = opendir(BUS[nv]); struct dirent *e;
+    for (int nv = 0; nv < 2 && !r; nv++) { DIR *d = opendir(BUS[nv]); struct dirent *e;
         while (d && !r && (e = readdir(d))) { if (!strchr(e->d_name, ':')) continue; snprintf(m, sizeof m, "%s/%.60s", BUS[nv], e->d_name);
             if (!nv) { snprintf(p, sizeof p, "%s/device", m); FILE *f = fopen(p, "r"); if (!f) continue; long id = fgets(s, sizeof s, f) ? strtol(s, NULL, 16) : 0; fclose(f);
                 if (id < 0x4100 || id > 0x72ff || (id >= 0x6600 && id <= 0x6fff)) continue; /* R100 to R580; newer cards have other registers */

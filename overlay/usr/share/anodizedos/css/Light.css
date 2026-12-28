@@ -49,3 +49,10 @@ XfdesktopIconView.view.label:selected { background-color: #2b68b0; color: #fffff
 
 /* terminal: room around the text */
 vte-terminal { padding: 12px 14px; }
+/* AnodizedOS: notices (xfce4-notifyd) in the look of the menus. ".compact" is the answer to a key: icon + bar, or icon + a few words (src/bureau/notifyd-toets.patch) */
+#XfceNotifyWindow { background-color: rgba(245,245,247,.92); background-image: none; color: #1d1d1f; border: none; box-shadow: none; border-radius: 10px; }   /* the same as the bar */
+#XfceNotifyWindow.vast { background-color: #f6f6f6; }   /* goes along with the bar (double click): solid, or transparent; not wholly, there may be a window behind the letters */
+#XfceNotifyWindow.doorzichtig { background-color: rgba(245,245,247,.55); }
+#XfceNotifyWindow label, #XfceNotifyWindow image { color: #1d1d1f; text-shadow: none; -gtk-icon-shadow: none; }
+#XfceNotifyWindow progressbar trough { min-height: 6px; border: none; border-radius: 3px; background-color: alpha(#1d1d1f, 0.22); }
+#XfceNotifyWindow progressbar progress { min-height: 6px; border: none; border-radius: 3px; background-color: @theme_selected_bg_color; }

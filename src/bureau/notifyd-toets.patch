@@ -1,0 +1,120 @@
+AnodizedOS: a compact form for the answer to a key (volume, brightness, eject): one small line with icon + bar, or icon + a few words. Colours: usr/share/anodizedos/css.
+--- a/themes/gtk-3.20/Default/gtk.css
++++ b/themes/gtk-3.20/Default/gtk.css
+@@ -9,3 +9,7 @@
+ #XfceNotifyWindow label#summary {
+     font-weight: Bold;
+ }
++
++#XfceNotifyWindow.compact label#summary {
++    font-weight: normal;
++}
+--- a/xfce4-notifyd/xfce-notify-daemon.c
++++ b/xfce4-notifyd/xfce-notify-daemon.c
+@@ -1197,6 +1197,7 @@
+     gboolean value_hint_set = FALSE;
+     gboolean icon_only = FALSE;
+     gboolean transient = FALSE;
++    gboolean compact = FALSE;
+     gboolean actions_are_icon_names = FALSE;
+     gboolean log_level_ok = FALSE;
+     gboolean log_level_apps_ok = FALSE;
+@@ -1279,6 +1280,11 @@
+             }
+             g_variant_unref(value);
+         }
++        else if (g_strcmp0 (key, "x-canonical-private-synchronous") == 0)
++        {
++            compact = TRUE;
++            g_variant_unref(value);
++        }
+         else if (g_strcmp0 (key, "transient") == 0)
+         {
+             transient = TRUE;
+@@ -1608,7 +1614,10 @@
+ 
+             notify_update_theme_for_window(xndaemon, window, FALSE);
+ 
+-            if (xndaemon->min_width_enabled) {
++            if (compact || value_hint_set) {
++                xfce_notify_window_set_compact(XFCE_NOTIFY_WINDOW(window));
++                gtk_widget_set_size_request(window, 232, 52);
++            } else if (xndaemon->min_width_enabled) {
+                 gtk_widget_set_size_request(window, xndaemon->min_width, -1);
+             }
+             gtk_widget_get_preferred_size(window, NULL, &nat_size);
+--- a/xfce4-notifyd/xfce-notify-window.c
++++ b/xfce4-notifyd/xfce-notify-window.c
+@@ -83,7 +83,8 @@
+             has_summary_text:1,
+             has_body_text:1,
+             gauge_value_set:1,
+-            show_text_with_gauge:1;
++            show_text_with_gauge:1,
++            compact:1;
+     XfceNotificationActions *actions;
+ 
+     GtkWidget *icon_box;
+@@ -420,6 +421,19 @@
+     window->op_change_steps = FADE_TIME / FADE_CHANGE_TIMEOUT;
+ 
+     gtk_widget_set_name (GTK_WIDGET(window), "XfceNotifyWindow");
++
++    /* AnodizedOS: a double click on the bar makes it half see-through, solid ("vast") or transparent ("doorzichtig"); our windows go along (colours in the theme) */
++    {
++        gchar *file = g_build_filename(g_get_user_config_dir(), "anodizedos", "balk", NULL), *mode = NULL;
++        if (g_file_get_contents(file, &mode, NULL, NULL)) {
++            g_strstrip(mode);
++            if (strcmp(mode, "vast") == 0 || strcmp(mode, "doorzichtig") == 0) {
++                gtk_style_context_add_class(gtk_widget_get_style_context(GTK_WIDGET(window)), mode);
++            }
++        }
++        g_free(mode);
++        g_free(file);
++    }
+     gtk_window_set_keep_above(GTK_WINDOW(window), TRUE);
+     gtk_window_stick(GTK_WINDOW(window));
+     gtk_window_set_decorated(GTK_WINDOW(window), FALSE);
+@@ -1204,7 +1218,7 @@
+         gtk_widget_set_visible(gtk_widget_get_parent(window->gauge), window->gauge_value_set);
+     }
+     gtk_widget_set_visible(window->summary, window->has_summary_text && (!window->gauge_value_set || window->show_text_with_gauge) && !window->icon_only);
+-    gtk_widget_set_visible(window->body, window->has_body_text && (!window->gauge_value_set || window->show_text_with_gauge) && !window->icon_only);
++    gtk_widget_set_visible(window->body, window->has_body_text && (!window->gauge_value_set || window->show_text_with_gauge) && !window->icon_only && !window->compact);
+     gtk_widget_set_visible(window->button_box, window->actions && window->actions->n_actions > 0 && !window->gauge_value_set);
+ }
+ 
+@@ -1726,6 +1740,22 @@
+ }
+ 
+ 
++/* AnodizedOS: the answer to a key (volume, brightness, eject): one small line, icon + bar or icon + a few words */
++void
++xfce_notify_window_set_compact(XfceNotifyWindow *window) {
++    g_return_if_fail(XFCE_IS_NOTIFY_WINDOW(window));
++
++    window->compact = TRUE;
++    gtk_style_context_add_class(gtk_widget_get_style_context(GTK_WIDGET(window)), "compact");
++    gtk_image_set_pixel_size(GTK_IMAGE(window->icon), 24);
++    gtk_widget_set_valign(window->icon_box, GTK_ALIGN_CENTER);
++    gtk_widget_set_valign(window->summary, GTK_ALIGN_CENTER);
++    if (window->gauge != NULL) {
++        gtk_widget_set_size_request(window->gauge, 1, -1);
++    }
++    xfce_notify_window_update_child_visibility(window);
++}
++
+ GtkWidget *
+ xfce_notify_window_new(guint id,
+                        GdkMonitor *monitor,
+--- a/xfce4-notifyd/xfce-notify-window.h
++++ b/xfce4-notifyd/xfce-notify-window.h
+@@ -53,6 +53,8 @@
+                                      GdkRectangle *monitor_workarea);
+ GdkRectangle *xfce_notify_window_get_geometry(XfceNotifyWindow *window);
+ 
++void xfce_notify_window_set_compact(XfceNotifyWindow *window);
++
+ G_END_DECLS
+ 
+ #endif  /* __XFCE_NOTIFY_WINDOW_H__ */

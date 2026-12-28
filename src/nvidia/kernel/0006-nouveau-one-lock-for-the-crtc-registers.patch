@@ -1,0 +1,119 @@
+nouveau: one lock for the CRTC index and data registers
+
+They are two accesses, and three parts of the driver do them: dispnv04, the bit-banged DDC lines
+(nvkm) and since 0005 a page flip in an interrupt. When the monitor was asked for its EDID on one
+processor during a flip on the other, half of the new line length went to another register:
+9728 bytes a line instead of 7680, stripes over the whole screen until the next change (seen
+three times on a GeForce 6600 LE in a Power Mac G5, 2026-12-27; read back from the card).
+
+--- a/drivers/gpu/drm/nouveau/include/nvkm/subdev/vga.h
++++ b/drivers/gpu/drm/nouveau/include/nvkm/subdev/vga.h
+@@ -15,7 +15,8 @@
+ u8   nvkm_rdvgag(struct nvkm_device *, int head, u8 index);
+ void nvkm_wrvgag(struct nvkm_device *, int head, u8 index, u8 value);
+ 
+-/* VGA CRTC */
++/* VGA CRTC: index and data are two accesses, and three parts of the driver do them (dispnv04, the bit-banged DDC lines, page flips in an interrupt) */
++extern raw_spinlock_t nvkm_vgac_lock;
+ u8   nvkm_rdvgac(struct nvkm_device *, int head, u8 index);
+ void nvkm_wrvgac(struct nvkm_device *, int head, u8 index, u8 value);
+ 
+--- a/drivers/gpu/drm/nouveau/nvkm/engine/disp/vga.c
++++ b/drivers/gpu/drm/nouveau/nvkm/engine/disp/vga.c
+@@ -93,18 +93,30 @@
+ 	nvkm_wrport(device, head, 0x03cf, value);
+ }
+ 
++DEFINE_RAW_SPINLOCK(nvkm_vgac_lock);
++
+ u8
+ nvkm_rdvgac(struct nvkm_device *device, int head, u8 index)
+ {
++	unsigned long flags;
++	u8 value;
++
++	raw_spin_lock_irqsave(&nvkm_vgac_lock, flags);
+ 	nvkm_wrport(device, head, 0x03d4, index);
+-	return nvkm_rdport(device, head, 0x03d5);
++	value = nvkm_rdport(device, head, 0x03d5);
++	raw_spin_unlock_irqrestore(&nvkm_vgac_lock, flags);
++	return value;
+ }
+ 
+ void
+ nvkm_wrvgac(struct nvkm_device *device, int head, u8 index, u8 value)
+ {
++	unsigned long flags;
++
++	raw_spin_lock_irqsave(&nvkm_vgac_lock, flags);
+ 	nvkm_wrport(device, head, 0x03d4, index);
+ 	nvkm_wrport(device, head, 0x03d5, value);
++	raw_spin_unlock_irqrestore(&nvkm_vgac_lock, flags);
+ }
+ 
+ u8
+--- a/drivers/gpu/drm/nouveau/dispnv04/hw.h
++++ b/drivers/gpu/drm/nouveau/dispnv04/hw.h
+@@ -27,6 +27,7 @@
+ #include "nvreg.h"
+ 
+ #include <subdev/bios/pll.h>
++#include <subdev/vga.h>
+ 
+ #define MASK(field) ( \
+ 	(0xffffffff >> (31 - ((1 ? field) - (0 ? field)))) << (0 ? field))
+@@ -120,17 +121,25 @@
+ 					int head, uint8_t index, uint8_t value)
+ {
+ 	struct nvif_object *device = &nouveau_drm(dev)->client.device.object;
++	unsigned long flags;
++
++	raw_spin_lock_irqsave(&nvkm_vgac_lock, flags);
+ 	nvif_wr08(device, NV_PRMCIO_CRX__COLOR + head * NV_PRMCIO_SIZE, index);
+ 	nvif_wr08(device, NV_PRMCIO_CR__COLOR + head * NV_PRMCIO_SIZE, value);
++	raw_spin_unlock_irqrestore(&nvkm_vgac_lock, flags);
+ }
+ 
+ static inline uint8_t NVReadVgaCrtc(struct drm_device *dev,
+ 					int head, uint8_t index)
+ {
+ 	struct nvif_object *device = &nouveau_drm(dev)->client.device.object;
++	unsigned long flags;
+ 	uint8_t val;
++
++	raw_spin_lock_irqsave(&nvkm_vgac_lock, flags);
+ 	nvif_wr08(device, NV_PRMCIO_CRX__COLOR + head * NV_PRMCIO_SIZE, index);
+ 	val = nvif_rd08(device, NV_PRMCIO_CR__COLOR + head * NV_PRMCIO_SIZE);
++	raw_spin_unlock_irqrestore(&nvkm_vgac_lock, flags);
+ 	return val;
+ }
+ 
+--- a/drivers/gpu/drm/nouveau/dispnv04/crtc.c
++++ b/drivers/gpu/drm/nouveau/dispnv04/crtc.c
+@@ -1083,13 +1083,11 @@
+ nv04_flip_pitch(struct drm_crtc *crtc, int pitch)
+ {
+ 	struct drm_device *dev = crtc->dev;
+-	struct nvif_object *device = &nouveau_drm(dev)->client.device.object;
+ 	int head = nouveau_crtc(crtc)->index;
+ 	struct nv04_crtc_reg *regp = &nv04_display(dev)->mode_reg.crtc_reg[head];
+ 	u8 low = pitch >> 3;
+ 	u8 rpc0 = XLATE(pitch >> 3, 8, NV_CIO_CRE_RPC0_OFFSET_10_8);
+ 	u8 cre42 = XLATE(pitch >> 3, 11, NV_CIO_CRE_42_OFFSET_11);
+-	u8 index;
+ 
+ 	if (!nouveau_flip_pitch)
+ 		return;
+@@ -1103,12 +1101,9 @@
+ 	regp->CRTC[NV_CIO_CRE_RPC0_INDEX] = rpc0;
+ 	regp->CRTC[NV_CIO_CRE_42] = cre42;
+ 
+-	/* This runs in an interrupt: leave the index register as it was. */
+-	index = nvif_rd08(device, NV_PRMCIO_CRX__COLOR + head * NV_PRMCIO_SIZE);
+ 	crtc_wr_cio_state(crtc, regp, NV_CIO_CRE_RPC0_INDEX);
+ 	crtc_wr_cio_state(crtc, regp, NV_CIO_CR_OFFSET_INDEX);
+ 	crtc_wr_cio_state(crtc, regp, NV_CIO_CRE_42);
+-	nvif_wr08(device, NV_PRMCIO_CRX__COLOR + head * NV_PRMCIO_SIZE, index);
+ }
+ 
+ int

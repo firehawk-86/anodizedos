@@ -15,19 +15,19 @@
 #define AGENT "Cathode/1.0 (AnodizedOS)"
 
 typedef enum { P_NIEUW, P_GEKEKEN, P_ZOEK, P_KANAAL, P_LIJST, P_FILM } PlekSoort;
-typedef struct { int ref; PlekSoort soort; char *sleutel, *naam, *token, *fout; GPtrArray *items; double boven; gboolean bezig, klaar; Item *film; Lading *info; int open; } Plek;   /* open: pictures of the channels still on their way */
+typedef struct { int ref; PlekSoort soort; char *sleutel, *naam, *token, *fout; GPtrArray *items; double boven; gboolean bezig, klaar; Item *film; Lading *info; int open; gboolean rbezig, rklaar; char *rfout; } Plek;   /* open: pictures of the channels still on their way; r...: the comments, kept in info */
 
 static GtkApplication *app; static GtkWidget *venster, *stapel, *balk, *kop, *kopnaam, *kopvolg, *kopknop, *terugknop, *zoekveld, *knopnieuw, *knopgekeken, *leegtekst, *leegknop, *strook, *strooknaam, *strookknop, *leegplaat;
-static GtkWidget *beeld, *overlay, *melding, *meldtekst, *meldknop, *buis, *bed, *bedplek, *bedboven, *speelknop, *tijdtekst, *schuif, *geluidknop, *volumeschuif, *hoogteknop, *ccknop, *volknop, *filmnaam, *filmregel, *filmkanaal, *filmvolg, *rechts, *beschrijving, *links, *filmvak, *kolom, *tekstrol;
+static GtkWidget *beeld, *overlay, *melding, *meldtekst, *meldknop, *buis, *bed, *bedplek, *bedboven, *speelknop, *tijdtekst, *schuif, *geluidknop, *volumeschuif, *hoogteknop, *ccknop, *volknop, *filmnaam, *filmregel, *filmkanaal, *filmvolg, *rechts, *beschrijving, *links, *filmvak, *kolom, *tekstrol, *tabhierna, *tabreacties, *zijstapel, *rrol, *rlijst, *raantal, *rmeer;
 static Raster *raster, *naast; static GPtrArray *weg, *volgt, *gekeken; static Plek *speelt; static SoupSession *net; static GKeyFile *inst; static char *datamap, *instpad, *hl, *gl;
 static gboolean vol, sleept, zelf, klaar_met_film, mislukt; static int stap; static double pos, totaal; static guint verberg, bewaartik, remcookie; static const Ondertitel *ondertitel;
 
-static gboolean pasaan(gpointer d); static void toon(void); static void stop(void); static void ga(Plek *p); static void speel(Plek *p, double vanaf);
+static gboolean pasaan(gpointer d); static gboolean oplink(GtkLabel *l, const char *u, gpointer d); static GtkWidget *tekst(const char *klas), *doos(gboolean staand, int ruim, int rand); static void in(GtkWidget *b, GtkWidget *w, gboolean groei); static void reacties_zet(void); static void toon(void); static void stop(void); static void ga(Plek *p); static void speel(Plek *p, double vanaf);
 
 /* ---- places ---- */
 static Plek *plek_nieuw(PlekSoort s, const char *sleutel, const char *naam) { Plek *p = g_new0(Plek, 1); p->ref = 1; p->soort = s; p->sleutel = g_strdup(sleutel); p->naam = g_strdup(naam); p->items = g_ptr_array_new_with_free_func((GDestroyNotify)item_weg); return p; }
 static Plek *plek_ref(Plek *p) { p->ref++; return p; }
-static void plek_weg(Plek *p) { if (!p || --p->ref) return; g_free(p->sleutel); g_free(p->naam); g_free(p->token); g_free(p->fout); g_ptr_array_unref(p->items); item_weg(p->film); lading_weg(p->info); g_free(p); }
+static void plek_weg(Plek *p) { if (!p || --p->ref) return; g_free(p->sleutel); g_free(p->naam); g_free(p->token); g_free(p->fout); g_free(p->rfout); g_ptr_array_unref(p->items); item_weg(p->film); lading_weg(p->info); g_free(p); }
 static Plek *nu(void) { return weg->len ? weg->pdata[weg->len - 1] : NULL; }
 
 /* ---- what is remembered: two lists of lines and a file with settings ---- */
@@ -90,7 +90,8 @@ static char *js(const char *s) { JsonNode *n = json_node_init_string(json_node_a
 /* a question to YouTube's data service: search, next (beside a film) or browse (channel, playlist) */
 static void dienst(const char *eind, const char *veld, const char *waarde, const char *extra, Klaar k, gpointer d)
 {
-    char *w = js(waarde), *b = g_strdup_printf("{\"context\":{\"client\":{\"clientName\":\"WEB\",\"clientVersion\":\"2.20261201.00.00\",\"hl\":\"%s\",\"gl\":\"%s\"}},\"%s\":%s%s}", hl, gl, veld, w, extra ? extra : ""), *u = g_strdup_printf("https://www.youtube.com/youtubei/v1/%s?prettyPrint=false", eind);
+    char *w = js(waarde), *b = g_strdup_printf("{\"context\":{\"client\":{\"clientName\":\"WEB\",\"clientVersion\":\"2.20261201.00.00\",\"hl\":\"%s\",\"gl\":\"%s\"}},\"%s\":%s%s}", hl, gl, veld, w, extra ? extra : ""), *u; const char *proef = g_getenv("CATHODE_DIENST"); u = g_strdup_printf("%s/youtubei/v1/%s?prettyPrint=false", proef ? proef : "https://www.youtube.com", eind);   /* CATHODE_DIENST: proef-dienst.py, for testing without asking YouTube */
+   
     SoupMessage *m = soup_message_new("POST", u); GBytes *g = g_bytes_new_take(b, strlen(b)); soup_message_set_request_body_from_bytes(m, "application/json", g); g_bytes_unref(g); stuur(m, FALSE, k, d); g_free(w); g_free(u);
 }
 
@@ -247,29 +248,37 @@ static void op_einde(void)
 }
 static void op_geenondertitel(void) { ondertitel = NULL; gtk_label_set_text(GTK_LABEL(filmregel), T("YouTube geeft deze ondertitels nu niet.", "YouTube does not hand out these subtitles right now.")); }
 static const SpelerDoen SPELER = { op_stap, op_fout, op_tijd, op_pauze, op_wacht, op_einde, op_geenondertitel };
+static char *opmaak(const char *t)   /* addresses become links, and so do times such as 1:23: those go to that place in the film */
+{
+    static GRegex *r; if (!r) r = g_regex_new("https?://[^\\s<>\"]+[^\\s<>\"'.,;:!?)\\]]|(?<![\\w:.,/-])(?:\\d{1,2}:)?[0-5]?\\d:[0-5]\\d(?![\\w:/-])", G_REGEX_OPTIMIZE, 0, NULL);
+    GString *g = g_string_new(NULL); GMatchInfo *m; int begin = 0, a, b; g_regex_match(r, t, 0, &m);
+    while (g_match_info_matches(m)) {
+        g_match_info_fetch_pos(m, 0, &a, &b); char *x = g_markup_escape_text(t + begin, a - begin), *u = g_markup_escape_text(t + a, b - a);
+        if (*u == 'h') g_string_append_printf(g, "%s<a href=\"%s\">%s</a>", x, u, u); else { int s = 0; for (char **d = g_strsplit(u, ":", -1), **e = d; ; e++) { if (!*e) { g_strfreev(d); break; } s = s * 60 + atoi(*e); } g_string_append_printf(g, "%s<a href=\"tijd:%d\">%s</a>", x, s, u); }
+        g_free(x); g_free(u); begin = b; g_match_info_next(m, NULL);
+    }
+    char *x = g_markup_escape_text(t + begin, -1); g_string_append(g, x); g_free(x); g_match_info_free(m); return g_string_free(g, FALSE);
+}
 static void film_info(void)
 {
     Plek *p = nu(); if (!p || p->soort != P_FILM) return;
     Lading *l = p->info; Item *f = p->film; gtk_label_set_text(GTK_LABEL(filmnaam), l && l->naam ? l->naam : f->titel ? f->titel : ""); gtk_label_set_text(GTK_LABEL(gtk_bin_get_child(GTK_BIN(filmkanaal))), f->kanaal ? f->kanaal : ""); gtk_widget_set_visible(filmkanaal, f->kanaal != NULL);
     GString *s = g_string_new(NULL); if (l) { const char *a[] = { l->gezien, l->datum }; for (int n = 0; n < 2; n++) if (a[n]) g_string_append_printf(s, "%s%s", s->len ? ", " : "", a[n]); } else if (f->regel) g_string_append(s, f->regel);
     gtk_label_set_text(GTK_LABEL(filmregel), s->str); g_object_set_data_full(G_OBJECT(filmregel), "tekst", g_string_free(s, FALSE), g_free); volgknop(filmvolg, f->kanaalid);
-    const char *t = l && l->tekst ? l->tekst : ""; static GRegex *r; if (!r) r = g_regex_new("https?://[^\\s<>\"]+[^\\s<>\"'.,;:!?)\\]]", G_REGEX_OPTIMIZE, 0, NULL);
-    GString *g = g_string_new(NULL); GMatchInfo *m; int begin = 0, a, b; g_regex_match(r, t, 0, &m);   /* addresses become links */
-    while (g_match_info_matches(m)) { g_match_info_fetch_pos(m, 0, &a, &b); char *x = g_markup_escape_text(t + begin, a - begin), *u = g_markup_escape_text(t + a, b - a); g_string_append_printf(g, "%s<a href=\"%s\">%s</a>", x, u, u); g_free(x); g_free(u); begin = b; g_match_info_next(m, NULL); }
-    char *x = g_markup_escape_text(t + begin, -1); g_string_append(g, x); g_free(x); g_match_info_free(m); gtk_label_set_markup(GTK_LABEL(beschrijving), g->str); g_string_free(g, TRUE); g_idle_add_full(G_PRIORITY_HIGH_IDLE, pasaan, NULL, NULL);
+    char *t = opmaak(l && l->tekst ? l->tekst : ""); gtk_label_set_markup(GTK_LABEL(beschrijving), t); g_free(t); g_idle_add_full(G_PRIORITY_HIGH_IDLE, pasaan, NULL, NULL);
 }
 static void bij_film(Lading *l, const char *fout, gpointer d)
 {
     Plek *p = d; p->bezig = FALSE;
     if (l) {
-        p->info = lading_nieuw(); p->info->naam = g_strdup(l->naam); p->info->datum = g_strdup(l->datum); p->info->gezien = g_strdup(l->gezien); p->info->tekst = g_strdup(l->tekst); Item *f = p->film;
+        p->info = lading_nieuw(); p->info->naam = g_strdup(l->naam); p->info->datum = g_strdup(l->datum); p->info->gezien = g_strdup(l->gezien); p->info->tekst = g_strdup(l->tekst); p->info->reactietoken = g_strdup(l->reactietoken); Item *f = p->film;
         if (!f->titel) f->titel = g_strdup(l->naam);
         if (!f->kanaal) f->kanaal = g_strdup(l->kanaal);
         if (!f->kanaalid) f->kanaalid = g_strdup(l->kanaalid);
         for (guint n = 0; n < l->items->len; n++) if (((Item *)l->items->pdata[n])->soort != KANAAL && zoekin(p->items, ((Item *)l->items->pdata[n])->id) < 0) g_ptr_array_add(p->items, item_ref(l->items->pdata[n]));
         merk(p->items);
-    }
-    if (p == nu()) { film_info(); raster_ververs(naast, FALSE); if (p->film->titel) gtk_window_set_title(GTK_WINDOW(venster), p->film->titel); }
+    } else { g_free(p->rfout); p->rfout = g_strdup(fout); }
+    if (p == nu()) { film_info(); reacties_zet(); raster_ververs(naast, FALSE); if (p->film->titel) gtk_window_set_title(GTK_WINDOW(venster), p->film->titel); }
     plek_weg(p);
 }
 static Plek *lijst_van(const char *id) { for (guint n = 0; id && n < weg->len; n++) { Plek *q = weg->pdata[n]; if (q->soort == P_LIJST && !strcmp(q->sleutel, id)) return q; } return NULL; }
@@ -282,6 +291,81 @@ static void speel(Plek *p, double vanaf)
 }
 static void stop(void) { onthoud(); speler_stop(); stap = 0; plek_weg(speelt); speelt = NULL; wakker(); }
 
+/* ---- comments: fetched only when that side is in sight, twenty at a time ---- */
+#define VANZELF 200   /* so many come by scrolling; after that only with the button, because a G5 has to lay out all of them */
+typedef struct { Plek *p; Reactie *r; GtkWidget *bak, *knop; } Antwoord;
+static Plek *rvan; static guint rgetoond;   /* what stands in the list now */
+static gboolean rzicht(void) { return gtk_widget_get_visible(rechts) && gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(tabreacties)); }
+static GtkWidget *rknop(const char *t) { GtkWidget *k = gtk_button_new_with_label(t); gtk_style_context_add_class(gtk_widget_get_style_context(k), "kanaal"); gtk_style_context_add_class(gtk_widget_get_style_context(k), "rknop"); gtk_widget_set_halign(k, GTK_ALIGN_START); gtk_widget_set_focus_on_click(k, FALSE); return k; }
+static void rtekst(GtkWidget *l, const char *t) { char *m = opmaak(t); gtk_label_set_markup(GTK_LABEL(l), m); g_free(m); }
+static void op_meerlezen(GtkWidget *k, gpointer d) { rtekst(g_object_get_data(G_OBJECT(k), "tekst"), d); gtk_widget_hide(k); }
+static void op_antwoorden(GtkWidget *k, gpointer d);
+static void antwoord_weg(gpointer d, GClosure *c) { Antwoord *a = d; plek_weg(a->p); g_free(a); }
+static GtkWidget *reactie_blok(Plek *p, Reactie *r, gboolean onder)
+{
+    GtkWidget *b = doos(TRUE, 3, 0), *l = tekst(NULL); if (onder) gtk_widget_set_margin_start(b, 18);
+    GString *g = g_string_new(NULL); char *n = g_markup_escape_text(r->naam ? r->naam : "", -1), *t = g_markup_escape_text(r->tijd ? r->tijd : "", -1), *v = g_markup_escape_text(r->duimen ? r->duimen : "", -1);
+    g_string_append_printf(g, "<b>%s</b><span alpha='72%%'>%s", n, r->maker ? T(" (maker)", " (creator)") : ""); if (r->vast) g_string_append(g, T(", vastgezet", ", pinned")); if (*t) g_string_append_printf(g, "  %s", t); if (*v) g_string_append_printf(g, ", %s %s", v, !strcmp(v, "1") ? "like" : "likes"); g_string_append(g, "</span>");
+    gtk_label_set_markup(GTK_LABEL(l), g->str); gtk_label_set_ellipsize(GTK_LABEL(l), PANGO_ELLIPSIZE_END); in(b, l, FALSE); g_string_free(g, TRUE); g_free(n); g_free(t); g_free(v);
+    l = tekst(NULL); gtk_label_set_line_wrap(GTK_LABEL(l), TRUE); gtk_label_set_line_wrap_mode(GTK_LABEL(l), PANGO_WRAP_WORD_CHAR); gtk_label_set_max_width_chars(GTK_LABEL(l), 40); gtk_label_set_selectable(GTK_LABEL(l), TRUE); gtk_widget_set_can_focus(l, FALSE); g_signal_connect(l, "activate-link", G_CALLBACK(oplink), NULL); in(b, l, FALSE);
+    /* a long one begins with its first part */
+    const char *e = r->tekst; int letters = 0, regels = 0; while (*e && letters < 420 && regels < 8) { if (*e == '\n') regels++; letters++; e = g_utf8_next_char(e); }
+    if (strlen(e) > 60) { char *k = g_strndup(r->tekst, e - r->tekst), *u = g_strconcat(g_strchomp(k), "...", NULL); rtekst(l, u); g_free(k); g_free(u); GtkWidget *m = rknop(T("Meer lezen", "Read more")); g_object_set_data(G_OBJECT(m), "tekst", l); g_signal_connect_data(m, "clicked", G_CALLBACK(op_meerlezen), g_strdup(r->tekst), (GClosureNotify)g_free, 0); in(b, m, FALSE); } else rtekst(l, r->tekst);
+    if (!onder && (r->token || r->onder->len)) {
+        Antwoord *a = g_new0(Antwoord, 1); a->p = plek_ref(p); a->r = r; a->bak = doos(TRUE, 12, 0); gtk_widget_set_margin_top(a->bak, 6); a->knop = rknop(""); for (guint k = 0; k < r->onder->len; k++) in(a->bak, reactie_blok(p, r->onder->pdata[k], TRUE), FALSE);
+        gtk_button_set_label(GTK_BUTTON(a->knop), r->onder->len ? T("Meer antwoorden", "More replies") : r->meer ? r->meer : T("Antwoorden", "Replies")); in(b, a->bak, FALSE); in(b, a->knop, FALSE); g_signal_connect_data(a->knop, "clicked", G_CALLBACK(op_antwoorden), a, antwoord_weg, 0);
+        gtk_widget_show_all(b); gtk_widget_set_visible(a->bak, r->onder->len); gtk_widget_set_visible(a->knop, r->token != NULL);
+    } else gtk_widget_show_all(b);
+    return b;
+}
+/* the list may have gone to another film while the answers were on their way */
+static void bij_antwoorden(Lading *l, const char *fout, gpointer d)
+{
+    Antwoord *a = d; Reactie *r = a->r; r->bezig = FALSE; guint n = r->onder->len;
+    if (l) { g_free(r->token); r->token = g_strdup(l->reactietoken); while (l->reacties->len) g_ptr_array_add(r->onder, g_ptr_array_steal_index(l->reacties, 0)); }
+    if (a->bak) { for (; n < r->onder->len; n++) in(a->bak, reactie_blok(a->p, r->onder->pdata[n], TRUE), FALSE); gtk_widget_set_visible(a->bak, r->onder->len); g_object_remove_weak_pointer(G_OBJECT(a->bak), (gpointer *)&a->bak); }
+    if (a->knop) { gtk_button_set_label(GTK_BUTTON(a->knop), l ? T("Meer antwoorden", "More replies") : T("Dat lukte niet, nog eens proberen", "That failed, try again")); gtk_widget_set_visible(a->knop, r->token != NULL); g_object_remove_weak_pointer(G_OBJECT(a->knop), (gpointer *)&a->knop); }
+    antwoord_weg(a, NULL);
+}
+static void op_antwoorden(GtkWidget *k, gpointer d)
+{
+    Antwoord *a = d; Reactie *r = a->r; if (r->bezig || !r->token) return;
+    Antwoord *w = g_new0(Antwoord, 1); w->p = plek_ref(a->p); w->r = r; w->bak = a->bak; w->knop = a->knop; g_object_add_weak_pointer(G_OBJECT(w->bak), (gpointer *)&w->bak); g_object_add_weak_pointer(G_OBJECT(w->knop), (gpointer *)&w->knop);
+    r->bezig = TRUE; gtk_button_set_label(GTK_BUTTON(k), T("Ophalen...", "Loading...")); char *t = g_strdup(r->token); dienst("next", "continuation", t, NULL, bij_antwoorden, w); g_free(t);
+}
+static void bij_reacties(Lading *l, const char *fout, gpointer d)
+{
+    Plek *p = d; p->rbezig = FALSE; g_clear_pointer(&p->rfout, g_free);
+    if (l) { Lading *i = p->info; p->rklaar = TRUE; g_free(i->reactietoken); i->reactietoken = l->reacties->len ? g_strdup(l->reactietoken) : NULL; if (l->aantal) { g_free(i->aantal); i->aantal = g_strdup(l->aantal); } while (l->reacties->len) g_ptr_array_add(i->reacties, g_ptr_array_steal_index(l->reacties, 0)); praat("comments: %u", i->reacties->len); }
+    else p->rfout = g_strdup(fout);
+    if (p == nu()) reacties_zet();
+    plek_weg(p);
+}
+static void reacties_haal(Plek *p)
+{
+    if (p->rbezig || p->bezig) return;
+    if (!p->info) { p->bezig = TRUE; g_clear_pointer(&p->rfout, g_free); dienst("next", "videoId", p->film->id, NULL, bij_film, plek_ref(p)); }
+    else if (p->info->reactietoken) { p->rbezig = TRUE; g_clear_pointer(&p->rfout, g_free); char *t = g_strdup(p->info->reactietoken); dienst("next", "continuation", t, NULL, bij_reacties, plek_ref(p)); g_free(t); }
+}
+static void reacties_zet(void)   /* may be called at any moment: does only what is still missing */
+{
+    Plek *p = nu(); if (!p || p->soort != P_FILM || !rzicht()) return;
+    if (rvan != p) { gtk_container_foreach(GTK_CONTAINER(rlijst), (GtkCallback)(void *)gtk_widget_destroy, NULL); plek_weg(rvan); rvan = plek_ref(p); rgetoond = 0; gtk_adjustment_set_value(gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(rrol)), 0); }
+    if (!p->rklaar && !p->rfout) reacties_haal(p);
+    Lading *l = p->info; if (l) for (; rgetoond < l->reacties->len; rgetoond++) in(rlijst, reactie_blok(p, l->reacties->pdata[rgetoond], FALSE), FALSE);
+    gboolean bezig = p->bezig || p->rbezig, iets = l && l->reacties->len, meer = l && l->reactietoken;
+    gtk_label_set_text(GTK_LABEL(raantal), p->rfout ? netfout(p->rfout) : iets ? l->aantal ? l->aantal : "" : bezig ? T("Reacties ophalen...", "Loading comments...") : T("Bij deze video staan geen reacties, of ze zijn uitgezet.", "This video has no comments, or they are turned off.")); gtk_widget_set_visible(raantal, *gtk_label_get_text(GTK_LABEL(raantal)));
+    gtk_button_set_label(GTK_BUTTON(rmeer), p->rfout ? T("Opnieuw proberen", "Try again") : bezig ? T("Ophalen...", "Loading...") : T("Meer reacties", "More comments")); gtk_widget_set_visible(rmeer, p->rfout || (iets && meer));
+}
+static void op_rmeer(GtkWidget *w, gpointer d) { Plek *p = nu(); if (p && p->soort == P_FILM) { reacties_haal(p); reacties_zet(); } }
+static void op_rrol(GtkAdjustment *a, gpointer d) { Plek *p = nu(); if (p && p == rvan && rzicht() && p->rklaar && !p->rfout && !p->rbezig && p->info->reacties->len < VANZELF && gtk_adjustment_get_value(a) > 0 && gtk_adjustment_get_value(a) + gtk_adjustment_get_page_size(a) * 2 > gtk_adjustment_get_upper(a)) op_rmeer(NULL, NULL); }
+static void op_tab(GtkToggleButton *b, gpointer d)
+{
+    if (zelf) return;
+    gboolean r = GPOINTER_TO_INT(d); zelf = TRUE; gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(tabhierna), !r); gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(tabreacties), r); zelf = FALSE;
+    gtk_stack_set_visible_child_name(GTK_STACK(zijstapel), r ? "reacties" : "hierna"); reacties_zet();
+}
+
 /* ---- showing a page ---- */
 static void vakje(GtkWidget *k, gboolean aan) { zelf = TRUE; gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(k), aan); zelf = FALSE; }
 static void toon(void)
@@ -290,7 +374,7 @@ static void toon(void)
     static Plek *was; gboolean film = p->soort == P_FILM; if (!film && mislukt) stop(); vul(p); gtk_widget_set_sensitive(terugknop, weg->len > 1); vakje(knopnieuw, p->soort == P_NIEUW); vakje(knopgekeken, p->soort == P_GEKEKEN);
     speler_beeld(film && p == speelt); gtk_widget_set_visible(strook, speelt && !film); if (speelt) gtk_label_set_text(GTK_LABEL(strooknaam), speelt->film->titel ? speelt->film->titel : "");
     if (was != p && !film) gtk_entry_set_text(GTK_ENTRY(zoekveld), p->soort == P_ZOEK ? p->sleutel : "");
-    if (film) { gtk_stack_set_visible_child_name(GTK_STACK(stapel), "film"); film_info(); raster_zet(naast, p->items, p->bezig, 0); if (was != p) gtk_widget_grab_focus(beeld); }
+    if (film) { gtk_stack_set_visible_child_name(GTK_STACK(stapel), "film"); film_info(); reacties_zet(); raster_zet(naast, p->items, p->bezig, 0); if (was != p) gtk_widget_grab_focus(beeld); }
     else {
         const char *n = p->soort == P_NIEUW ? T("Nieuw van kanalen die je volgt", "New from channels you follow") : p->soort == P_GEKEKEN ? T("Eerder bekeken", "Watched before") : p->soort == P_ZOEK ? NULL : p->naam;
         gboolean l = !p->bezig && !p->items->len; gtk_widget_set_visible(kop, n && !l); gtk_label_set_text(GTK_LABEL(kopnaam), n ? n : "");
@@ -403,7 +487,7 @@ static void volscherm(gboolean ja)
     if (ja == vol || (ja && (!nu() || nu()->soort != P_FILM))) return;
     vol = ja; gtk_widget_set_visible(balk, !ja); gtk_widget_set_visible(rechts, !ja); gtk_widget_set_visible(filmvak, !ja); gtk_widget_set_visible(tekstrol, !ja); g_idle_add_full(G_PRIORITY_HIGH_IDLE, pasaan, NULL, NULL); g_object_ref(bed); gtk_container_remove(GTK_CONTAINER(ja ? bedplek : bedboven), bed); gtk_container_add(GTK_CONTAINER(ja ? bedboven : bedplek), bed); g_object_unref(bed);
     GtkStyleContext *s = gtk_widget_get_style_context(bed); if (ja) gtk_style_context_add_class(s, "vol"); else gtk_style_context_remove_class(s, "vol");
-    knopplaat(volknop, ja ? "view-restore-symbolic" : "view-fullscreen-symbolic", ja ? T("Venster", "Window") : T("Volledig scherm", "Full screen")); if (ja) { gtk_window_fullscreen(GTK_WINDOW(venster)); wek(); } else { if (verberg) { g_source_remove(verberg); verberg = 0; } gtk_widget_hide(bedboven); muis(TRUE); gtk_window_unfullscreen(GTK_WINDOW(venster)); }
+    knopplaat(volknop, ja ? "view-restore-symbolic" : "view-fullscreen-symbolic", ja ? T("Venster", "Window") : T("Volledig scherm", "Full screen")); if (ja) { gtk_window_fullscreen(GTK_WINDOW(venster)); wek(); } else { if (verberg) { g_source_remove(verberg); verberg = 0; } gtk_widget_hide(bedboven); muis(TRUE); gtk_window_unfullscreen(GTK_WINDOW(venster)); reacties_zet(); }
 }
 static void op_vol(void) { volscherm(!vol); }
 static gboolean op_beweeg(GtkWidget *w, GdkEvent *e, gpointer d) { static double x, y; double a, b; if (gdk_event_get_root_coords(e, &a, &b) && (fabs(a - x) > 2 || fabs(b - y) > 2)) { x = a; y = b; wek(); } return FALSE; }
@@ -445,8 +529,8 @@ static void op_filmkanaal(GtkWidget *w, gpointer d) { if (nu()->soort == P_FILM)
 static void op_strook(GtkWidget *w, gpointer d) { if (speelt) ga(speelt); }
 static void op_stop(GtkWidget *w, gpointer d) { stop(); toon(); }
 static void op_browser(GtkWidget *w, gpointer d) { if (speelt) { speler_pauze(TRUE); browser(speelt->film); } }
-static gboolean oplink(GtkLabel *l, const char *u, gpointer d) { static GRegex *r; if (!r) r = g_regex_new("youtu\\.be/|youtube\\.com/(watch|shorts/|live/|channel/|playlist)", G_REGEX_OPTIMIZE, 0, NULL); if (!g_regex_match(r, u, 0, NULL)) return FALSE; vraag_om(u); return TRUE; }
-static gboolean smal(GtkWidget *w, GdkEventConfigure *e, gpointer d) { gboolean s = e->width < 860; if (!vol && gtk_widget_get_visible(rechts) == s) gtk_widget_set_visible(rechts, !s); return FALSE; }
+static gboolean oplink(GtkLabel *l, const char *u, gpointer d) { static GRegex *r; if (!r) r = g_regex_new("youtu\\.be/|youtube\\.com/(watch|shorts/|live/|channel/|playlist)", G_REGEX_OPTIMIZE, 0, NULL); if (g_str_has_prefix(u, "tijd:")) { double s = atoi(u + 5); if (stap == 3 && s < totaal) { sprong(s - pos); speelstaat(); } return TRUE; } if (!g_regex_match(r, u, 0, NULL)) return FALSE; vraag_om(u); return TRUE; }
+static gboolean smal(GtkWidget *w, GdkEventConfigure *e, gpointer d) { gboolean s = e->width < 860; if (!vol && gtk_widget_get_visible(rechts) == s) { gtk_widget_set_visible(rechts, !s); reacties_zet(); } return FALSE; }
 static gboolean bewaar(gpointer d) { if (speelt && !speler_staat() && !klaar_met_film) onthoud(); return G_SOURCE_CONTINUE; }
 static gboolean dicht(GtkWidget *w, GdkEvent *e, gpointer d) { int b, h; if (!vol) { gtk_window_get_size(GTK_WINDOW(w), &b, &h); g_key_file_set_integer(inst, "Cathode", "breed", b); g_key_file_set_integer(inst, "Cathode", "hoog", h); } inst_bewaar(); stop(); speler_dicht(); return FALSE; }
 
@@ -467,8 +551,8 @@ static GtkWidget *doos(gboolean staand, int ruim, int rand) { GtkWidget *b = gtk
 static void in(GtkWidget *b, GtkWidget *w, gboolean groei) { gtk_box_pack_start(GTK_BOX(b), w, groei, groei, 0); }
 static void bouw(void)
 {
-    GtkCssProvider *css = gtk_css_provider_new(); gtk_css_provider_load_from_data(css, ".paginakop { font-size: 17px; font-weight: 600 } .filmnaam { font-size: 16px; font-weight: 600 } .zwart { background: #000 } .melding { color: #f5f5f7; font-size: 14px } .kopje { font-weight: 600 } .dim { opacity: .82 } label link { color: mix(@theme_selected_bg_color, @theme_fg_color, .42) } .bed scale trough { background-color: alpha(currentColor, .24) } .tijd { font-feature-settings: 'tnum' } .bed { padding: 4px 10px }"
-        " .bed.vol { background: #16171a; color: #f5f5f7 } .bed.vol button, .bed.vol label, .bed.vol image { color: #f5f5f7 } .kanaal { padding: 0; min-height: 0; border: none; background: none; box-shadow: none } .kanaal label { font-weight: 500 } .strook { padding: 5px 12px; border-top: 1px solid alpha(currentColor, .14) }", -1, NULL);
+    GtkCssProvider *css = gtk_css_provider_new(); gtk_css_provider_load_from_data(css, ".paginakop { font-size: 17px; font-weight: 600 } .filmnaam { font-size: 16px; font-weight: 600 } .zwart { background: #000 } .melding { color: #f5f5f7; font-size: 14px } .dim { opacity: .82 } label link { color: mix(@theme_selected_bg_color, @theme_fg_color, .42) } .bed scale trough { background-color: alpha(currentColor, .24) } .tijd { font-feature-settings: 'tnum' } .bed { padding: 4px 10px }"
+        " .bed.vol { background: #16171a; color: #f5f5f7 } .bed.vol button, .bed.vol label, .bed.vol image { color: #f5f5f7 } .kanaal { padding: 0; min-height: 0; border: none; background: none; box-shadow: none } .kanaal label { font-weight: 500 } .rknop label { color: mix(@theme_selected_bg_color, @theme_fg_color, .42) } .strook { padding: 5px 12px; border-top: 1px solid alpha(currentColor, .14) }", -1, NULL);
     gtk_style_context_add_provider_for_screen(gdk_screen_get_default(), GTK_STYLE_PROVIDER(css), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION); g_object_unref(css);
     venster = gtk_application_window_new(app); gtk_window_set_title(GTK_WINDOW(venster), "Cathode"); gtk_window_set_icon_name(GTK_WINDOW(venster), "anodizedos-cathode"); gtk_window_set_default_size(GTK_WINDOW(venster), inst_int("breed", 1120), inst_int("hoog", 760));
     GtkWidget *alles = doos(TRUE, 0, 0), *b, *w; gtk_container_add(GTK_CONTAINER(venster), alles);
@@ -493,11 +577,13 @@ static void bouw(void)
     w = doos(FALSE, 12, 0); GtkWidget *t = doos(TRUE, 2, 0); filmkanaal = gtk_button_new(); gtk_container_add(GTK_CONTAINER(filmkanaal), tekst(NULL)); gtk_label_set_ellipsize(GTK_LABEL(gtk_bin_get_child(GTK_BIN(filmkanaal))), PANGO_ELLIPSIZE_END); gtk_style_context_add_class(gtk_widget_get_style_context(filmkanaal), "kanaal"); gtk_widget_set_halign(filmkanaal, GTK_ALIGN_START); g_signal_connect(filmkanaal, "clicked", G_CALLBACK(op_filmkanaal), NULL); in(t, filmkanaal, FALSE); filmregel = tekst("dim-label"); gtk_label_set_ellipsize(GTK_LABEL(filmregel), PANGO_ELLIPSIZE_END); in(t, filmregel, FALSE); in(w, t, TRUE); filmvolg = gtk_button_new_with_label(""); gtk_widget_set_valign(filmvolg, GTK_ALIGN_CENTER); g_signal_connect(filmvolg, "clicked", G_CALLBACK(op_volg), NULL); in(w, filmvolg, FALSE); in(filmvak, w, FALSE); in(kolom, filmvak, FALSE);
     beschrijving = tekst("dim"); gtk_label_set_line_wrap(GTK_LABEL(beschrijving), TRUE); gtk_label_set_line_wrap_mode(GTK_LABEL(beschrijving), PANGO_WRAP_WORD_CHAR); gtk_label_set_yalign(GTK_LABEL(beschrijving), 0); gtk_label_set_max_width_chars(GTK_LABEL(beschrijving), 90); gtk_label_set_selectable(GTK_LABEL(beschrijving), TRUE); gtk_widget_set_can_focus(beschrijving, FALSE); g_object_set(beschrijving, "margin-start", 16, "margin-end", 16, "margin-bottom", 14, NULL); g_signal_connect(beschrijving, "activate-link", G_CALLBACK(oplink), NULL);
     tekstrol = gtk_scrolled_window_new(NULL, NULL); gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(tekstrol), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC); gtk_container_add(GTK_CONTAINER(tekstrol), beschrijving); in(kolom, tekstrol, TRUE);
-    rechts = doos(TRUE, 0, 0); gtk_widget_set_size_request(rechts, 384, -1); w = tekst("kopje"); gtk_label_set_text(GTK_LABEL(w), T("Hierna", "Up next")); g_object_set(w, "margin-start", 12, "margin-top", 2, NULL); in(rechts, w, FALSE); naast = raster_nieuw(TRUE, &NAAST); in(rechts, raster_widget(naast), TRUE); in(b, rechts, FALSE); gtk_stack_add_named(GTK_STACK(stapel), b, "film");
+    rechts = doos(TRUE, 0, 0); gtk_widget_set_size_request(rechts, 384, -1); w = doos(FALSE, 0, 12); g_object_set(w, "margin-top", 2, "margin-bottom", 8, NULL); gtk_style_context_add_class(gtk_widget_get_style_context(w), "linked"); tabhierna = gtk_toggle_button_new_with_label(T("Hierna", "Up next")); tabreacties = gtk_toggle_button_new_with_label(T("Reacties", "Comments")); gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(tabhierna), TRUE); gtk_widget_set_focus_on_click(tabhierna, FALSE); gtk_widget_set_focus_on_click(tabreacties, FALSE); g_signal_connect(tabhierna, "toggled", G_CALLBACK(op_tab), GINT_TO_POINTER(0)); g_signal_connect(tabreacties, "toggled", G_CALLBACK(op_tab), GINT_TO_POINTER(1)); in(w, tabhierna, FALSE); in(w, tabreacties, FALSE); in(rechts, w, FALSE);
+    zijstapel = gtk_stack_new(); gtk_stack_set_hhomogeneous(GTK_STACK(zijstapel), FALSE); in(rechts, zijstapel, TRUE); naast = raster_nieuw(TRUE, &NAAST); gtk_stack_add_named(GTK_STACK(zijstapel), raster_widget(naast), "hierna");
+    rrol = gtk_scrolled_window_new(NULL, NULL); gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(rrol), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC); t = doos(TRUE, 14, 14); gtk_widget_set_margin_bottom(t, 16); gtk_container_add(GTK_CONTAINER(rrol), t); raantal = tekst("dim-label"); gtk_label_set_line_wrap(GTK_LABEL(raantal), TRUE); gtk_label_set_max_width_chars(GTK_LABEL(raantal), 40); in(t, raantal, FALSE); rlijst = doos(TRUE, 18, 0); in(t, rlijst, FALSE); rmeer = gtk_button_new_with_label(""); gtk_widget_set_focus_on_click(rmeer, FALSE); gtk_widget_set_halign(rmeer, GTK_ALIGN_START); g_signal_connect(rmeer, "clicked", G_CALLBACK(op_rmeer), NULL); in(t, rmeer, FALSE); g_signal_connect(gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(rrol)), "value-changed", G_CALLBACK(op_rrol), NULL); gtk_stack_add_named(GTK_STACK(zijstapel), rrol, "reacties"); in(b, rechts, FALSE); gtk_stack_add_named(GTK_STACK(stapel), b, "film");
     /* what goes on playing while the owner looks further */
     strook = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8); gtk_style_context_add_class(gtk_widget_get_style_context(strook), "strook"); strookknop = knop("media-playback-pause-symbolic", "", G_CALLBACK(op_speel)); in(strook, strookknop, FALSE); w = gtk_button_new(); gtk_button_set_relief(GTK_BUTTON(w), GTK_RELIEF_NONE); strooknaam = tekst(NULL); gtk_label_set_ellipsize(GTK_LABEL(strooknaam), PANGO_ELLIPSIZE_END); gtk_container_add(GTK_CONTAINER(w), strooknaam); gtk_widget_set_tooltip_text(w, T("Terug naar de video", "Back to the video")); g_signal_connect(w, "clicked", G_CALLBACK(op_strook), NULL); in(strook, w, TRUE); in(strook, knop("window-close-symbolic", T("Stoppen", "Stop"), G_CALLBACK(op_stop)), FALSE); in(alles, strook, FALSE);
     g_signal_connect(venster, "key-press-event", G_CALLBACK(op_toets), NULL); g_signal_connect(venster, "delete-event", G_CALLBACK(dicht), NULL); g_signal_connect(venster, "configure-event", G_CALLBACK(smal), NULL);
-    speler_begin(beeld, &SPELER); geluidplaat(); gtk_widget_show_all(alles); gtk_widget_hide(bedboven); gtk_widget_hide(strook); gtk_widget_hide(kopvolg); gtk_widget_hide(meldknop); gtk_widget_hide(meldtekst);
+    speler_begin(beeld, &SPELER); geluidplaat(); gtk_widget_show_all(alles); gtk_widget_hide(bedboven); gtk_widget_hide(strook); gtk_widget_hide(kopvolg); gtk_widget_hide(meldknop); gtk_widget_hide(meldtekst); gtk_widget_hide(rmeer);
 }
 static gboolean warm(gpointer d) { speler_warm(); return G_SOURCE_REMOVE; }
 static int op_opdracht(GApplication *a, GApplicationCommandLine *c, gpointer d)

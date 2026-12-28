@@ -1,8 +1,9 @@
 /* saver.c: the screensavers of AnodizedOS, for xfce4-screensaver (which hands over its window in XSCREENSAVER_WINDOW). anodizedos-saver glans|plaat|tekst|klok [MINUTES]
  * Made for a slow processor: everything is drawn once into the video card's memory, a picture only copies the few pieces that changed.
- * After MINUTES (or the number in ~/.config/anodizedos/scherm-zwart, or 5) the screen goes black and the program sleeps. */
+ * After MINUTES (or the number in ~/.config/anodizedos/scherm-zwart, or 5) the screen goes black, the screen itself is switched off and the program sleeps; the mouse or a key wakes it. */
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
+#include <X11/extensions/dpms.h>
 #include <cairo/cairo-xlib.h>
 #include <pango/pangocairo.h>
 #include <locale.h>
@@ -26,13 +27,19 @@ static cairo_t *op(Drawable d, int w, int h) { cairo_surface_t *s = cairo_xlib_s
 /* a colour with every bit outside red, green and blue set: the window we get may have an alpha channel (the settings window's does), and plain 0 is see-through there, not black */
 static unsigned long dicht(unsigned long kleur) { unsigned long m = vis->red_mask | vis->green_mask | vis->blue_mask; return kleur | (~m & (diep >= 32 ? 0xffffffffUL : (1UL << diep) - 1)); }
 static void leeg(void) { XSetForeground(D, G, dicht(0)); XFillRectangle(D, V, G, 0, 0, W, H); }
+/* Switch the screen itself off. Here, and not with a timer of X: this program only runs when nothing asked to keep the screen on, so a film in the browser is never cut off.
+ * Seen to come back on the real X1900 (kernel 7.3.11-anodizedos with the clock repair of src/patch_schermuit.py) and GeForce 6600 LE, 2026-12-27; a card without one of these two drivers keeps the picture. An empty file /etc/anodizedos/scherm-aan or ~/.config/anodizedos/scherm-aan keeps the screen on. */
+static void uit(void) {
+    char p[4096]; const char *h = getenv("HOME"); int a, b; snprintf(p, sizeof p, "%s/.config/anodizedos/scherm-aan", h ? h : "");
+    if (W < 640 || H < 480 || !access("/etc/anodizedos/scherm-aan", F_OK) || !access(p, F_OK) || (access("/sys/module/radeon", F_OK) && access("/sys/module/nouveau", F_OK) && !getenv("SAVER_UIT")) || !DPMSQueryExtension(D, &a, &b) || !DPMSCapable(D)) return;
+    DPMSSetTimeouts(D, 0, 0, 0); DPMSEnable(D); DPMSForceLevel(D, DPMSModeOff); XSync(D, False); }
 /* wait for the next picture; ends the program when the window goes, sleeps for good when the time is up */
 static void volgende(double sec) {
     static double t; double n = nu(); if (t < n - 1) t = n; t += sec; XFlush(D);
     while (XPending(D)) { XEvent e; XNextEvent(D, &e); if ((e.type == ConfigureNotify && (e.xconfigure.width != W || e.xconfigure.height != H)) || e.type == MapNotify || (e.type == Expose && !e.xexpose.count)) anders = 1; if (e.type == DestroyNotify || (kijk && nu() > begin + 1 && (e.type == MotionNotify || e.type == ButtonPress || e.type == KeyPress))) exit(0); }
     if (anders && !kijk && nu() > begin + .25) { XSync(D, False); execv("/proc/self/exe", arg); }   /* the settings window starts us before its full-screen window has grown */
     if (tel && !--tel) exit(0);
-    if (n > eind) { leeg(); XSync(D, False); for (;;) { XEvent e; XNextEvent(D, &e); if (e.type == DestroyNotify) exit(0); if (e.type == Expose) leeg(); } }
+    if (n > eind) { leeg(); XSync(D, False); uit(); for (;;) { XEvent e; XNextEvent(D, &e); if (e.type == DestroyNotify) exit(0); if (e.type == Expose) leeg(); } }
     n = nu(); if (t > n) { struct timespec r = { (time_t)(t - n), (long)(fmod(t - n, 1) * 1e9) }; nanosleep(&r, NULL); } }
 static void pad(cairo_t *c, double g) { /* the A of the logo, g high (ontwerp-anodizedos/iconen.py) */
     static const double A[] = { 109,46, 147,46, 215,210, 169,210, 128,108, 87,210, 41,210 }, B[] = { 140.9,140, 155.4,176, 120,176 }; double q = g / 164;

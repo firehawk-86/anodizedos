@@ -1,0 +1,236 @@
+powerpc/64: hibernation works again on hash MMU machines without 1TB segments (Power Mac G5)
+
+1. swsusp_arch_resume loaded the address of restore_pblist into r11 and then read through r12, which holds
+   whatever the caller left there, so nothing ever came back.
+2. The copy loop used r13 for the source address. An SLB miss in the loop (one for every 256 MB) came back with
+   r13 = the PACA, so the page that was being written got a copy of the PACA: found in a memory dump, with the
+   address of the damaged page in the saved registers of that same copy. The miss handler is C code now and also
+   wrote to a stack that could already hold a restored page. The copy runs with translation off now.
+3. Translations of programs of the kernel that did the loading could stay in the TLB: forget all that are not
+   bolted before the copy is made and before it is put back; they come back by themselves.
+4. Switching a processor off empties its TLB with hash__tlbiel_all, which did not know the 970: only a warning, and
+   old translations stayed in the second processor until it came back.
+5. The DVD drive of the G5 (Kauai/Shasta ATA) was spoken to at once after its reset ended: found on the real G5,
+   where it never answered again after the "devices" step of /sys/power/pm_test. NOT YET TRIED on the real G5.
+
+For bare metal only: under a hypervisor (LPAR) real mode does not reach all memory.
+
+--- a/arch/powerpc/kernel/swsusp_asm64.S
++++ b/arch/powerpc/kernel/swsusp_asm64.S
+@@ -8,6 +8,7 @@
+ #include <linux/threads.h>
+ #include <asm/processor.h>
+ #include <asm/page.h>
++#include <asm/mmu.h>
+ #include <asm/cputable.h>
+ #include <asm/thread_info.h>
+ #include <asm/ppc_asm.h>
+@@ -139,8 +140,28 @@
+ END_FTR_SECTION_IFSET(CPU_FTR_ALTIVEC)
+ 	sync
+ 
++#ifdef CONFIG_PPC_BOOK3S_64
++	/*
++	 * Copy with address translation off. An SLB miss in the loop (one for every
++	 * 256MB on processors without 1TB segments) would run C code on a stack that
++	 * may already hold a restored page, would come back with r13 = the PACA
++	 * instead of the source address, so that the PACA went over a page of the
++	 * image, and the hash table itself is one of the things that get copied.
++	 */
++	li	r9,0
++	mtmsrd	r9,1			/* no EE and RI while SRR0/1 are in use */
++	mfmsr	r9
++	li	r10,MSR_IR|MSR_DR
++	andc	r9,r9,r10
++	LOAD_REG_ADDR(r10, .Lcopy_real)
++	mtspr	SPRN_SRR0,r10
++	mtspr	SPRN_SRR1,r9
++	rfid
++	b	.
++.Lcopy_real:
++#endif
+ 	LOAD_REG_ADDR(r11, restore_pblist)
+-	ld	r12,0(r12)
++	ld	r12,0(r11)
+ 
+ 	cmpdi	r12,0
+ 	beq-	nothing_to_copy
+@@ -157,6 +178,26 @@
+ 	addi	r10,r10,8
+ 	bdnz copy_page_loop
+ 
++#ifdef CONFIG_PPC_BOOK3S_64
++	/* The page may hold code of a module: make the instruction cache agree. */
++	li	r10,PAGE_SIZE>>7
++	mtctr	r10
++	mr	r10,r14
++.Lcache_loop:
++	dcbst	0,r10
++	addi	r10,r10,128
++	bdnz	.Lcache_loop
++	sync
++	li	r10,PAGE_SIZE>>7
++	mtctr	r10
++	mr	r10,r14
++.Licache_loop:
++	icbi	0,r10
++	addi	r10,r10,128
++	bdnz	.Licache_loop
++	sync
++#endif
++
+ 	ld	r12,pbe_next(r12)
+ 	cmpdi	r12,0
+ 	bne+	copyloop
+@@ -223,12 +264,33 @@
+ 	RESTORE_REGISTER(r31)
+ 
+ #ifdef CONFIG_PPC_BOOK3S_64
+-	/* can't use RESTORE_SPECIAL(MSR) */
+-	ld	r0, SL_MSR(r11)
+-	mtmsrd	r0, 0
+ BEGIN_FW_FTR_SECTION
+ 	RESTORE_SPECIAL(SDR1)
+ END_FW_FTR_SECTION_IFCLR(FW_FEATURE_LPAR)
++	/*
++	 * r1 is the stack of the saved kernel now, r13 its PACA. The SLB still has the
++	 * segments of the kernel that did the loading, and a miss on the stack would
++	 * never end: put the segment of this stack in before translation goes on.
++	 */
++	SET_PACA(r13)
++	isync
++	slbia
++	ld	r8,PACA_SLBSHADOWPTR(r13)
++	ld	r9,SLBSHADOW_STACKESID(r8)
++	ld	r10,SLBSHADOW_STACKVSID(r8)
++	andis.	r0,r9,SLB_ESID_V@h
++	beq	.Lno_stack_slb		/* the stack is in the first segment */
++	slbmte	r10,r9
++.Lno_stack_slb:
++	isync
++	/* can't use RESTORE_SPECIAL(MSR) */
++	ld	r9, SL_MSR(r11)
++	LOAD_REG_ADDR(r10, .Lvirt)
++	mtspr	SPRN_SRR0,r10
++	mtspr	SPRN_SRR1,r9
++	rfid
++	b	.
++.Lvirt:
+ #else
+ 	/* Restore SPRG1, be used to save paca */
+ 	ld	r0, SL_SPRG1(r11)
+--- a/arch/powerpc/kernel/swsusp.c
++++ b/arch/powerpc/kernel/swsusp.c
+@@ -10,6 +10,10 @@
+ #include <asm/current.h>
+ #include <asm/mmu_context.h>
+ #include <asm/switch_to.h>
++#include <asm/firmware.h>
++#include <asm/mmu.h>
++
++void native_hpte_clear_unbolted(void);
+ 
+ void save_processor_state(void)
+ {
+@@ -22,6 +26,14 @@
+ #ifdef CONFIG_PPC64
+ 	hard_irq_disable();
+ #endif
++#ifdef CONFIG_PPC_64S_HASH_MMU
++	/*
++	 * Before the copy is made and before it is put back: no translations in the
++	 * TLB that belong to the programs of the kernel that did the loading.
++	 */
++	if (!radix_enabled() && !firmware_has_feature(FW_FEATURE_LPAR))
++		native_hpte_clear_unbolted();
++#endif
+ 
+ }
+ 
+--- a/arch/powerpc/mm/book3s64/hash_native.c
++++ b/arch/powerpc/mm/book3s64/hash_native.c
+@@ -778,6 +778,33 @@
+ 	asm volatile("eieio; tlbsync; ptesync":::"memory");
+ }
+ 
++#ifdef CONFIG_HIBERNATION
++/*
++ * After hibernation: forget every translation that is not bolted. They come back by
++ * themselves (a PTE that points to a slot that is gone just gets a new one).
++ * Interrupts are off and the other processors are down.
++ */
++void native_hpte_clear_unbolted(void)
++{
++	unsigned long slot, slots = (htab_hash_mask + 1) * HPTES_PER_GROUP, n = 0;
++	struct hash_pte *hptep = htab_address;
++	unsigned long hpte_v, vpn = 0;
++	int psize, apsize, ssize;
++
++	for (slot = 0; slot < slots; slot++, hptep++) {
++		hpte_v = be64_to_cpu(hptep->v);
++		if (!(hpte_v & HPTE_V_VALID) || (hpte_v & HPTE_V_BOLTED))
++			continue;
++		hpte_decode(hptep, slot, &psize, &apsize, &ssize, &vpn);
++		hptep->v = 0;
++		___tlbie(vpn, psize, apsize, ssize);
++		n++;
++	}
++	asm volatile("eieio; tlbsync; ptesync":::"memory");
++	pr_info("hibernation: %lu translations cleared\n", n);
++}
++#endif
++
+ /*
+  * Batched hash table flush, we batch the tlbie's to avoid taking/releasing
+  * the lock all the time
+--- a/arch/powerpc/mm/book3s64/hash_utils.c
++++ b/arch/powerpc/mm/book3s64/hash_utils.c
+@@ -270,6 +270,9 @@
+ 		tlbiel_all_isa206(POWER8_TLB_SETS, is);
+ 	else if (early_cpu_has_feature(CPU_FTR_ARCH_206))
+ 		tlbiel_all_isa206(POWER7_TLB_SETS, is);
++	else if (pvr_version_is(PVR_970) || pvr_version_is(PVR_970FX) ||
++		 pvr_version_is(PVR_970MP) || pvr_version_is(PVR_970GX))
++		tlbiel_all_970();
+ 	else
+ 		WARN(1, "%s called on pre-POWER7 CPU\n", __func__);
+ }
+--- a/arch/powerpc/mm/book3s64/hash_utils.c
++++ b/arch/powerpc/mm/book3s64/hash_utils.c
+@@ -249,6 +249,17 @@
+ 	asm volatile(PPC_ISA_3_0_INVALIDATE_ERAT "; isync" : : :"memory");
+ }
+ 
++/* PowerPC 970: 1024 entries, 4 ways; one tlbiel clears a whole class, chosen by bits 12-19 of the address */
++static void tlbiel_all_970(void)
++{
++	unsigned long set;
++
++	asm volatile("ptesync" : : : "memory");
++	for (set = 0; set < 256; set++)
++		asm volatile(PPC_TLBIEL_v205(%0, 0) : : "r" (set << 12) : "memory");
++	asm volatile("ptesync; isync" : : : "memory");
++}
++
+ void hash__tlbiel_all(unsigned int action)
+ {
+ 	unsigned int is;
+--- a/drivers/ata/pata_macio.c
++++ b/drivers/ata/pata_macio.c
+@@ -807,6 +807,16 @@
+ 		writel(KAUAI_FCR_UATA_MAGIC |
+ 		       KAUAI_FCR_UATA_RESET_N |
+ 		       KAUAI_FCR_UATA_ENABLE, priv->kauai_fcr);
++
++	/*
++	 * Going to sleep held the drive in reset with this same register, and here
++	 * the reset ends: give the drive the time that it gets above on the older
++	 * machines (the old ide-pmac driver waited here too).
++	 */
++	if (priv->kauai_fcr && resume) {
++		readl(priv->kauai_fcr);
++		msleep(IDE_WAKEUP_DELAY_MS);
++	}
+ }
+ 
+ /* Hook the standard slave config to fixup some HW related alignment

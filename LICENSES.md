@@ -25,6 +25,8 @@ Every change is in this repository; the original source is the version named in 
 | btop | Apache-2.0 | deb.debian.org | `src/btop/btop-kaart.patch`, build: `src/btop/bouw-btop.sh` |
 | Menus in the bar (xfce4-appmenu-plugin) | LGPL-3.0+ | deb.debian.org | `src/balk/appmenu-bureaublad.patch`, build: `src/balk/bouw-appmenu.sh` |
 | Volume menu in the bar (xfce4-pulseaudio-plugin) | GPL-2.0+ | deb.debian.org | `src/balk/geluid-pictogram.patch`, build: `src/balk/bouw-geluid.sh` |
+| Notices and the window of the volume and eject keys (xfce4-notifyd) | GPL-2.0 | deb.debian.org | `src/bureau/notifyd-toets.patch`, build: `src/bureau/bouw-notifyd.sh` |
+| Files (thunar) | GPL-2.0+ | deb.debian.org | `src/bureau/thunar-adresveld.patch`, build: `src/bureau/bouw-thunar.sh` |
 | Plank | GPL-3.0+ | deb.debian.org | `src/bureau/plank-*.patch`, build: `src/bureau/bouw-plank.sh` |
 | Atril | GPL-2.0+ | deb.debian.org | build options only: `src/bureau/bouw-atril.sh` |
 | mpv | GPL-2.0+ | deb.debian.org | `src/patch_mpv.py`, build: `src/mpv-build.sh`; `src/mpv-venster/` (ours, MIT) |

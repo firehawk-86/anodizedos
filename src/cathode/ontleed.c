@@ -19,11 +19,12 @@ static void item_leeg(gpointer p)
     g_clear_object(&i->beeld); g_clear_pointer(&i->kaart, cairo_surface_destroy);
 }
 void item_weg(Item *i) { if (i) g_atomic_rc_box_release_full(i, item_leeg); }
-Lading *lading_nieuw(void) { Lading *l = g_new0(Lading, 1); l->items = g_ptr_array_new_with_free_func((GDestroyNotify)item_weg); return l; }
+static void reactie_weg(gpointer p) { Reactie *r = p; g_free(r->id); g_free(r->naam); g_free(r->tijd); g_free(r->tekst); g_free(r->duimen); g_free(r->token); g_free(r->meer); g_ptr_array_unref(r->onder); g_free(r); }
+Lading *lading_nieuw(void) { Lading *l = g_new0(Lading, 1); l->reacties = g_ptr_array_new_with_free_func(reactie_weg); l->items = g_ptr_array_new_with_free_func((GDestroyNotify)item_weg); return l; }
 void lading_weg(Lading *l)
 {
     if (!l) return;
-    g_ptr_array_unref(l->items); g_free(l->token); g_free(l->naam); g_free(l->kanaal); g_free(l->kanaalid); g_free(l->datum); g_free(l->gezien); g_free(l->tekst); g_free(l->volgers); g_free(l);
+    g_ptr_array_unref(l->reacties); g_free(l->reactietoken); g_free(l->aantal); g_ptr_array_unref(l->items); g_free(l->token); g_free(l->naam); g_free(l->kanaal); g_free(l->kanaalid); g_free(l->datum); g_free(l->gezien); g_free(l->tekst); g_free(l->volgers); g_free(l);
 }
 
 char *geleden(gint64 toen)
@@ -155,6 +156,7 @@ static void loop(JsonNode *n, Lading *l)
         if (!strcmp(k, "videoRenderer") || !strcmp(k, "compactVideoRenderer") || !strcmp(k, "gridVideoRenderer") || !strcmp(k, "playlistVideoRenderer")) video_oud(v, l);
         else if (!strcmp(k, "lockupViewModel")) lockup(v, l);
         else if (!strcmp(k, "channelRenderer")) kanaal(v, l);
+        else if (!strcmp(k, "itemSectionRenderer") && !g_strcmp0(lidstr(v, "sectionIdentifier"), "comment-item-section")) { g_free(l->reactietoken); l->reactietoken = g_strdup(diep(lid(v, "contents"), "token", NULL)); }
         else if (!strcmp(k, "videoPrimaryInfoRenderer")) {
             g_free(l->naam); l->naam = tekst(lid(v, "title")); g_free(l->datum); l->datum = tekst(lid(v, "dateText"));
             g_free(l->gezien); l->gezien = tekst(pad(v, "viewCount/videoViewCountRenderer/viewCount"));
@@ -168,10 +170,38 @@ static void loop(JsonNode *n, Lading *l)
         else loop(v, l);
     }
 }
+/* ---- comments: the order is in one part of the answer, what they say in another ---- */
+static JsonArray *rijtje(JsonNode *n) { return n && JSON_NODE_HOLDS_ARRAY(n) ? json_node_get_array(n) : NULL; }
+static void reactie(JsonNode *n, JsonNode *onder, GHashTable *h, Lading *l)
+{
+    const char *id = diep(n, "commentId", NULL), *s; JsonNode *p = id ? g_hash_table_lookup(h, id) : NULL, *e = lid(p, "properties"), *a = lid(p, "author"); char *t = tekst(lid(e, "content")); if (!t || !*g_strstrip(t)) { g_free(t); return; }
+    Reactie *r = g_new0(Reactie, 1); r->onder = g_ptr_array_new_with_free_func(reactie_weg); r->id = g_strdup(id); r->tekst = t; r->naam = g_strdup(lidstr(a, "displayName")); r->tijd = g_strdup(lidstr(e, "publishedTime"));
+    if ((s = lidstr(lid(p, "toolbar"), "likeCountNotliked"))) { r->duimen = g_strstrip(g_strdup(s)); if (!*r->duimen || !strcmp(r->duimen, "0")) g_clear_pointer(&r->duimen, g_free); }
+    JsonNode *m = lid(a, "isCreator"); r->maker = m && JSON_NODE_HOLDS_VALUE(m) && json_node_get_boolean(m); r->vast = diep(n, "pinnedText", NULL) != NULL;
+    r->token = g_strdup(diep(onder, "token", NULL)); if (r->token) r->meer = tekst(pad(onder, "commentRepliesRenderer/viewReplies/buttonRenderer/text")); g_ptr_array_add(l->reacties, r);
+}
+static void reacties(JsonNode *n, Lading *l)
+{
+    JsonArray *m = rijtje(pad(n, "frameworkUpdates/entityBatchUpdate/mutations")), *a = rijtje(lid(n, "onResponseReceivedEndpoints")), *c; if (!a) return;
+    GHashTable *h = g_hash_table_new(g_str_hash, g_str_equal);
+    for (guint i = 0; m && i < json_array_get_length(m); i++) { JsonNode *p = pad(json_array_get_element(m, i), "payload/commentEntityPayload"); const char *id = lidstr(lid(p, "properties"), "commentId"); if (id) g_hash_table_insert(h, (char *)id, p); }
+    for (guint i = 0; i < json_array_get_length(a); i++) {
+        JsonNode *e = json_array_get_element(a, i), *d = lid(e, "reloadContinuationItemsCommand"); if (!d) d = lid(e, "appendContinuationItemsAction");
+        if (!(c = rijtje(lid(d, "continuationItems")))) continue;
+        for (guint k = 0; k < json_array_get_length(c); k++) {
+            JsonNode *x = json_array_get_element(c, k), *v;
+            if ((v = lid(x, "commentsHeaderRenderer"))) { g_free(l->aantal); l->aantal = tekst(lid(v, "countText")); }
+            else if ((v = lid(x, "commentThreadRenderer"))) reactie(lid(v, "commentViewModel"), lid(v, "replies"), h, l);
+            else if ((v = lid(x, "commentViewModel"))) reactie(v, NULL, h, l);
+            else if ((v = lid(x, "continuationItemRenderer"))) { g_free(l->reactietoken); l->reactietoken = g_strdup(diep(v, "token", NULL)); }
+        }
+    }
+    g_hash_table_unref(h);
+}
 Lading *ontleed(const char *data, gssize len, GError **fout)
 {
     JsonParser *p = json_parser_new_immutable(); Lading *l = NULL;
-    if (json_parser_load_from_data(p, data, len, fout)) { l = lading_nieuw(); JsonNode *r = json_parser_get_root(p); if (r) loop(r, l); }
+    if (json_parser_load_from_data(p, data, len, fout)) { l = lading_nieuw(); JsonNode *r = json_parser_get_root(p); if (r) { loop(r, l); reacties(r, l); } }
     g_object_unref(p); return l;
 }
 

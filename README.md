@@ -66,7 +66,7 @@ Debian runs on a G5, but is not tuned for one. These are our main changes, measu
 - **Doom 3 is playable** at 1920x1200: 39 to 41 pictures a second while walking through the demo, 28 to 29 standing still at the start of the level. *Programs and Updates* installs it and fetches the free demo, or takes over the game you own.
 - **The fan of the X1900 follows the temperature** of the card, where it would otherwise run at full speed: about 2000 turns a minute at rest, 2900 after four minutes of 3D (58 °C).
 - *Safe graphics* has the right colours and is fast. Linux took these cards for a much older kind.
-- **Films without tearing on the GeForce 6600 LE**, also on the full screen: two repairs of ours, in the kernel and in the graphics driver.
+- **Films without tearing on the GeForce 6600 LE**, also on the full screen: two repairs of ours, in the kernel and in the graphics driver. Since 1.0.26 the stripes at the start and at the login screen are gone too.
 - Programs that use 3D no longer open an empty window or swap their colours, and need about 50 MB less memory each.
 - The kernel leaves out what a G5 has no use for. Once Linux itself starts, the desktop is there in about 20 seconds, from a USB stick.
 - A USB device that does not answer no longer holds up the start. The USB part of an Apple Cinema display did that now and then on my G5: 45 seconds before, 17 after (seen once each).
@@ -90,7 +90,7 @@ Debian runs on a G5, but is not tuned for one. These are our main changes, measu
 <summary><b>Films and music:</b> 1080p in mpv, YouTube in Cathode</summary>
 
 - Debian builds the video library FFmpeg for this processor without AltiVec. Ours has it, with the patches of PowerVLC and three of our own. mpv, VLC and Anode all use it. A film in 720p takes about half of one of the two processors in mpv.
-- **Cathode plays YouTube without its website**, which keeps both processors busy before a film even starts. Cathode asks YouTube for the films and lets mpv play them in its own window. On the full screen, with a GeForce 6600 LE: 1080p at 24 pictures a second used 48% of both processors, with no picture left out in a test of 14 seconds. 720p used 18%.
+- **Cathode plays YouTube without its website**, which keeps both processors busy before a film even starts. Cathode asks YouTube for the films and lets mpv play them in its own window, with the comments beside the film. On the full screen, with a GeForce 6600 LE: 1080p at 24 pictures a second used 48% of both processors, with no picture left out in a test of 14 seconds. 720p used 18%.
 - From the browser, a button left of the star plays the YouTube page you are on in mpv. YouTube's scripts got no answer on this processor before.
 - The volume control works on the optical output too. Choose *Optical* in the bar to use it: *Automatic* means the speaker, or what you plug in.
 
@@ -194,7 +194,7 @@ AnodizedOS is mainly built by an AI, and steered and tested by me. I would rathe
 
 What that means for you:
 
-- **What is tested:** AnodizedOS runs on my own G5, installed on its disk and started from a stick, and the numbers on this page were measured there. Scripts also start, install and update every version in an emulated G5. This first public version went through all of it on the real G5 too: started from a USB stick, freshly installed from it, and put over the version before it as an update. The DVD was tried with an earlier version.
+- **What is tested:** AnodizedOS runs on my own G5, installed on its disk and started from a stick, and the numbers on this page were measured there. Scripts also start, install and update every version in an emulated G5. Version 1.0.26 went through all of it on the real G5 too, with the Radeon X1900: started from a USB stick, freshly installed from it, and put over the version before it as an update. The repairs for the GeForce 6600 LE were looked at on the real card before that version was put together. The DVD was tried with an earlier version.
 - **What is not:** no human has reviewed our code line by line, and no kernel or graphics specialist has looked at the patches. Installing erases a whole disk, so make a backup of what matters to you first, and do not use this as your only computer.
 - **Look for yourself:** every patch, script and test is in this repository. If you find a mistake, please open an [issue](https://github.com/firehawk-86/anodizedos/issues).
 

@@ -1,0 +1,32 @@
+drm: fbdev on TTM: clear the new screen buffer
+
+nouveau does not clear a new buffer, and only what is drawn is copied to it. With a boot screen
+nothing is drawn, so old memory of the card stood on the screen for 2.6 seconds (Power Mac G5, GeForce 6600 LE).
+
+--- a/drivers/gpu/drm/drm_fbdev_ttm.c
++++ b/drivers/gpu/drm/drm_fbdev_ttm.c
+@@ -176,6 +176,7 @@
+ 	struct drm_device *dev = fb_helper->dev;
+ 	struct fb_info *info = fb_helper->info;
+ 	struct drm_client_buffer *buffer;
++	struct iosys_map map;
+ 	size_t screen_size;
+ 	void *screen_buffer;
+ 	u32 format;
+@@ -205,6 +206,16 @@
+ 
+ 	drm_fb_helper_fill_info(info, fb_helper, sizes);
+ 
++	/*
++	 * Not every driver clears a new buffer (nouveau does not), and only what is
++	 * drawn gets copied: without this the old contents of the card are on the
++	 * screen until the console or a boot screen draws something.
++	 */
++	if (!drm_client_buffer_vmap(buffer, &map)) {
++		iosys_map_memset(&map, 0, 0, screen_size);
++		drm_client_buffer_vunmap(buffer);
++	}
++
+ 	info->fbops = &drm_fbdev_ttm_fb_ops;
+ 
+ 	/* screen */

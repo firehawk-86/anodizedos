@@ -94,4 +94,17 @@ def case(tint=None):
     camera((1.0, -15, 9.5), (6.2, 1.0, -.6), 52, focus=(4.0, -1.5, 0), f=.9, roll=-16)
 def red(): case("red")
 def blue(): case("blue")
+def plaat(tint=None):
+    """the plate in the installer, seen straight on: 22 x 40 holes with the same number in between, 14 points apart (308 x 560); with a tint the light behind it is on"""
+    S.render.resolution_x, S.render.resolution_y = 616, 1120; S.view_settings.view_transform = "Standard"; S.view_settings.look = "None"
+    m = metal("plate", "#C6C9CF" if not DARK else "#34373D", .42, grain=.0007, scale=420); perforated(30, 48, t=.22, r=.262, ch=.03, seg=40, mat=m)
+    # behind the holes: a lamp in the colour, or the dark (on the light plate a pale grey, or the whole plate looks dark and a picture drowns in it)
+    if DARK and not tint: mesh("inside", [(-60, -60, -1.2), (60, -60, -1.2), (60, 60, -1.2), (-60, 60, -1.2)], [(0, 1, 2, 3)], matt("inside", "#0B0C0E"))
+    else:
+        e = bpy.data.materials.new("lamp"); e.use_nodes = True; n = e.node_tree.nodes; n.clear(); o = n.new("ShaderNodeOutputMaterial"); q = n.new("ShaderNodeEmission"); q.inputs[0].default_value = lin(COL[tint] if tint else "#A4A8B0"); q.inputs[1].default_value = 1.35 if DARK else .92 if tint else 1; e.node_tree.links.new(q.outputs[0], o.inputs[0])
+        mesh("lamp", [(-60, -60, -.24), (60, -60, -.24), (60, 60, -.24), (-60, 60, -.24)], [(0, 1, 2, 3)], e)
+    if DARK: world("#FFFFFF", .52); area((-20, 34, 30), (-2, 8, 0), 40, 9000, (.94, .97, 1)); area((26, -34, 26), (4, -14, 0), 24, 2600, (.55, .72, 1))
+    else: world("#FFFFFF", .82); area((-20, 34, 30), (-2, 8, 0), 40, 5200); area((26, -34, 26), (4, -14, 0), 24, 900, (.86, .92, 1))
+    camera((0, 0, 60), (0, 0, 0)); S.camera.rotation_euler = (0, 0, 0); S.camera.data.type = "ORTHO"; S.camera.data.ortho_scale = 40
+for _t in ("red", "copper", "gold", "green", "teal", "blue", "violet"): globals()["plaat" + _t] = lambda t=_t: plaat(t)
 globals()[SCENE](); bpy.ops.render.render(write_still=True)

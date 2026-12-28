@@ -2,7 +2,8 @@
 #include "ontleed.h"
 #include <string.h>
 #include <stdlib.h>
-static void toon(Lading *l) { g_print("%u items, more: %s, name: %s, channel: %s, date: %s, seen: %s, followers: %s, text: %.40s\n", l->items->len, l->token ? "yes" : "no", l->naam, l->kanaalid, l->datum, l->gezien, l->volgers, l->tekst ? l->tekst : "-");
+static void reacties(GPtrArray *a) { for (guint i = 0; i < a->len; i++) { Reactie *r = a->pdata[i]; g_print("  # %s%s%s | %s | %s | %s | answers: %s %s\n", r->naam, r->maker ? " (maker)" : "", r->vast ? " (pinned)" : "", r->tijd, r->duimen, r->tekst, r->token ? "yes" : "no", r->meer); } }
+static void toon(Lading *l) { g_print("comments: %u (%s), more: %s\n", l->reacties->len, l->aantal, l->reactietoken ? "yes" : "no"); reacties(l->reacties); g_print("%u items, more: %s, name: %s, channel: %s, date: %s, seen: %s, followers: %s, text: %.40s\n", l->items->len, l->token ? "yes" : "no", l->naam, l->kanaalid, l->datum, l->gezien, l->volgers, l->tekst ? l->tekst : "-");
     for (guint i = 0; i < l->items->len; i++) { Item *x = l->items->pdata[i]; g_print("  %d %s | %s | %s (%s) | %s | %s%s | %.60s\n", x->soort, x->id, x->titel, x->kanaal, x->kanaalid, x->regel, x->duur, x->live ? " LIVE" : "", x->plaat ? x->plaat : ""); } }
 int main(int n, char **a)
 {

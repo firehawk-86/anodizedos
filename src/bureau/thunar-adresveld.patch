@@ -1,0 +1,13 @@
+AnodizedOS: the icon in the address field follows a change between light and dark.
+--- a/thunar/thunar-path-entry.c
++++ b/thunar/thunar-path-entry.c
+@@ -777,6 +777,9 @@
+     {
+       icon_theme = gtk_icon_theme_get_for_screen (gtk_widget_get_screen (GTK_WIDGET (path_entry)));
+       path_entry->icon_factory = thunar_icon_factory_get_for_icon_theme (icon_theme);
++
++      /* AnodizedOS: the icon is a picture made once; make it again for another icon theme, or a white one stays on a white field */
++      g_signal_connect_object (G_OBJECT (icon_theme), "changed", G_CALLBACK (thunar_path_entry_update_icon), path_entry, G_CONNECT_SWAPPED | G_CONNECT_AFTER);
+     }
+ 
+   gtk_widget_style_get (GTK_WIDGET (path_entry), "icon-size", &icon_size, NULL);

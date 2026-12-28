@@ -1,9 +1,9 @@
 [Unit]
 Description=How busy the video card is, for the meter in the bar
-# only ATI cards up to the X1950 tell it this way; on any other card the program stops at once
-# NVIDIA up to the GeForce 7 is in the program too, but not switched on here before it has been tried on a real card (src/widgets/gpudruk.c)
+# ATI cards up to the X1950 and NVIDIA up to the GeForce 7 tell it this way; on any other card the program stops at once
 ConditionArchitecture=ppc64
-ConditionPathExists=/sys/bus/pci/drivers/radeon
+ConditionPathExists=|/sys/bus/pci/drivers/radeon
+ConditionPathExists=|/sys/bus/pci/drivers/nouveau
 After=anodizedos-gpu.service display-manager.service
 
 [Service]

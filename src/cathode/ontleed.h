@@ -11,7 +11,9 @@ typedef struct {
     gboolean live; gint64 datum; double pos, totaal;     /* where the owner stopped looking, seconds */
     GdkPixbuf *beeld; int beeldstaat; cairo_surface_t *kaart; int kaartbreed;   /* used by raster.c only */
 } Item;
+typedef struct Reactie { char *id, *naam, *tijd, *tekst, *duimen, *token, *meer; gboolean maker, vast, bezig; GPtrArray *onder; } Reactie;   /* token: asks for the answers below it, meer: YouTube's words for that ("185 replies") */
 typedef struct {
+    GPtrArray *reacties; char *reactietoken, *aantal;    /* comments; the token asks for the first or the next ones */
     GPtrArray *items; char *token;                       /* token: asks for the next part */
     char *naam, *kanaal, *kanaalid, *datum, *gezien, *tekst, *volgers;   /* about the film or the channel itself */
 } Lading;

@@ -1,9 +1,15 @@
 #!/usr/bin/python3
-"""AnodizedOS installer window: language, disk, you, confirm, copy. One question per page."""
+"""AnodizedOS installer window. Language, disk, erase; from then on it copies, and meanwhile you answer the rest: keyboard, look, account. One question per page.
+On the left the perforated plate of the G5 (plaat.py), with a picture for every question; while you wait it tells about the G5 (weetjes.py)."""
 import datetime, gettext, gi, grp, json, os, pwd, re, subprocess, sys, threading, time, unicodedata; sys.path.insert(0, "/usr/share/anodizedos")
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk, Gdk, GLib, Pango
-I = "/usr/local/sbin/anodizedos-install"; esc = GLib.markup_escape_text; CSS = b".uit,.uit text{font-family:monospace;font-size:12px}.big{font-size:22px;font-weight:700}.sub{opacity:.7}.lang{padding:12px 30px;font-size:15px}.disk{padding:12px;border-radius:10px}.warn{color:#ff453a}"
+import plaat as P, weetjes
+I = "/usr/local/sbin/anodizedos-install"; esc = GLib.markup_escape_text
+CSS = b""".uit,.uit text{font-family:monospace;font-size:12px}
+.titel{font-size:27px;font-weight:700;letter-spacing:-.4px} .sub{opacity:.72;font-size:14px} .klein{opacity:.72} .tekst{font-size:17px} .groot{font-size:31px;font-weight:700;letter-spacing:-.6px}
+.rij{padding:11px 14px} .lijst,.lijst list{border-radius:10px} .warn{color:#d02f38} .donker .warn{color:#ff6961}
+.pijl{padding:4px 11px;min-height:22px}"""
 FS = {"hfsplus": "Mac OS X", "hfs": "Mac OS", "affs": "MorphOS", "sfs": "MorphOS", "ext4": "Linux", "ext3": "Linux", "ntfs": "Windows", "vfat": "FAT", "apfs": "macOS"}
 TALEN = [l.strip().split("|") for l in open("/usr/share/anodizedos/talen") if "|" in l]
 KEYS = [("us", "English (US)"), ("us:intl", "English (US, international)"), ("gb:mac", "English (UK, Mac)"), ("gb", "English (UK)"), ("nl", "Nederlands"), ("nl:mac", "Nederlands (Mac)"), ("be", "België"), ("de:mac", "Deutsch (Mac)"), ("de", "Deutsch"), ("fr:mac", "Français (Mac)"), ("fr", "Français"), ("es", "Español"), ("it:mac", "Italiano (Mac)"), ("it", "Italiano"), ("pt", "Português"), ("br", "Português (Brasil)"), ("pl", "Polski"), ("se", "Svenska"), ("dk", "Dansk"), ("no", "Norsk"), ("fi", "Suomi"), ("cz", "Čeština"), ("ch", "Schweiz"), ("ch:fr", "Suisse")]
@@ -29,33 +35,60 @@ def plaatsen(code):
     return sorted(uit, key=lambda x: kaal(x[1]))
 class W(Gtk.Window):
     def __init__(s):
-        super().__init__(title="AnodizedOS", window_position=Gtk.WindowPosition.CENTER, icon_name="anodizedos", resizable=False); s.set_default_size(640, 500); s.busy = False; s.connect("delete-event", lambda *_: s.busy or Gtk.main_quit())
+        super().__init__(title="AnodizedOS", window_position=Gtk.WindowPosition.CENTER, icon_name="anodizedos", resizable=False); s.busy = False; s.connect("delete-event", lambda *_: s.busy or Gtk.main_quit())
         p = Gtk.CssProvider(); p.load_from_data(CSS); Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), p, 600)
-        s.code = next((c for c in (sys.argv[1:2] + [os.environ.get("LANG", "")]) if c in dict(TALEN)), "en_US.UTF-8"); s.en = not s.code.startswith("nl"); s.zones = []; s.key = s.zone = None; s.eigen = set(); s.mode = "auto"; s.st = Gtk.Stack(transition_type=Gtk.StackTransitionType.NONE); s.add(s.st); s.disk = None; (s.region if len(sys.argv) > 1 else s.welcome)(); s.show_all()
+        s.code = next((c for c in (sys.argv[1:2] + [os.environ.get("LANG", "")]) if c in dict(TALEN)), "en_US.UTF-8"); s.en = not s.code.startswith("nl"); s.key = s.zone = None; s.eigen = set(); s.mode = "auto"; s.disk = s.wek = s.p = None; s.klaar = s.wacht = False; s.uit = Gtk.TextBuffer()
+        # left the plate; right the page, and below it the progress as soon as there is any
+        h = Gtk.Box(); s.add(h); s.plaat = P.Plaat(); h.pack_start(s.plaat, False, False, 0); v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL); v.set_size_request(592, P.H); h.pack_start(v, True, True, 0); s.st = Gtk.Stack(transition_type=Gtk.StackTransitionType.NONE); v.pack_start(s.st, True, True, 0)
+        s.voet = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=7, margin_start=36, margin_end=36, margin_bottom=20, no_show_all=True); s.strook = P.Strook(57); s.strook.show(); s.lab = Gtk.Label(xalign=0); s.lab.get_style_context().add_class("klein"); s.lab.show(); s.voet.pack_start(s.strook, False, False, 0); s.voet.pack_start(s.lab, False, False, 0); v.pack_end(s.voet, False, False, 0)
+        g = Gtk.Settings.get_default(); g.connect("notify::gtk-theme-name", lambda *_: s.licht()); s.licht(); (s.disks if len(sys.argv) > 1 else s.welcome)(); s.show_all()
+    def licht(s):
+        """the plate and the progress follow the look"""
+        d = "dark" in (Gtk.Settings.get_default().get_property("gtk-theme-name") or "").lower(); s.strook.donker = d; s.strook.queue_draw(); s.plaat.toon(donker=d); c = s.get_style_context(); (c.add_class if d else c.remove_class)("donker")
     def t(s, nl, en): return en if s.en else nl
-    def page(s, name, icon, title, sub, nxt=None, back=None, danger=False):
-        v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin=28); o = s.st.get_child_by_name(name)
+    def page(s, name, title, sub, plaat, nxt=None, back=None, danger=False):
+        if getattr(s, "wk", 0): GLib.source_remove(s.wk); s.wk = 0   # the facts stop when another page comes
+        v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin_start=36, margin_end=36, margin_top=34, margin_bottom=24); o = s.st.get_child_by_name(name)
         if o: s.st.remove(o)
-        if icon: i = Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.DIALOG); i.set_pixel_size(96 if name != "welcome" else 144); v.pack_start(i, False, False, 4)
-        for x, c in ((title, "big"), (sub, "sub")):
-            if x: l = Gtk.Label(wrap=True, max_width_chars=62, justify=Gtk.Justification.CENTER); l.set_markup(x); l.get_style_context().add_class(c); v.pack_start(l, False, False, 2)
-        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin_top=10); v.pack_start(body, True, True, 0); b = Gtk.Box(spacing=8); v.pack_end(b, False, False, 0); s.next = None
-        if back: k = Gtk.Button(label=s.t("Terug", "Back")); k.connect("clicked", lambda *_: back()); b.pack_start(k, False, False, 0)
+        plaat and s.plaat.toon(*plaat)
+        for x, c in ((title, "titel"), (sub, "sub")):
+            if x: l = Gtk.Label(wrap=True, max_width_chars=54, xalign=0); l.set_markup(x); l.get_style_context().add_class(c); v.pack_start(l, False, False, 0)
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin_top=12); v.pack_start(body, True, True, 0); b = Gtk.Box(spacing=8, margin_top=8); s.next = None
+        if back: k = Gtk.Button(label=s.t("Terug", "Back")); k.connect("clicked", lambda *_: back()); b.pack_start(k, False, False, 0); s.terug = k
         if nxt: s.next = Gtk.Button(label=nxt[0]); s.next.connect("clicked", lambda *_: nxt[1]()); s.next.get_style_context().add_class("destructive-action" if danger else "suggested-action"); s.next.set_can_default(True); b.pack_end(s.next, False, False, 0)
+        if back or nxt: v.pack_end(b, False, False, 0)
         s.st.add_named(v, name); v.show_all(); s.st.set_visible_child_name(name); return body
+    def lijst(s, b, lb, hoog=None):
+        sw = Gtk.ScrolledWindow(shadow_type=Gtk.ShadowType.IN, hscrollbar_policy=Gtk.PolicyType.NEVER); sw.get_style_context().add_class("lijst"); sw.add(lb); b.pack_start(sw, True, True, 0); return sw
     def welcome(s):
-        b = s.page("welcome", None, s.t("Kies je taal", "Choose your language"), s.t("AnodizedOS en de meeste programma's gebruiken deze taal.", "AnodizedOS and most programs will use this language."), (s.t("Volgende", "Next"), s.region)); lb = Gtk.ListBox(); sw = Gtk.ScrolledWindow(shadow_type=Gtk.ShadowType.IN); sw.add(lb); b.pack_start(sw, True, True, 0)
-        for c, n in TALEN: l = Gtk.Label(label=n, xalign=0); l.get_style_context().add_class("disk"); lb.add(l)
+        b = s.page("welcome", s.t("Kies je taal", "Choose your language"), s.t("AnodizedOS en de meeste programma's gebruiken deze taal.", "AnodizedOS and most programs will use this language."), (P.letter_a(), "blauw"), (s.t("Volgende", "Next"), s.disks)); lb = Gtk.ListBox(); s.lijst(b, lb)
+        for c, n in TALEN: l = Gtk.Label(label=n, xalign=0); l.get_style_context().add_class("rij"); lb.add(l)
         i = next((k for k, (c, n) in enumerate(TALEN) if c == s.code), 0); lb.show_all(); lb.select_row(lb.get_row_at_index(i))
         def sel(_, r):
             if not r: return
             s.code = TALEN[r.get_index()][0]; en = not s.code.startswith("nl")
             if en != s.en: s.en = en; GLib.idle_add(s.welcome)
-        lb.connect("row-selected", sel); lb.connect("row-activated", lambda *_: s.region()); GLib.idle_add(lambda: (lb.get_row_at_index(i).grab_focus(), False)[1])
+        lb.set_activate_on_single_click(False); lb.connect("row-selected", sel); lb.connect("row-activated", lambda *_: s.disks()); GLib.idle_add(lambda: (lb.get_row_at_index(i).grab_focus(), False)[1])
+    def rij(s, d):
+        h = Gtk.Box(spacing=14); h.get_style_context().add_class("rij"); i = Gtk.Image.new_from_icon_name("drive-harddisk-usb" if d["tran"] == "usb" else "drive-harddisk", Gtk.IconSize.DIALOG); i.set_pixel_size(48); h.pack_start(i, False, False, 0); l = Gtk.Label(xalign=0, wrap=True)
+        now = s.t("Nu erop: ", "Contains: ") + ", ".join(FS_name(p) for p in d["parts"]) if d["parts"] else s.t("Leeg", "Empty"); l.set_markup(f"<b>{esc(d['model'])}</b>\n{d['size']/1e9:.0f} GB\n<small>{esc(now)}</small>"); h.pack_start(l, True, True, 0); return h
+    def disks(s):
+        b = s.page("disk", s.t("Waar mag AnodizedOS op?", "Where should AnodizedOS go?"), s.t("AnodizedOS krijgt een hele schijf. Kies er een die leeg mag worden.", "AnodizedOS uses a whole disk. Pick one that may be emptied."), (P.schijf(), "blauw"), (s.t("Volgende", "Next"), s.confirm), s.welcome)
+        s.ds = json.loads(subprocess.run([I, "--list"], capture_output=True, text=True).stdout or "[]"); lb = Gtk.ListBox(); s.lijst(b, lb); s.next.set_sensitive(False); [lb.add(s.rij(d)) for d in s.ds]
+        if not s.ds: b.pack_start(Gtk.Label(label=s.t("Geen geschikte schijf gevonden (minimaal 14 GB).", "No suitable disk found (at least 14 GB)."), xalign=0), False, False, 0)
+        def sel(_, r): s.disk = s.ds[r.get_index()] if r else None; s.next.set_sensitive(bool(r))
+        lb.set_activate_on_single_click(False); lb.connect("row-selected", sel); lb.connect("row-activated", lambda *_: s.confirm());   # one click only chooses: the next page has the red button in the place of "Next"
+        b.show_all(); k = s.terug; GLib.idle_add(lambda: (k.grab_focus(), lb.unselect_all(), False)[2])   # a list that gets the focus by itself chooses its first line: here somebody has to do that
+    def confirm(s):
+        d = s.disk; b = s.page("confirm", s.t("Deze schijf wissen?", "Erase this disk?"), s.t("Alles wat erop staat verdwijnt. Dit kan niet ongedaan worden gemaakt.", "Everything on it will be gone. This cannot be undone."), (P.schijf(), "rood"), (s.t("Wis en installeer", "Erase and Install"), s.work), s.disks, True)
+        n = s.next; n.set_sensitive(False); GLib.timeout_add(1500, lambda: n.set_sensitive(True))   # it takes the place of "Next": a double click there must never erase a disk
+        f = Gtk.Frame(); f.get_style_context().add_class("lijst"); f.add(s.rij(d)); b.pack_start(f, False, False, 0)
+        if d["parts"]: l = Gtk.Label(wrap=True, max_width_chars=56, xalign=0); l.set_markup(s.t("Hier gaat verloren: ", "This will be lost: ") + "<b>" + esc(", ".join(FS_name(p) for p in d["parts"])) + "</b>"); l.get_style_context().add_class("warn"); b.pack_start(l, False, False, 4)
+        l = Gtk.Label(wrap=True, max_width_chars=56, xalign=0, label=s.t("Andere schijven blijven zoals ze zijn.\n\nHet kopiëren begint meteen. Intussen beantwoord je de laatste vragen: toetsenbord, tijdzone, licht of donker, en je account.", "Other disks stay as they are.\n\nCopying starts right away. Meanwhile you answer the last questions: keyboard, time zone, light or dark, and your account.")); l.get_style_context().add_class("klein"); b.pack_start(l, False, False, 4); b.show_all()
     def region(s):
         if "toets" not in s.eigen: s.key = TOETS.get(s.code[:5], "us")   # follow the language until somebody chooses
         if "zone" not in s.eigen: s.zone = tijdzone(s.code)
-        b = s.page("region", None, s.t("Toetsenbord en tijdzone", "Keyboard and time zone"), None, (s.t("Volgende", "Next"), s.look), s.welcome); g = Gtk.Grid(row_spacing=10, column_spacing=12, halign=Gtk.Align.CENTER); b.pack_start(g, True, True, 0); c = Gtk.ComboBoxText()
+        b = s.page("region", s.t("Toetsenbord en tijdzone", "Keyboard and time zone"), None, (P.klok(), "blauw"), (s.t("Volgende", "Next"), s.look)); g = Gtk.Grid(row_spacing=9, column_spacing=14); b.pack_start(g, True, True, 0); c = Gtk.ComboBoxText(hexpand=True)
         for k, n in KEYS: c.append(k, n)
         c.set_active_id(s.key); t = Gtk.Entry(placeholder_text=s.t("Typ hier om je toetsen te testen", "Type here to test your keys"))
         def key(*a):
@@ -63,16 +96,17 @@ class W(Gtk.Window):
             s.key = c.get_active_id(); k = (s.key + ":").split(":"); subprocess.run(["setxkbmap", "-layout", k[0], "-variant", k[1]])
         # more than 400 places: a list to search in, by place or by country (on the real G5 the long menu was hopeless, 2026-12-27)
         m = Gtk.ListStore(str, str, str); [m.append(x) for x in plaatsen(s.code)]; f = m.filter_new(); q = Gtk.SearchEntry(placeholder_text=s.t("Zoek je land of een grote stad", "Search your country or a large city")); v = Gtk.TreeView(model=f, headers_visible=False, enable_search=False); v.append_column(Gtk.TreeViewColumn("", Gtk.CellRendererText(ellipsize=Pango.EllipsizeMode.END, ypad=4, xpad=6), markup=1))
-        sw = Gtk.ScrolledWindow(shadow_type=Gtk.ShadowType.IN, hscrollbar_policy=Gtk.PolicyType.NEVER, min_content_height=140, vexpand=True); sw.add(v); sw.set_size_request(400, -1); nu = Gtk.Label(xalign=0); nu.get_style_context().add_class("sub"); sel = v.get_selection(); bezig = [False]; vast = [s.zone]
+        sw = Gtk.ScrolledWindow(shadow_type=Gtk.ShadowType.IN, hscrollbar_policy=Gtk.PolicyType.NEVER, min_content_height=120, vexpand=True); sw.get_style_context().add_class("lijst"); sw.add(v); nu = Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.END); nu.get_style_context().add_class("klein"); sel = v.get_selection(); bezig = [False]; vast = [s.zone]
         f.set_visible_func(lambda mm, it, _: all(" " + w in mm[it][2] for w in kaal(q.get_text()).split()))
         def klok():
             n = next((r[1].split("  <small>")[0] for r in m if r[0] == s.zone), s.zone)
             try: u = subprocess.run(["date", "+%H:%M"], env={"TZ": s.zone, "PATH": "/usr/bin:/bin"}, capture_output=True, text=True).stdout.strip()
             except OSError: u = ""
+            if len(f) and re.fullmatch(r"\d\d:\d\d", u) and s.st.get_visible_child_name() == "region": s.plaat.toon(P.klok(int(u[:2]), int(u[3:])))   # the clock on the plate shows the time in that place
             nu.set_markup(s.t("Gekozen: ", "Chosen: ") + n + (s.t(", daar is het nu ", ", where it is now ") + u if u else "") if len(f) else s.t("Niet gevonden. Probeer je land, of de hoofdstad.", "Not found. Try your country, or its capital."))
         def wijs():   # the line of the chosen place, or the first one that is left
             if not len(f): s.zone = vast[0]   # nothing found: not the place that happened to fit the first letters
-            s.next.set_sensitive(len(f) > 0); bezig[0] = True; p = next((r.path for r in f if r[0] == s.zone), None)
+            verder.set_sensitive(len(f) > 0); bezig[0] = True; p = next((r.path for r in f if r[0] == s.zone), None)
             if p is None and len(f) and q.get_text().strip(): p = Gtk.TreePath.new_first(); s.zone = f[p][0]; s.eigen.add("zone")
             if p is not None: sel.select_path(p); v.scroll_to_cell(p, None, True, .4, 0)
             bezig[0] = False; klok(); return False
@@ -82,88 +116,99 @@ class W(Gtk.Window):
             if it and not bezig[0]: s.eigen.add("zone"); s.zone = vast[0] = mm[it][0]; klok()
         def pijl(_, e):
             if e.keyval in (Gdk.KEY_Down, Gdk.KEY_KP_Down) and len(f): v.grab_focus(); return True
-        key(); c.connect("changed", key); q.connect("changed", zoek); q.connect("activate", lambda *_: s.next.grab_focus()); q.connect("key-press-event", pijl); sel.connect("changed", kies); v.connect("row-activated", lambda *_: s.look())
-        for y, (n, e) in enumerate(((s.t("Toetsenbord", "Keyboard"), c), ("", t), (s.t("Tijdzone", "Time zone"), q), ("", sw), ("", nu))): g.attach(Gtk.Label(label=n, xalign=1), 0, y, 1, 1); g.attach(e, 1, y, 1, 1)
+        def typ(_, e):   # typing in the list goes on in the search field
+            x = chr(Gdk.keyval_to_unicode(e.keyval) or 0)
+            if x.isalnum() and not e.state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.MOD1_MASK): q.grab_focus(); q.set_text(q.get_text() + x); q.set_position(-1); return True
+        verder = s.next; key(); c.connect("changed", key); q.connect("changed", zoek); q.connect("activate", lambda *_: verder.grab_focus()); q.connect("key-press-event", pijl); v.connect("key-press-event", typ); sel.connect("changed", kies); v.connect("row-activated", lambda *_: s.look())
+        for y, (n, e) in enumerate(((s.t("Toetsenbord", "Keyboard"), c), ("", t), (s.t("Tijdzone", "Time zone"), q), ("", sw), ("", nu))): g.attach(Gtk.Label(label=n, xalign=0), 0, y, 1, 1); g.attach(e, 1, y, 1, 1)
         b.show_all(); GLib.idle_add(wijs)
     def look(s):
         """light, dark or by the clock; the window itself shows the choice at once"""
         from voorbeeld import preview
-        b = s.page("look", None, s.t("Licht of donker?", "Light or dark?"), s.t("Je kunt dit later altijd veranderen, met de knop in de balk.", "You can always change this later, with the button in the bar."), (s.t("Volgende", "Next"), s.disks), s.region); row = Gtk.Box(spacing=18, halign=Gtk.Align.CENTER, margin_top=18); b.pack_start(row, False, False, 0); grp = None
+        F = {"licht": P.zon, "donker": P.maan, "auto": P.dagnacht}; b = s.page("look", s.t("Licht of donker?", "Light or dark?"), s.t("Je kunt dit later altijd veranderen, met de knop in de balk.", "You can always change this later, with the button in the bar."), (F[s.mode](), "goud"), (s.t("Volgende", "Next"), s.you), s.region); row = Gtk.Box(spacing=17, margin_top=18); b.pack_start(row, False, False, 0); grp = None
         for k, n in (("licht", s.t("Licht", "Light")), ("donker", s.t("Donker", "Dark")), ("auto", s.t("Automatisch", "Auto"))):
-            v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8); r = Gtk.RadioButton.new_with_label_from_widget(grp, n); grp = grp or r; r.set_halign(Gtk.Align.CENTER); e = Gtk.EventBox(); e.add(preview(k)); e.connect("button-press-event", lambda w, ev, r=r: r.set_active(True)); v.pack_start(e, False, False, 0); v.pack_start(r, False, False, 0); row.pack_start(v, False, False, 0)
+            v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8); r = Gtk.RadioButton.new_with_label_from_widget(grp, n); grp = grp or r; r.set_halign(Gtk.Align.CENTER); e = Gtk.EventBox(); e.add(preview(k, 162, 102)); e.connect("button-press-event", lambda w, ev, r=r: r.set_active(True)); v.pack_start(e, False, False, 0); v.pack_start(r, False, False, 0); row.pack_start(v, False, False, 0)
             if k == s.mode: r.set_active(True)
-            r.connect("toggled", lambda r, k=k: r.get_active() and s.show_look(k))
-        l = Gtk.Label(label=s.t("Automatisch: overdag licht, tussen 19 en 7 uur donker.", "Auto: light during the day, dark between 7 pm and 7 am.")); l.get_style_context().add_class("sub"); b.pack_start(l, False, False, 10); b.show_all()
+            r.connect("toggled", lambda r, k=k: r.get_active() and (s.plaat.toon(F[k]()), s.show_look(k)))
+        l = Gtk.Label(label=s.t("Automatisch: overdag licht, tussen 19 en 7 uur donker.", "Auto: light during the day, dark between 7 pm and 7 am."), xalign=0); l.get_style_context().add_class("klein"); b.pack_start(l, False, False, 10); b.show_all()
     def show_look(s, k):
         s.mode = k; u = os.environ.get("PKEXEC_UID", ""); g = Gtk.Settings.get_default(); d = k == "donker" or k == "auto" and not 7 <= time.localtime().tm_hour < 19
         g.set_property("gtk-theme-name", "WhiteSur-" + ("Dark" if d else "Light")); g.set_property("gtk-icon-theme-name", "AnodizedOS-" + ("dark" if d else "light"))
         # and the live desktop around it, as the user it belongs to
         if u.isdigit() and u != "0": subprocess.Popen(["setpriv", "--reuid", u, "--regid", u, "--init-groups", "env", "HOME=" + pwd.getpwuid(int(u)).pw_dir, "DISPLAY=" + os.environ.get("DISPLAY", ":0"), f"XDG_RUNTIME_DIR=/run/user/{u}", f"DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{u}/bus", "/usr/local/bin/anodizedos-uiterlijk", k])
-    def disks(s):
-        b = s.page("disk", None, s.t("Waar mag AnodizedOS op?", "Where should AnodizedOS go?"), s.t("AnodizedOS krijgt een hele schijf. Kies er een die leeg mag worden.", "AnodizedOS uses a whole disk. Pick one that may be emptied."), (s.t("Volgende", "Next"), s.you), s.look)
-        s.ds = json.loads(subprocess.run([I, "--list"], capture_output=True, text=True).stdout or "[]"); lb = Gtk.ListBox(); sw = Gtk.ScrolledWindow(shadow_type=Gtk.ShadowType.IN); sw.add(lb); b.pack_start(sw, True, True, 0); s.next.set_sensitive(False)
-        for d in s.ds:
-            h = Gtk.Box(spacing=14); h.get_style_context().add_class("disk"); i = Gtk.Image.new_from_icon_name("drive-harddisk-usb" if d["tran"] == "usb" else "drive-harddisk", Gtk.IconSize.DIALOG); i.set_pixel_size(48); h.pack_start(i, False, False, 0); l = Gtk.Label(xalign=0, wrap=True)
-            now = s.t("Nu erop: ", "Contains: ") + ", ".join(FS_name(p) for p in d["parts"]) if d["parts"] else s.t("Leeg", "Empty"); l.set_markup(f"<b>{esc(d['model'])}</b>\n{d['size']/1e9:.0f} GB\n<small>{esc(now)}</small>"); h.pack_start(l, True, True, 0); lb.add(h)
-        if not s.ds: b.pack_start(Gtk.Label(label=s.t("Geen geschikte schijf gevonden (minimaal 14 GB).", "No suitable disk found (at least 14 GB).")), False, False, 0)
-        def sel(_, r): s.disk = s.ds[r.get_index()] if r else None; s.next.set_sensitive(bool(r))
-        lb.connect("row-selected", sel); lb.connect("row-activated", lambda *_: s.you()); lb.unselect_all(); b.show_all()
-    def you(s):
-        old = {k: e.get_text() for k, e in getattr(s, "e", {}).items()}
-        b = s.page("you", None, s.t("Wie gebruikt deze Mac?", "Who uses this Mac?"), s.t("Met deze naam en dit wachtwoord log je in.", "You log in with this name and password."), (s.t("Volgende", "Next"), s.confirm), s.disks); g = Gtk.Grid(row_spacing=10, column_spacing=12, halign=Gtk.Align.CENTER); b.pack_start(g, False, False, 8); s.e = {}; s.hint = Gtk.Label(); s.hint.get_style_context().add_class("sub")
+    def you(s, fout=""):
+        old = {k: e.get_text() for k, e in getattr(s, "e", {}).items()}; vink = [getattr(s, k).get_active() if hasattr(s, k) else a for k, a in (("auto", False), ("ssh", os.path.exists("/usr/share/anodizedos/authorized_keys")))]
+        b = s.page("you", s.t("Wie gebruikt deze Mac?", "Who uses this Mac?"), s.t("Met deze naam en dit wachtwoord log je in.", "You log in with this name and password."), (P.persoon(), "blauw"), (s.t("Klaar", "Finish"), s.antwoord), s.look); g = Gtk.Grid(row_spacing=9, column_spacing=14); b.pack_start(g, False, False, 0); s.e = {}; s.hint = Gtk.Label(xalign=0, wrap=True, max_width_chars=56); s.hint.get_style_context().add_class("klein")
         for y, (k, n, d) in enumerate((("fullname", s.t("Naam", "Name"), ""), ("user", s.t("Accountnaam", "Account name"), ""), ("pw", s.t("Wachtwoord", "Password"), ""), ("pw2", s.t("Nog een keer", "Again"), ""), ("host", s.t("Naam van de Mac", "Name of the Mac"), "powermac"))):
-            e = Gtk.Entry(text=old.get(k, d), width_chars=26, activates_default=True); e.set_visibility(not k.startswith("pw")); g.attach(Gtk.Label(label=n, xalign=1), 0, y, 1, 1); g.attach(e, 1, y, 1, 1); s.e[k] = e
-        s.auto = Gtk.CheckButton(label=s.t("Automatisch inloggen", "Log in automatically")); g.attach(s.auto, 1, 5, 1, 1); s.ssh = Gtk.CheckButton(label=s.t("Beheer op afstand toestaan (SSH)", "Allow remote login (SSH)"), active=os.path.exists("/usr/share/anodizedos/authorized_keys")); g.attach(s.ssh, 1, 6, 1, 1); b.pack_start(s.hint, False, False, 0)
+            e = Gtk.Entry(text=old.get(k, d), width_chars=28, activates_default=True); e.set_visibility(not k.startswith("pw")); g.attach(Gtk.Label(label=n, xalign=0), 0, y, 1, 1); g.attach(e, 1, y, 1, 1); s.e[k] = e
+        s.auto = Gtk.CheckButton(label=s.t("Automatisch inloggen", "Log in automatically"), active=vink[0]); g.attach(s.auto, 1, 5, 1, 1); s.ssh = Gtk.CheckButton(label=s.t("Beheer op afstand toestaan (SSH)", "Allow remote login (SSH)"), active=vink[1]); g.attach(s.ssh, 1, 6, 1, 1); b.pack_start(s.hint, False, False, 4)
         s.e["fullname"].connect("changed", lambda e: s.e["user"].set_text(re.sub(r"^[0-9]+|[^a-z0-9]", "", unicodedata.normalize("NFKD", e.get_text().strip().split(" ")[0].lower().translate({248: "o", 230: "ae", 223: "ss", 322: "l", 273: "d"})))))
         for e in s.e.values(): e.connect("changed", s.check)
-        s.check(); b.show_all(); s.next.grab_default(); s.e["fullname"].grab_focus()
+        s.check(); b.show_all(); s.next.grab_default(); s.e["fullname"].grab_focus(); fout and s.hint.set_text(fout)
     def check(s, *_):
         g = {k: e.get_text() for k, e in s.e.items()}; m = ""
         if g["user"] and not re.fullmatch(r"[a-z][a-z0-9_-]{0,30}", g["user"]): m = s.t("Accountnaam: alleen kleine letters en cijfers.", "Account name: small letters and digits only.")
         elif g["user"] in {x[0] for x in pwd.getpwall() + grp.getgrall() if not 1000 <= x[2] < 60000}: m = s.t("Deze accountnaam gebruikt het systeem zelf. Kies een andere.", "The system itself uses this account name. Choose another.")
         elif g["pw2"] and g["pw"] != g["pw2"]: m = s.t("De wachtwoorden zijn niet gelijk.", "The passwords do not match.")
-        elif not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]*", g["host"]): m = s.t("Naam van de Mac: alleen letters, cijfers en streepjes.", "Name of the Mac: letters, digits and dashes only.")
-        s.hint.set_text(m); s.next.set_sensitive(not m and bool(g["user"] and g["pw"] and g["pw2"]))
-    def confirm(s):
-        d = s.disk; n = f"<b>{esc(d['model'])}</b> ({d['size']/1e9:.0f} GB)"
-        b = s.page("confirm", "drive-harddisk", s.t("Schijf wissen en installeren?", "Erase the disk and install?"), s.t(f"Alles op {n} wordt gewist. Dit kan niet ongedaan worden gemaakt.", f"Everything on {n} will be erased. This cannot be undone."), (s.t("Wis en installeer", "Erase and Install"), s.work), s.you, True)
-        n = s.next; n.set_sensitive(False); GLib.timeout_add(1500, lambda: n.set_sensitive(True))   # it takes the place of "Next": a double click there must never erase a disk
-        if d["parts"]: l = Gtk.Label(wrap=True, max_width_chars=58); l.set_markup(s.t("Hier gaat verloren: ", "This will be lost: ") + "<b>" + esc(", ".join(FS_name(p) for p in d["parts"])) + "</b>"); l.get_style_context().add_class("warn"); b.pack_start(l, False, False, 0)
-        l = Gtk.Label(wrap=True, max_width_chars=58, justify=Gtk.Justification.CENTER); l.set_markup(s.t("Je logt straks in als ", "You will log in as ") + "<b>" + esc(s.e["user"].get_text()) + "</b>" + s.t(". Klopt de naam niet, ga dan terug.", ". Go back if that name is not right.")); b.pack_start(l, False, False, 0)   # a typing mistake in the name is hard to repair later (the owner, 2026-12-27)
-        l = Gtk.Label(); l.set_markup("<small>" + s.t("Andere schijven blijven zoals ze zijn. Het kopiëren duurt even; de balk laat zien hoe ver het is.", "Other disks stay as they are. Copying takes a while; the bar shows how far it is.") + "</small>"); l.get_style_context().add_class("sub"); b.pack_start(l, False, False, 0); b.show_all()
+        elif not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]{0,62}", g["host"]): m = s.t("Naam van de Mac: alleen letters, cijfers en streepjes.", "Name of the Mac: letters, digits and dashes only.")
+        ok = not m and bool(g["user"] and g["pw"] and g["pw2"]); s.next.set_sensitive(ok)
+        s.hint.set_markup(s.t("Je logt straks in als ", "You will log in as ") + "<b>" + esc(g["user"]) + "</b>." if ok else esc(m))   # a typing mistake in the name is hard to repair later (the owner, 2026-12-27)
+    def antwoord(s):
+        """the last question is answered: hand everything to the installer, which is copying or already waiting for it"""
+        g = {k: e.get_text() for k, e in s.e.items()}; s.klaar = True; s.wacht = False
+        try: s.p.stdin.write(json.dumps(dict(user=g["user"], fullname=g["fullname"].replace(":", " "), host=g["host"], password=g["pw"], lang=s.code, keymap=s.key, timezone=s.zone, look=s.mode, autologin=s.auto.get_active(), ssh=s.ssh.get_active())) + "\n"); s.p.stdin.flush()
+        except (OSError, ValueError): return   # it stopped just now; done() shows why
+        s.vertel()
     def wakker(s):
-        """no screensaver over the progress bar: a small helper, as the user of the desktop, asks for it and lets go when its input closes, so also when this window dies"""
+        """no screensaver over the progress: a small helper, as the user of the desktop, asks for it and lets go when its input closes, so also when this window dies"""
         u = os.environ.get("PKEXEC_UID", ""); s.wek = None
         if u.isdigit() and u != "0":
             s.wek = subprocess.Popen(["setpriv", "--reuid", u, "--regid", u, "--init-groups", "env", f"DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{u}/bus", "python3", "-c", "import sys; from gi.repository import Gio, GLib; n = 'org.xfce.ScreenSaver'; b = Gio.bus_get_sync(Gio.BusType.SESSION); b.call_sync(n, '/org/xfce/ScreenSaver', n, 'Inhibit', GLib.Variant('(ss)', ('AnodizedOS', 'installing')), None, 0, 20000, None); sys.stdin.read()"], stdin=subprocess.PIPE, stderr=subprocess.DEVNULL)
     def work(s):
-        s.busy = True; s.wakker(); b = s.page("work", "anodizedos", s.t("AnodizedOS wordt geïnstalleerd", "Installing AnodizedOS"), None); s.pb = Gtk.ProgressBar(margin_start=60, margin_end=60); s.lab = Gtk.Label(); s.lab.get_style_context().add_class("sub"); b.pack_start(s.pb, False, False, 10); b.pack_start(s.lab, False, False, 0); s.uit = Gtk.TextBuffer(); s.details(b)
-        g = {k: e.get_text() for k, e in s.e.items()}; a = [I, "--disk", s.disk["path"], "--id", s.disk.get("id", ""), "--user", g["user"], "--fullname", g["fullname"].replace(":", " "), "--host", g["host"], "--lang", s.code, "--keymap", s.key, "--timezone", s.zone, "--look", s.mode, "--password-stdin", "--yes"] + (["--autologin"] if s.auto.get_active() else []) + (["--ssh"] if s.ssh.get_active() else [])
-        def run():
-            err = ""; p = None
+        """start copying, and go on with the questions"""
+        s.busy = True; s.klaar = s.wacht = False; s.wakker(); s.uit.set_text(""); s.strook.zet(0); s.lab.set_text(""); s.voet.show(); s.p = None
+        try: s.p = subprocess.Popen([I, "--disk", s.disk["path"], "--id", s.disk.get("id", ""), "--lang", s.code, "--later", "--yes"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+        except OSError as e: return s.done(1, str(e))
+        def run(p):
+            err = ""
             try:
-                log = open("/var/log/anodizedos-install.log", "w"); p = subprocess.Popen(a, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace"); p.stdin.write(g["pw"] + "\n"); p.stdin.close()
-                for l in p.stdout:
-                    log.write(l); log.flush()
-                    GLib.idle_add(s.regel, l)
-                    if l.startswith(("FOUT", "ERROR")): err = l
-                    if l.startswith("@"): GLib.idle_add(s.tick, *l[1:].strip().split(" ", 1))
-            except OSError as e: err = err or str(e)   # never leave the window waiting for ever
-            GLib.idle_add(s.done, p.wait() if p else 1, err)
-        threading.Thread(target=run, daemon=True).start()
-    def details(s, b, open=False):
+                with open("/var/log/anodizedos-install.log", "w") as log:
+                    for l in p.stdout:
+                        log.write(l); log.flush(); GLib.idle_add(s.regel, l)
+                        if l.startswith(("FOUT", "ERROR")): err = l
+            except OSError as e: err = err or str(e); p.kill()   # never leave the window waiting for ever
+            GLib.idle_add(s.done, p.wait(), err)
+        threading.Thread(target=run, args=(s.p,), daemon=True).start(); s.region()
+    def regel(s, l):
+        if l.startswith("?"):
+            s.wacht = not s.klaar
+            if s.wacht: s.mist()
+        elif l.startswith("!"): m = l[1:].strip(); s.klaar = False; s.wacht = True; s.you(m[:1].upper() + m[1:] + "."); s.mist()
+        else:
+            if l.startswith("@"): n, x = l[1:].strip().split(" ", 1); s.tick(n, x); l = "\n" + x + "\n"
+            s.uit.insert(s.uit.get_end_iter(), l)
+    def mist(s): s.lab.set_text(s.t("Alles staat op de schijf. Alleen je antwoorden ontbreken nog.", "Everything is on the disk. Only your answers are missing."))
+    def tick(s, n, x):
+        s.strook.zet(int(n) / 100); s.strook.get_accessible().set_name(f"{n}%"); s.wacht or s.lab.set_text(f"{x}  {n}%")
+    def vertel(s):
+        """all questions answered: tell about the G5 until it is done. A new one every 12 seconds, or with the arrows"""
+        s.wt = weetjes.lijst(s.en); s.wi = -1; b = s.page("work", "", None, None); s.wtitel, s.wtekst = Gtk.Label(wrap=True, max_width_chars=22, xalign=0), Gtk.Label(wrap=True, max_width_chars=46, xalign=0, yalign=0); s.wtitel.get_style_context().add_class("groot"); s.wtekst.get_style_context().add_class("tekst")
+        b.set_spacing(12); b.set_margin_top(54); b.pack_start(s.wtitel, False, False, 0); b.pack_start(s.wtekst, False, False, 0); k = Gtk.Box(spacing=6); b.pack_end(k, False, False, 0); s.details(b, k)
+        for t, d, n in (("‹", -1, s.t("Vorige", "Previous")), ("›", 1, s.t("Volgende", "Next"))): p = Gtk.Button(label=t, tooltip_text=n); p.get_accessible().set_name(n); p.get_style_context().add_class("pijl"); p.connect("clicked", lambda _, d=d: s.weetje(d)); k.pack_start(p, False, False, 0)
+        b.show_all(); s.weetje(1)
+    def weetje(s, d):
+        s.wi = (s.wi + d) % len(s.wt); w = s.wt[s.wi] or weetjes.nu(s.en) or s.wt[0]; s.plaat.toon(w[0], w[1]); s.wtitel.set_text(w[2]); s.wtekst.set_text(w[3]); getattr(s, "wk", 0) and GLib.source_remove(s.wk); s.wk = GLib.timeout_add(12000, lambda: (setattr(s, "wk", 0), s.weetje(1), False)[2])
+    def details(s, b, rij, open=False):
         """a button with a terminal: what the installer is doing, line by line (the same text as the log; passwords are never in it)"""
-        k = Gtk.ToggleButton(halign=Gtk.Align.CENTER, margin_top=6); h = Gtk.Box(spacing=8); h.pack_start(Gtk.Image.new_from_icon_name("utilities-terminal", Gtk.IconSize.BUTTON), False, False, 0); h.pack_start(Gtk.Label(label=s.t("Details", "Details")), False, False, 0); k.add(h)
+        k = Gtk.ToggleButton(); h = Gtk.Box(spacing=8); h.pack_start(Gtk.Image.new_from_icon_name("utilities-terminal", Gtk.IconSize.BUTTON), False, False, 0); h.pack_start(Gtk.Label(label=s.t("Details", "Details")), False, False, 0); k.add(h)
         v = Gtk.TextView(buffer=s.uit, editable=False, cursor_visible=False, monospace=True, wrap_mode=Gtk.WrapMode.CHAR, left_margin=8, right_margin=8, top_margin=6, bottom_margin=6); v.get_style_context().add_class("uit"); sw = Gtk.ScrolledWindow(shadow_type=Gtk.ShadowType.IN, min_content_height=150); sw.add(v); sw.show_all(); sw.set_no_show_all(True); sw.hide()
         v.connect("size-allocate", lambda *_: (lambda a: a.set_value(a.get_upper() - a.get_page_size()))(sw.get_vadjustment()))   # stay at the last line
-        k.connect("toggled", lambda t: sw.set_visible(t.get_active())); b.pack_start(k, False, False, 0); b.pack_start(sw, True, True, 0); b.show_all(); k.set_active(open)
-    def regel(s, l): s.uit.insert(s.uit.get_end_iter(), "\n" + l[1:].split(" ", 1)[-1] if l.startswith("@") else l)
-    def tick(s, n, x): s.pb.set_fraction(int(n) / 100); s.lab.set_text(f"{x} ({n}%)")
+        k.connect("toggled", lambda t: sw.set_visible(t.get_active())); (rij.pack_start if open else rij.pack_end)(k, False, False, 0); b.pack_end(sw, True, True, 0); b.show_all(); k.set_active(open)
     def done(s, rc, err):
-        s.busy = False
+        s.busy = False; s.voet.hide()
         if s.wek: s.wek.stdin.close(); GLib.timeout_add(2000, lambda w=s.wek: w.poll() is None)   # the screensaver may come again; collect the helper
-        if rc: s.details(s.page("end", "dialog-error", s.t("Het is niet gelukt", "It did not work"), esc(err or f"code {rc}") + "\n<small>/var/log/anodizedos-install.log</small>", (s.t("Opnieuw proberen", "Try Again"), s.disks)), True)
-        else: s.page("end", "anodizedos", s.t("Klaar!", "Done!"), s.t("AnodizedOS staat op je Mac. Haal de stick of dvd eruit zodra het scherm zwart wordt.\n<small>Start hij niet vanzelf? Houd bij het opstarten Option (⌥) ingedrukt en kies de schijf met AnodizedOS.</small>", "AnodizedOS is on your Mac. Remove the stick or DVD when the screen turns black.\n<small>Does it not start? Hold Option (⌥) while starting and pick the AnodizedOS disk.</small>"), (s.t("Herstart", "Restart"), lambda: subprocess.run(["systemctl", "reboot"])))
+        if rc: b = s.page("end", s.t("Het is niet gelukt", "It did not work"), esc(err.strip() or f"code {rc}") + "\n<small>/var/log/anodizedos-install.log</small>", (P.uitroep(), "rood"), (s.t("Opnieuw proberen", "Try Again"), s.disks)); k = Gtk.Box(); b.pack_end(k, False, False, 0); s.details(b, k, True)
+        else: s.page("end", s.t("Klaar!", "Done!"), s.t("AnodizedOS staat op je Mac.\n\nHaal de stick of dvd eruit zodra het scherm zwart wordt.\n\nStart hij niet vanzelf? Houd bij het opstarten Option (⌥) ingedrukt en kies de schijf met AnodizedOS.", "AnodizedOS is on your Mac.\n\nRemove the stick or DVD when the screen turns black.\n\nDoes it not start? Hold Option (⌥) while starting and pick the AnodizedOS disk."), (P.vink(), "groen"), (s.t("Herstart", "Restart"), lambda: subprocess.run(["systemctl", "reboot"])))
 def FS_name(p):
     w = p.split(" "); k = next((x for x in w if x in FS), None); return " ".join(FS[x] if x == k else x for x in w)
 W(); Gtk.main()

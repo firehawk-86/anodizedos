@@ -6,12 +6,17 @@ Documentation=man:lightdm(1)
 Wants=systemd-user-sessions.service
 Conflicts=plymouth-quit.service
 After=plymouth-quit.service
-OnFailure=plymouth-quit.service
+OnFailure=plymouth-quit.service getty@tty1.service
 
 [Service]
 ExecStartPre=-/bin/sh -c 'grep -qsE "^autologin-user=." /etc/lightdm/lightdm.conf /etc/lightdm/lightdm.conf.d/*.conf || exit 0; for i in $(seq 100); do [ -e /run/nologin ] || break; sleep .1; done'
+# take over the boot picture on tty1, or a screen of its own; the note in /run is gone again when the login screen has really stopped
+ExecStartPre=-/usr/local/sbin/anodizedos-x kies
 ExecStart=/usr/sbin/lightdm
+ExecStopPost=-/bin/rm -f /run/anodizedos-inlogscherm
 Restart=always
+# "direct": OnFailure (text login on tty1) only when it gives up, not between two tries, or the text login takes the screen away from the next try
+RestartMode=direct
 BusName=org.freedesktop.DisplayManager
 
 [Install]

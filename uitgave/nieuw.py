@@ -2,6 +2,7 @@
 """nieuw.py [--kort N]: is there anything newer than what is in our newest approved image (build/goed-*/stand.tsv, made by stand.sh)?
 Looks at kernel.org, Mozilla, ffmpeg.org, Debian Ports and Debian's security tracker; only downloads public lists, sends nothing about us.
 Result on the screen and in ~/.local/state/anodizedos/nieuw.json: "snel" goes out by mail through the Huisbewaker on the owner's PC, "later" is counted in its weekly overview.
+--lijst: also print every part that is newer at Debian.
 --kort N: do nothing when the last good look is less than N hours ago."""
 import functools, glob, json, lzma, os, re, subprocess, sys, time
 HIER = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); THUIS = os.path.expanduser("~"); C = THUIS + "/.cache/anodizedos-nieuw/"; S = THUIS + "/.local/state/anodizedos/nieuw.json"
@@ -64,10 +65,14 @@ def debian(wij, snel, later):
             p, v = f["Package"], f["Version"]; m = re.match(r"(\S+)(?: \((.*)\))?", f.get("Source", p)); sv = m[2] or kaal(v)
             if p not in nu or ouder(nu[p], v): nu[p] = v; bron[p] = sv
     if len(nu) < 50000: raise ValueError("Debian's list is not complete")
+    proef = []
     for p, v, s, sv, k in wij:   # what we built or copied ourselves has to follow by hand
         if k == "-" or p.startswith(("firefox", "linux-image", "anodizedos-")) or p not in nu or not ouder(kaal(v), kaal(nu[p])): continue
+        # Xfce with an odd second number (4.21) is a preview of the next one: nothing to hurry for, it comes with the finished one (4.22)
+        if (m := re.match(r"4\.(\d+)\.", kaal(nu[p]))) and int(m[1]) % 2 and v.startswith("4.") and re.match(r"xf|thunar|libxf|libthunar|exo|garcon|tumbler", s): proef.append(s); continue
         # a new build of the same source matters little; a new Mesa or FFmpeg needs our copy made again
         snel.setdefault("eigen-" + s, f"{s}: Debian heeft {kaal(nu[p])}, onze eigen bouw is {kaal(v)}")
+    if proef: later["xfce"] = f"Debian heeft al een voorproefje van de volgende Xfce; onze eigen bouw van {', '.join(sorted(set(proef)))} wacht op de echte"
     anders = [p for p, v, *_ in wij if p in nu and ouder(v, nu[p]) and "poweros" not in v and "anodizedos" not in v]
     lek = json.load(open(haal("lekken.json", "https://security-tracker.debian.org/tracker/data/json")))
     if len(lek) < 2000: raise ValueError("the security list is not complete")
@@ -83,6 +88,7 @@ def debian(wij, snel, later):
         else: licht.append(s)
     if licht: later["lekken"] = f"beveiligingsreparaties voor {len(licht)} minder dringende onderdelen: {', '.join(licht[:8])}{' en meer' if len(licht) > 8 else ''}"
     if wacht: later["wacht"] = f"reparaties die er wel zijn, maar via Debian nog niet voor onze programma's: {', '.join(wacht)}"
+    if '--lijst' in sys.argv: [print(f'{p}\t{v}\t{nu[p]}') for p, v, *_ in wij if p in anders]
     if anders: later["anders"] = f"{len(anders)} van de {len(wij)} onderdelen zijn bij Debian intussen nieuwer"
     return f"Debian van {datum[6:8]}-{datum[4:6]}-{datum[:4]}"
 

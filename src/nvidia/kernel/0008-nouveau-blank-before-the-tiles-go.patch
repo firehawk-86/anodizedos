@@ -1,0 +1,35 @@
+nouveau: blank the firmware's picture before its tiled region goes away (NV04 to NV4x)
+
+Open Firmware of the Power Mac G5 leaves a picture in a tiled region. nvkm_fb_init clears the regions, and
+the right half of the screen was stripes for a third of a second until the first mode was set (GeForce 6600 LE).
+
+--- a/drivers/gpu/drm/nouveau/nvkm/subdev/fb/base.c
++++ b/drivers/gpu/drm/nouveau/nvkm/subdev/fb/base.c
+@@ -30,6 +30,7 @@
+ #include <subdev/bios/M0203.h>
+ #include <engine/gr.h>
+ #include <engine/mpeg.h>
++#include <subdev/vga.h>
+ 
+ void
+ nvkm_fb_tile_fini(struct nvkm_fb *fb, int region, struct nvkm_fb_tile *tile)
+@@ -198,6 +199,19 @@
+ 			return ret;
+ 	}
+ 
++	/*
++	 * The picture of the firmware can lie in a tiled region (Power Mac G5). Taking the
++	 * region away makes stripes of it that stay until the first mode is set: blank the
++	 * screen first, setting a mode shows it again.
++	 */
++	if (fb->tile.regions && subdev->device->card_type <= NV_40) {
++		int heads = subdev->device->card_type == NV_40 ? 2 : 1;
++
++		for (i = 0; i < heads; i++)
++			nvkm_wrvgas(subdev->device, i, 0x01,
++				    nvkm_rdvgas(subdev->device, i, 0x01) | 0x20);
++	}
++
+ 	for (i = 0; i < fb->tile.regions; i++)
+ 		fb->func->tile.prog(fb, i, &fb->tile.region[i]);
+ 
