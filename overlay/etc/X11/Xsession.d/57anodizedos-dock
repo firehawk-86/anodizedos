@@ -1,3 +1,13 @@
-# The dock starts beside the bar and the wallpaper, as soon as the settings service (theme, icons) answers, not after the whole session: 4 s instead of 10.5 s on a G5.
-# /usr/local/bin/anodizedos-sessie still starts it when this did not. Sourced by Xsession with "set -e": nothing in here may fail the login.
-case "$DESKTOP_SESSION:$XDG_CURRENT_DESKTOP" in *[Xx][Ff][Cc][Ee]*) ( gdbus wait --session --timeout 25 org.xfce.SettingsDaemon; exec plank ) >/dev/null 2>&1 & ;; esac
+# 0. No login screen before this (the stick, or a Mac that logs in by itself)? Then the screen is black until xfdesktop is there: put the wallpaper on it now.
+# 1. Another look than last time (the hour of the day, or the first evening ever)? Set it before the desktop starts: wallpaper, bar and dock then come in the right one, instead of changing after some seconds.
+# 2. The dock starts beside the bar and the wallpaper, as soon as the settings service (theme, icons) answers, not after the whole session: 4 s instead of 10.5 s on a G5.
+# /usr/local/bin/anodizedos-sessie still does both when this did not. Sourced by Xsession with "set -e": nothing in here may fail the login.
+case "$DESKTOP_SESSION:$XDG_CURRENT_DESKTOP" in *[Xx][Ff][Cc][Ee]*)
+  timeout 20 anodizedos-uiterlijk doek >/dev/null 2>&1 &
+  (
+    c=${XDG_CONFIG_HOME:-$HOME/.config}/anodizedos; w=auto; a=licht; read -r w < "$c/uiterlijk" || :; read -r a < "$c/actief" || :
+    case $w in licht|donker) ;; *) h=$(date +%-H); w=donker; [ "$h" -ge 7 ] && [ "$h" -lt 19 ] && w=licht;; esac
+    [ "$w" = "$a" ] || timeout 8 anodizedos-uiterlijk bijwerken start
+  ) >/dev/null 2>&1 || :
+  ( gdbus wait --session --timeout 25 org.xfce.SettingsDaemon; exec plank ) >/dev/null 2>&1 & ;;
+esac

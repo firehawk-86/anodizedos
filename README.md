@@ -93,7 +93,8 @@ Debian runs on a G5, but is not tuned for one. These are our main changes, measu
 <summary><b>Kernel and graphics:</b> 3D on a card that Linux could not use</summary>
 
 - **3D on the Radeon X1900 for the Mac.** Apple's firmware never starts the 3D part of this card, and the card has no tables that Linux can read. Our kernel does the first. For the second we wrote a free video BIOS from AMD's public documents. Nothing is written to the card.
-- **Doom 3 runs** at 1920x1200: about 27 pictures a second while walking through the demo and 22 standing still, at high quality with shadows. At its first start the game picks *Ultra*, which is far too heavy for this card (9 to 14): choose *High Quality* in its settings. The 39 to 41 we gave here before was measured without shadows. In 1.1.27 some textures show coloured noise on Radeon cards; the repair is ready for the next version. *Programs and Updates* installs the game and fetches the free demo, or takes over the game you own.
+- **Doom 3 runs** at 1920x1200, at high quality with shadows: about 41 pictures a second while walking through the demo and 28 standing still, on my X1950 XT. The coloured noise that some textures had before 1.1.28 is gone. *Programs and Updates* installs the game and fetches the free demo, or takes over the game you own.
+- **A flashed X1950 XT gets all of its memory back** (since 1.1.28). A PC card with a Mac ROM ran with 256 MB; now it gets its 512 MB. The memory is tested at every start, and after a start that does not reach the desktop this is switched off. The settings come from AMD's public documents and our own measurements; nothing is written to the card. Tried on one card so far. The clocks stay at those of the Mac ROM (503 and 600 MHz): with the memory at the 900 MHz of the PC version my card sometimes hung.
 - **The fan of the X1900 follows the temperature** of the card, where it would otherwise run at full speed: about 2000 turns a minute at rest, 2900 after four minutes of 3D (58 °C).
 - *Safe graphics* has the right colours and is fast. Linux took these cards for a much older kind.
 - **Films without tearing on the GeForce 6600 LE**, also on the full screen: two repairs of ours, in the kernel and in the graphics driver. Since 1.0.26 the stripes at the start and at the login screen are gone too.
@@ -149,7 +150,7 @@ All changes and their patches: [BUILDING.md](BUILDING.md).
 
 | Graphics card | Status |
 |---|---|
-| Radeon X1900 for the Mac, or a PC card flashed as one | **Tested** on a flashed card, 3D works without extra files |
+| Radeon X1900 for the Mac, or a PC card flashed as one | **Tested** on a flashed X1950 XT, 3D works without extra files |
 | GeForce 6600 LE, Apple's own card for this Mac | **Tested**, 3D works, with repairs of our own |
 | Radeon 9600, 9800, X600, X800 | Not tested, the driver supports them |
 | GeForce 6600 | **Works**, 3D too, seen in the Quad |
@@ -158,7 +159,7 @@ All changes and their patches: [BUILDING.md](BUILDING.md).
 
 You need 2 GB of memory (4 GB or more is better) and, to install, a disk of at least 14 GB. Every model and card, one by one: [MODELS.md](MODELS.md).
 
-<sub>The system calls the tested card <i>Radeon X1950 XT</i>: that is the name of its number (1002:7244) in the public list.</sub>
+<sub>The tested card is a Sapphire Radeon X1950 XT for the PC (1002:7244) with a Mac ROM.</sub>
 
 ## Try it
 1. Download the stick image (`…-usb.img`) from [**Releases**](https://github.com/firehawk-86/anodizedos/releases) and check it: `sha256sum -c --ignore-missing SHA256SUMS`. (How to check that it really comes from us: [below](#check-the-signature).)
@@ -206,7 +207,8 @@ How it works inside: [uitgave/README.md](uitgave/README.md).
 - YouTube's website is heavy: 480p is the most the browser can do. Use *Cathode*, or the button left of the star in the address bar, for up to 1080p at 24 to 30 pictures a second. 1080p at 60 is too much for a G5.
 - Cathode and that button depend on YouTube. When YouTube changes something, they can stop working until there is an update. Cathode is not made by YouTube or Google and has no connection with them.
 - Local films play up to 1080p in mpv. At 30 pictures a second and 12 Mbit/s that takes about 80% of both processors of a dual 2.0.
-- Netflix, Spotify's web player and other sites with copy protection do not work: there is no such module for this processor.
+- Netflix, Spotify's web player and other sites with copy protection do not work: there is no official module for this processor.
+- **AirPort needs one step first.** The card wants a file from Broadcom that we may not pass on. Connect the Mac with a network cable once; [MODELS.md](MODELS.md#macs) says what to type.
 - Debian offers this processor as a *port*, without the security team of its main systems. Repairs reach you with the next version of AnodizedOS.
 
 ## Why I started this
@@ -226,7 +228,7 @@ AnodizedOS is mainly built by an AI, and steered and tested by me. I would rathe
 
 What that means for you:
 
-- **What is tested:** AnodizedOS runs on my own G5, installed on its disk and started from a stick, and the numbers on this page were measured there. Scripts also start, install and update every version in an emulated G5. Version 1.1.27 went on the real G5 with the Radeon X1900 too: put over 1.0.26 as an update, and started from a USB stick. Installing from the stick was last done on the real G5 with 1.0.26, and with 1.1.27 in the emulator. The GeForce 6600 LE was last looked at on the real card just before 1.0.26. Version 1.1.27 has also run on a Quad 2.5 with a GeForce 6600, from the same disk: the desktop, 3D, sound, films in 720p and 1080p, and all four cores at work for 44 seconds. That was at 1.25 GHz, because the liquid cooling of that Mac is worn out. At 2.5 GHz it froze within seconds with all four cores at work. It has frozen under Mac OS X at full speed too, so the cooling is the likely cause. The DVD was tried with an earlier version.
+- **What is tested:** AnodizedOS runs on my own G5, installed on its disk and started from a stick, and the numbers on this page were measured there. Scripts also start, install and update every version in an emulated G5. Version 1.1.28 went on the real G5 with the Radeon X1950 XT too: as an update, and started from a USB stick. Doom 3 was started forty times there with the settings of this version, without a fault. Installing from the stick was last done on the real G5 with 1.0.26, and with 1.1.28 in the emulator. The GeForce 6600 LE was last looked at on the real card just before 1.0.26. Version 1.1.27 has also run on a Quad 2.5 with a GeForce 6600, from the same disk: the desktop, 3D, sound, films in 720p and 1080p, and all four cores at work for 44 seconds. That was at 1.25 GHz, because the liquid cooling of that Mac is worn out. At 2.5 GHz it froze within seconds with all four cores at work. It has frozen under Mac OS X at full speed too, so the cooling is the likely cause. The DVD was tried with an earlier version.
 - **What is not:** no human has reviewed our code line by line, and no kernel or graphics specialist has looked at the patches. Installing erases a whole disk, so make a backup of what matters to you first, and do not use this as your only computer.
 - **Look for yourself:** every patch, script and test is in this repository. If you find a mistake, please open an [issue](https://github.com/firehawk-86/anodizedos/issues).
 

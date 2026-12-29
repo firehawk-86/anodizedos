@@ -1,7 +1,7 @@
 #!/bin/bash
 # pakket.sh: the package anodizedos-doom3 -> build/los/ (packages that are only in the package source, never in the image: "Programs and Updates" installs them). Engine: src/dhewm3.sh; the game itself is not in it, see src/doom3/doom3.
 # Runs on the PC, in the build container. VERSIE: raise the last number at every change.
-set -e; cd "$(dirname "$0")/../.."; mkdir -p build/los; rm -f build/los/anodizedos-doom3_*.deb; VERSIE=${VERSIE:-1.5.5-1anodizedos3}; M=${M:-build/doom3/overlap}
+set -e; cd "$(dirname "$0")/../.."; mkdir -p build/los; rm -f build/los/anodizedos-doom3_*.deb; VERSIE=${VERSIE:-1.5.5-1anodizedos4}; M=${M:-build/doom3/overlap}
 podman run --rm -v "$PWD":/work -e V=$VERSIE -e M=$M localhost/poweros-build bash -c '
 set -e; T=/tmp/p; D=$T/usr/share/doc/anodizedos-doom3; cd /work; install -Dm755 -t $T/usr/lib/anodizedos-doom3 $M/dhewm3 $M/base.so $M/d3xp.so; install -Dm755 src/doom3/doom3 $T/usr/games/doom3; install -Dm644 -t $T/usr/share/applications src/doom3/doom3.desktop
 install -Dm644 build/doom3/dhewm3/COPYING.txt $D/copyright; for p in altivec meten overlap; do install -Dm644 src/dhewm3-$p.patch $D/$p.patch; done; install -Dm644 src/doom3/LEESMIJ.md $D/README.md

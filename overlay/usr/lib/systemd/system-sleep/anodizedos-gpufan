@@ -1,0 +1,3 @@
+#!/bin/sh
+# After hibernation the fan chip on a Radeon X1900 has lost its table and blows at full speed: set it up again, as at every start.
+[ "$1" != post ] || /usr/local/sbin/anodizedos-gpufan || :

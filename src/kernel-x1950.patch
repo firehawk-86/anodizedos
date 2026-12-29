@@ -1,0 +1,314 @@
+--- a/drivers/gpu/drm/radeon/r520.c
++++ b/drivers/gpu/drm/radeon/r520.c
+@@ -31,6 +31,8 @@
+ #endif
+ #include "radeon.h"
+ #include "radeon_asic.h"
++#include <linux/console.h>
++#include <linux/firmware.h>
+ #include "atom.h"
+ #include "r520d.h"
+ 
+@@ -154,10 +156,294 @@
+ 		rdev->mc.vram_width *= 2;
+ }
+ 
++#ifdef CONFIG_PPC_PMAC
++static int radeon_vram512 = -1;
++MODULE_PARM_DESC(vram512, "R580 PC cards with 512 MB and the 256 MB ROM of the Mac: use all of it (1 = every R580, 0 = never, default -1 = the X1950 XT)");
++module_param_named(vram512, radeon_vram512, int, 0444);
++
++#define R520_MC_CNTL1			0x09		/* AMD M56 register guide, MCIND 0x9 */
++#define   R520_MEM_ADDR_MAP_BANK	(1 << 15)	/* 0: chips with 4 banks, 1: with 8 */
++
++/* MM_INDEX reaches 256 MB from HDP_FB_LOCATION on: move that for the second half. */
++static void r580_vram_window(struct radeon_device *rdev, u32 mb)
++{
++	r520_mc_wait_for_idle(rdev);
++	WREG32(R_000134_HDP_FB_LOCATION, S_000134_HDP_FB_START(mb << 4));
++	RREG32(R_000134_HDP_FB_LOCATION);
++	udelay(10);
++}
++
++/* The begin, every address line by itself and a place in every megabyte, the same ones in both halves: memory that is there only once shows up. */
++static u32 r580_vram_test_errors(struct radeon_device *rdev, u32 flip)
++{
++	u32 a, bad = 0;
++	int i, half, pass;
++
++	for (pass = 0; pass < 2; pass++)
++		for (half = 0; half < 2; half++) {
++			r580_vram_window(rdev, half * 256);
++			for (i = 0; i < 1 + 26 + 256; i++) {
++				a = i == 0 ? 0 : i < 27 ? 1u << (i + 1) : (u32)(i - 27) << 20 | 0x1354;
++				WREG32(RADEON_MM_INDEX, a | 0x80000000);
++				if (!pass)
++					WREG32(RADEON_MM_DATA, ((a + half * 0x10000000 + 4) * 0x9e3779b1u) ^ flip);
++				else if (RREG32(RADEON_MM_DATA) != (((a + half * 0x10000000 + 4) * 0x9e3779b1u) ^ flip))
++					bad++;
++			}
++		}
++	r580_vram_window(rdev, 0);
++	return bad;
++}
++
++/*
++ * A PC card with 512 MB that was flashed with the ROM of the Mac Edition (256 MB)
++ * is set up for memory chips with 4 banks, half of what is there. Tell the memory
++ * controller that there are 8 and see if the second half is a place of its own;
++ * a card that really has 256 MB fails that and goes back to what it was.
++ */
++static void r580_pmac_vram512(struct radeon_device *rdev)
++{
++	u32 cntl1 = RREG32_MC(R520_MC_CNTL1), fb = RREG32_MC(R_000004_MC_FB_LOCATION);
++	u32 hdp = RREG32(R_000134_HDP_FB_LOCATION), before, bad;
++	struct rv515_mc_save save;
++
++	if (!radeon_vram512 || (radeon_vram512 < 0 && rdev->pdev->device != 0x7244) || RREG32(R_0000F8_CONFIG_MEMSIZE) != 0x10000000)
++		return;
++
++	rv515_mc_stop(rdev, &save);
++	if (r520_mc_wait_for_idle(rdev))
++		dev_warn(rdev->dev, "MC not idle before the memory test\n");
++	WREG32_MC(R_000004_MC_FB_LOCATION, S_000004_MC_FB_START(0) | S_000004_MC_FB_TOP(0x1fff));
++	WREG32_MC(R520_MC_CNTL1, cntl1 & ~R520_MEM_ADDR_MAP_BANK);
++	mdelay(1);
++	before = r580_vram_test_errors(rdev, 0);	/* the test has to see that half of it is missing */
++	r520_mc_wait_for_idle(rdev);
++	WREG32_MC(R520_MC_CNTL1, cntl1 | R520_MEM_ADDR_MAP_BANK);
++	mdelay(1);
++	bad = r580_vram_test_errors(rdev, 0);
++	bad += r580_vram_test_errors(rdev, 0xffffffff);
++	dev_info(rdev->dev, "memory test: with 4 banks %u of 566 places wrong (283 expected), with 8 banks %u of 1132\n", before, bad);
++	if (bad || !before) {
++		r520_mc_wait_for_idle(rdev);
++		WREG32_MC(R520_MC_CNTL1, cntl1);
++		WREG32_MC(R_000004_MC_FB_LOCATION, fb);
++		mdelay(1);
++	} else {
++		WREG32(R_0000F8_CONFIG_MEMSIZE, 0x20000000);
++	}
++	WREG32(R_000134_HDP_FB_LOCATION, hdp);
++	dev_info(rdev->dev, "%s MB, MC 9: %08x\n", bad || !before ? "staying at 256" : "using 512", RREG32_MC(R520_MC_CNTL1));
++	rv515_mc_resume(rdev, &save);
++}
++
++/*
++ * X1950 XT (1002:7244) with the ROM of the Mac: made for 900 MHz memory, set up at 600.
++ * Own sequence, from AMD's public "M56 Register Reference Manual" (2007) and from trials
++ * on the card: CLKIND 4 to 6 and 0xA (memory PLL, on-chip DLLs), MCIND 0x6A, 0x6B, 0x76
++ * and 0xE0 (mclk/yclk, commands to the memory, its mode register).
++ * After the PLL has locked again everything behind it has to find its place again, in this
++ * order: the DLLs of the chip while mclk and yclk are kept together, then the DLL of the
++ * memory chips. Without the second or the third one gets a memory with mistakes.
++ * What is in the memory is lost: only before anything uses it.
++ */
++#define MPLL_FUNC_CNTL			0x04		/* CLKIND */
++#define   MPLL_RESET			(1 << 0)
++#define   MPLL_REF_DIV_MASK		(7 << 2)
++#define   MPLL_FB_DIV_MASK		(0xff << 5)
++#define   MPLL_BYPASS_EN		(1 << 25)
++#define MPLL_BYPASSCLK_SEL		0x05
++#define   MPLL_CLKOUT_BCLK		1
++#define MPLL_CNTL_MODE			0x06
++#define   MPLL_SW_DIR_CONTROL		(1 << 1)
++#define MCLK_PWRMGT_CNTL		0x0a
++#define   DLL_READY			(1 << 4)
++#define   MRDCK_SLEEP			(0xf << 8)
++#define   MRDCK_RESET			(0xf << 12)
++#define R520_MC_SEQ_NPL_CTL_I0		0x6a		/* MCIND */
++#define R520_MC_SEQ_NPL_CTL_I1		0x6b
++#define   SYC_SEL_MASK			(3 << 4)
++#define   SYC_SEL_ON			(1 << 4)
++#define R520_MC_SEQ_CMD			0x76
++#define   MOP_MODE_REGISTER		(1 << 16)
++#define   MOP_PRECHARGE			(2 << 16)
++#define   MC_SEQ_CMD_END		(1 << 20)
++#define R520_MC_PMG_CMD			0xe0
++#define   GDDR3_PRECHARGE_ALL		(1 << 8)
++#define   GDDR3_DLL_RESET		(1 << 8)
++
++#define R580_MPLL(ref, fb)	(((ref) - 1) << 2 | ((fb) - 1) << 5)	/* 27 MHz x fb / ref / 2 */
++
++static u32 r580_mpll_mhz(struct radeon_device *rdev)
++{
++	u32 pll = RREG32_PLL(MPLL_FUNC_CNTL);
++
++	return 27 * ((pll >> 5 & 0xff) + 1) / ((pll >> 2 & 7) + 1) / 2;
++}
++
++static void r580_seq_cmd(struct radeon_device *rdev, u32 cmd)
++{
++	WREG32_MC(R520_MC_SEQ_CMD, cmd);
++	udelay(5);
++}
++
++static void r580_mpll_set(struct radeon_device *rdev, u32 dividers)
++{
++	u32 pll = RREG32_PLL(MPLL_FUNC_CNTL), mode = RREG32_PLL(MPLL_CNTL_MODE);
++	u32 pwr = RREG32_PLL(MCLK_PWRMGT_CNTL) & ~(MRDCK_SLEEP | MRDCK_RESET | DLL_READY);
++	u32 npl0 = RREG32_MC(R520_MC_SEQ_NPL_CTL_I0), npl1 = RREG32_MC(R520_MC_SEQ_NPL_CTL_I1);
++	u32 mr = RREG32_MC(R520_MC_PMG_CMD) & 0xffff;
++
++	WREG32_PLL(MCLK_PWRMGT_CNTL, pwr | MRDCK_SLEEP | MRDCK_RESET);
++	udelay(10);
++	WREG32_PLL(MPLL_CNTL_MODE, mode | MPLL_SW_DIR_CONTROL);
++	WREG32_PLL(MPLL_BYPASSCLK_SEL, (RREG32_PLL(MPLL_BYPASSCLK_SEL) & ~0x3f) | MPLL_CLKOUT_BCLK);
++	pll |= MPLL_BYPASS_EN;
++	WREG32_PLL(MPLL_FUNC_CNTL, pll);
++	udelay(5);
++	pll |= MPLL_RESET;
++	WREG32_PLL(MPLL_FUNC_CNTL, pll);
++	udelay(5);
++	pll = (pll & ~(MPLL_REF_DIV_MASK | MPLL_FB_DIV_MASK)) | dividers;
++	WREG32_PLL(MPLL_FUNC_CNTL, pll);
++	udelay(5);
++	pll &= ~MPLL_RESET;
++	WREG32_PLL(MPLL_FUNC_CNTL, pll);
++	udelay(500);				/* there is no bit that says it has locked */
++	pll &= ~MPLL_BYPASS_EN;
++	WREG32_PLL(MPLL_FUNC_CNTL, pll);
++	udelay(10);
++	WREG32_PLL(MPLL_CNTL_MODE, mode);
++
++	WREG32_MC(R520_MC_SEQ_NPL_CTL_I0, (npl0 & ~SYC_SEL_MASK) | SYC_SEL_ON);
++	WREG32_MC(R520_MC_SEQ_NPL_CTL_I1, (npl1 & ~SYC_SEL_MASK) | SYC_SEL_ON);
++	udelay(20);
++	WREG32_PLL(MCLK_PWRMGT_CNTL, pwr | MRDCK_RESET);
++	udelay(20);
++	WREG32_PLL(MCLK_PWRMGT_CNTL, pwr);
++	udelay(200);
++	WREG32_PLL(MCLK_PWRMGT_CNTL, pwr | DLL_READY);
++	udelay(20);
++	WREG32_MC(R520_MC_SEQ_NPL_CTL_I0, npl0);
++	WREG32_MC(R520_MC_SEQ_NPL_CTL_I1, npl1);
++	udelay(5);
++
++	r580_seq_cmd(rdev, MOP_PRECHARGE | GDDR3_PRECHARGE_ALL);
++	r580_seq_cmd(rdev, MOP_MODE_REGISTER | mr | GDDR3_DLL_RESET);
++	udelay(50);
++	r580_seq_cmd(rdev, MOP_PRECHARGE | GDDR3_PRECHARGE_ALL);
++	r580_seq_cmd(rdev, MOP_MODE_REGISTER | mr | MC_SEQ_CMD_END);
++	udelay(200);
++}
++
++/*
++ * A read from a memory that does not answer stops the whole Mac. So: writes first (they do
++ * not wait), then see that the controller has got rid of them, and only then read.
++ */
++static bool r580_mem_alive(struct radeon_device *rdev)
++{
++	int i;
++
++	if (r520_mc_wait_for_idle(rdev))
++		return false;
++	for (i = 0; i < 64; i++) {
++		WREG32(RADEON_MM_INDEX, (0x1000 + 4 * i) | 0x80000000);
++		WREG32(RADEON_MM_DATA, 0xa5a50000 + i);
++	}
++	udelay(50);
++	return !r520_mc_wait_for_idle(rdev);
++}
++
++#define SPLL_FUNC_CNTL			0x00		/* CLKIND, the bits as in MPLL_FUNC_CNTL */
++
++static u32 r580_spll_mhz(struct radeon_device *rdev)
++{
++	u32 pll = RREG32_PLL(SPLL_FUNC_CNTL);
++
++	return 27 * ((pll >> 5 & 0xff) + 1) / ((pll >> 2 & 7) + 1) / 2;
++}
++
++#define R520_MC_ARB_DRAM_PENALTIES3	0x15
++#define   MC_RATIO_CLK_MODE_MASK	(3 << 8)
++#define R520_MC_ARB_RATIO_CLK_SEQ	0x16
++
++/*
++ * The arbiter has to know how much faster the memory runs than the engine: the whole part
++ * in MC_RATIO_CLK_MODE (0: up to 1, 1: up to 2, ...), the rest as that share of 32 bits,
++ * evenly spread. The ROM leaves 0 here, although its own 600 and 500 MHz are 1.2.
++ */
++static void r580_arb_ratio(struct radeon_device *rdev)
++{
++	u32 sclk = r580_spll_mhz(rdev), mclk = r580_mpll_mhz(rdev), mode, ones, sum = 0, seq = 0;
++	int i;
++
++	if (!sclk || mclk <= sclk || mclk > 4 * sclk)
++		return;
++	mode = (mclk - 1) / sclk;
++	ones = (mclk - mode * sclk) * 32 / sclk;
++	for (i = 31; i >= 0; i--) {
++		sum += ones;
++		if (sum >= 32) {
++			sum -= 32;
++			seq |= 1u << i;
++		}
++	}
++	WREG32_MC(R520_MC_ARB_DRAM_PENALTIES3, (RREG32_MC(R520_MC_ARB_DRAM_PENALTIES3) & ~MC_RATIO_CLK_MODE_MASK) | mode << 8);
++	WREG32_MC(R520_MC_ARB_RATIO_CLK_SEQ, seq);
++}
++
++static int radeon_x1950;
++MODULE_PARM_DESC(x1950, "X1950 XT with the ROM of the Mac: 1 = on trial, memory at 900 MHz and engine at x1950_engine; the card can hang with it (default 0 = the clocks of the ROM)");
++module_param_named(x1950, radeon_x1950, int, 0444);
++
++static void r580_pmac_mclk(struct radeon_device *rdev)
++{
++	u32 start = RREG32_PLL(MPLL_FUNC_CNTL) & (MPLL_REF_DIV_MASK | MPLL_FB_DIV_MASK), hdp = RREG32(R_000134_HDP_FB_LOCATION);
++	u32 bad = 0;
++	struct rv515_mc_save save;
++	int i;
++
++	if (!radeon_x1950 || rdev->pdev->device != 0x7244 || r580_mpll_mhz(rdev) != 600 || RREG32(R_0000F8_CONFIG_MEMSIZE) != 0x20000000)
++		return;
++	rv515_mc_stop(rdev, &save);
++	r520_mc_wait_for_idle(rdev);
++	for (i = 1; i <= 5; i++) {
++		r580_mpll_set(rdev, R580_MPLL(3, 200));
++		bad = r580_mem_alive(rdev) ? r580_vram_test_errors(rdev, 0) + r580_vram_test_errors(rdev, 0xffffffff) : 9999;
++		if (!bad)
++			break;
++	}
++	if (bad)
++		for (i = 1; i <= 5; i++) {
++			r580_mpll_set(rdev, start);
++			bad = r580_mem_alive(rdev) ? r580_vram_test_errors(rdev, 0) + r580_vram_test_errors(rdev, 0xffffffff) : 9999;
++			if (!bad)
++				break;
++		}
++	dev_info(rdev->dev, "memory at %u MHz (try %d), %u of 1132 places wrong\n", r580_mpll_mhz(rdev), min(i, 5), bad);
++	if (!bad)
++		r580_arb_ratio(rdev);
++	WREG32(R_000134_HDP_FB_LOCATION, hdp);
++	rv515_mc_resume(rdev, &save);
++}
++
++#endif
++
++/* At the start, and after a sleep in which the card was off: the ROM has set 256 MB and 600 MHz again then. Does nothing when both are right already. */
++static void r580_pmac_memory(struct radeon_device *rdev)
++{
++#ifdef CONFIG_PPC_PMAC
++	if (rdev->family != CHIP_R580 || !machine_is(powermac))
++		return;
++	r580_pmac_vram512(rdev);
++	r580_pmac_mclk(rdev);
++#endif
++}
++
+ static void r520_mc_init(struct radeon_device *rdev)
+ {
+ 
+ 	r520_vram_get_type(rdev);
++	r580_pmac_memory(rdev);
+ 	r100_vram_init_sizes(rdev);
+ 	radeon_vram_location(rdev, &rdev->mc, 0);
+ 	rdev->mc.gtt_base_align = 0;
+@@ -272,6 +558,7 @@
+ 	atom_asic_init(rdev->mode_info.atom_context);
+ 	/* Resume clock after posting */
+ 	rv515_clock_startup(rdev);
++	r580_pmac_memory(rdev);
+ 	/* Initialize surface registers */
+ 	radeon_surface_init(rdev);
+ 

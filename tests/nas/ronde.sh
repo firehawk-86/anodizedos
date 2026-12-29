@@ -39,8 +39,8 @@ if [ $F != start ]; then
 aan voor || klaar
 NIET=start T=5400 bash tests/bijwerkproef.sh werk $S > $V/bij.txt 2>&1; c=$?; cat $V/bij.txt; echo "update over $(date +%T), code $c"
 [ $c = 124 ] && fout "the update was not ready after 90 minutes"
-grep -q "^before:.*anodizedos-system 1.0.$F " $V/bij.txt || fout "the disk did not hold version $F"
-grep -q "^after:.*anodizedos-system 1.0.$N " $V/bij.txt || fout "version $N is not installed after the update"
+grep -q "^before:.*anodizedos-system 1\.[0-9]*\.$F " $V/bij.txt || fout "the disk did not hold version $F"
+grep -q "^after:.*anodizedos-system 1\.[0-9]*\.$N " $V/bij.txt || fout "version $N is not installed after the update"
 grep -q "^/etc/mpv/mpv.conf: OK" $V/bij.txt || fout "a setting of the user was changed"
 grep -qE "^(FAILED|FAIL |E:)" $V/bij.txt && fout "the update reports: $(grep -m1 -E '^(FAILED|FAIL |E:)' $V/bij.txt)"
 fi
@@ -55,7 +55,7 @@ T=120 r "journalctl -b --no-pager -o short-monotonic" > $V/journal.txt; r "cat /
 f() { awk -v k="$1" '$1==k{print $2; exit}' $V/na.txt; }
 [ -n "$(f kernel)" ] || fout "no answers after the restart"
 [ "$(f kernel)" = "$(f newest)" ] || fout "running kernel $(f kernel), newest is $(f newest)"
-[ "$(f system)" = 1.0.$N ] || fout "after the restart it is version $(f system)"
+[[ "$(f system)" = 1.*.$N ]] || fout "after the restart it is version $(f system)"
 [ "$(f state)" = running ] || fout "system state after the restart: $(f state)"
 [ "$(f login)" = active ] || fout "no login screen"
 for k in failed audit waiting missing; do [ "$(f $k)" = 0 ] || fout "$k: $(f $k) (must be 0)"; done

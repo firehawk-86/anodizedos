@@ -6,4 +6,9 @@ import json
 f = "/etc/firefox/policies/policies.json"; d = json.load(open(f)); d["policies"]["3rdparty"]["Extensions"]["uBlock0@raymondhill.net"]["userSettings"] = [["autoUpdate", "false"]]; t = json.dumps(d, indent=1); open(f, "w").write(t)
 P
 [ ! -f /usr/share/anodizedos/authorized_keys ] || ls /etc/ssh/ssh_host_*_key >/dev/null 2>&1 || ssh-keygen -A
+# No swap space on a stick: with 2 GB the programs would simply be killed once memory is full. Half of the memory may hold packed pages instead (lz4, about 2 to 1). With 4 GB or more, or with a swap space in use, it stays away.
+M=$(awk '/^MemTotal/{print $2}' /proc/meminfo)
+if [ "$M" -lt 3900000 ] && [ "$(wc -l < /proc/swaps)" -le 1 ] && /sbin/modprobe zram num_devices=1 2>/dev/null; then
+  echo lz4 > /sys/block/zram0/comp_algorithm; echo $((M / 2))K > /sys/block/zram0/disksize && /sbin/mkswap /dev/zram0 >/dev/null && /sbin/swapon -p 100 /dev/zram0
+fi
 exit 0

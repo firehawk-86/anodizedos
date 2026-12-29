@@ -8,7 +8,7 @@ N = {  # file: (English, Dutch[, icon])
     "xfwm4-settings": ("Windows", "Vensters"), "xfwm4-tweaks-settings": ("Windows: More Options", "Vensters: meer opties"),
     "xfwm4-workspace-settings": ("Workspaces", "Werkbladen"), "panel-preferences": ("Menu Bar", "Menubalk"), "xfce-backdrop-settings": ("Desktop", "Bureaublad"),
     "xfce4-clipman-settings": ("Clipboard", "Klembord"), "thunar-volman-settings": ("Discs and USB Drives", "Schijfjes en usb-sticks"), "thunar-settings": ("Files Settings", "Instellingen van Bestanden"),
-    "xfce4-power-manager-settings": ("Energy", "Energie"), "org.pulseaudio.pavucontrol": ("Sound", "Geluid"), "xfce4-screensaver-preferences": ("Screensaver", "Schermbeveiliging"), "xfce-session-settings": ("Login and Startup", "Aanmelden en opstarten"),
+    "xfce4-power-manager-settings": ("Energy", "Energie"), "org.pulseaudio.pavucontrol": ("Sound", "Geluid"), "xfce4-screensaver-preferences": ("Screensaver", "Schermbeveiliging"), "xfce-session-settings": ("Session and Startup", "Sessie en opstart"),
     "xfce-mouse-settings": ("Mouse", "Muis"), "xfce4-terminal-settings": ("Terminal Settings", "Instellingen van Terminal"), "org.xfce.mousepad-settings": ("Text Editor Settings", "Instellingen van Teksteditor"),
     "nm-connection-editor": ("Network", "Netwerk"), "atril": ("Document Viewer", "Documentlezer"), "org.xfce.Catfish": ("Find Files", "Bestanden zoeken"), "galculator": ("Calculator", "Rekenmachine"),
     "org.xfce.ristretto": ("Pictures", "Foto's"), "org.gnome.FileRoller": ("Archives", "Archieven"), "xfburn": ("Burn Discs", "Schijfjes branden"), "backintime-qt": ("Backups", "Reservekopieën"), "org.xfce.mousepad": ("Text Editor", "Teksteditor"),

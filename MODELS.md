@@ -19,6 +19,8 @@ All of them have the same 64-bit processor family, and the kernel has the driver
 
 **Starting from a USB stick** does not work on every G5 of before late 2005; that is the firmware of the Mac, not the stick. On the tested Mac the screen of the Option key (⌥) shows the disk and a DVD, but not the stick; the stick starts with Cmd+Option+O+F and `boot ud:2,\\:tbxi`. Does that not work either? Burn the ISO to a DVD and choose it with the Option key: that works on the tested Mac (with a DVD+RW), and every one of these Macs came with a drive that reads it.
 
+**AirPort** does not work right after installing: the card needs a file from Broadcom that we may not pass on. Connect the Mac with a network cable once, open the Terminal, type `sudo apt update && sudo apt install firmware-b43-installer` and restart. That fetches the file and puts it in the right place. The packages and the download were checked, a real AirPort card was not: the tested Mac has none. Please report how it goes.
+
 **Memory:** 2 GB or more. Many early models came with 256 or 512 MB: add memory first.
 
 **Listen to the fans.** On a Mac that has not been tested: do they become and stay loud, or does the Mac get hot while they stay silent? Switch it off and report it.
@@ -41,5 +43,7 @@ All of them have the same 64-bit processor family, and the kernel has the driver
 | GeForce 6800 GT / Ultra DDL | AGP models | nouveau | same driver family. Not tested |
 | GeForce FX 5200 Ultra | AGP models, iMac G5 | nouveau | an old chip with little memory (64 MB): expect a plain desktop, no more. Not tested |
 | Radeon 7000 and other PCI cards | Xserve | radeon | picture, no useful 3D |
+
+**Two different connectors on the card?** Many cards of the AGP models have one DVI and one ADC, the connector of Apple's own displays of that time. Use DVI: others got no picture from ADC under Linux on these Macs. Not tested by us.
 
 If a card does not work, the next start uses **safe graphics** by itself: the plain screen that the Mac's own firmware leaves. You can also choose it in the start menu.

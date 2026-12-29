@@ -7,4 +7,5 @@ case $m in licht|donker) ;; *) if [ "$H" -ge 7 ] && [ "$H" -lt 19 ]; then m=lich
 if [ $m = donker ]; then t=Dark; i=AnodizedOS-dark; else t=Light; i=AnodizedOS-light; fi
 n=$(printf '[greeter]\nbackground=/usr/share/backgrounds/anodizedos-%s.jpg\ntheme-name=WhiteSur-%s\nicon-theme-name=%s' $m $t $i)
 [ "$n" = "$(cat $O/kleur.conf 2>/dev/null)" ] || { mkdir -p $O; printf '%s\n' "$n" > $O/kleur.conf; }
+/usr/local/sbin/anodizedos-inlog-scherm uit > /dev/null 2>&1 &   # the login screen does not wait for it
 exit 0

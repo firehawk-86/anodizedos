@@ -11,6 +11,8 @@ rd = lambda f: open(f, "rb").read().decode("utf-8", "replace").strip("\0\n ") if
 def info():
     m = rd("/proc/device-tree/model") or "Power Mac"; c = rd("/proc/cpuinfo"); n = len(re.findall(r"^processor\s*:", c, re.M)) or 1
     cpu = (re.search(r"^cpu\s*:\s*([^,\n]+)", c, re.M) or [0, "PowerPC"])[1].strip(); mhz = float((re.search(r"^clock\s*:\s*([\d.]+)", c, re.M) or [0, "0"])[1])
+    try: mhz = max(mhz, int(rd("/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq")) / 1000)   # what this Mac can do; /proc/cpuinfo gives the speed of this moment, half of it on a Quad that takes it easy
+    except ValueError: pass
     g5 = cpu.startswith("PPC970"); names = {"PowerMac11,2": t("Power Mac G5 (eind 2005)", "Power Mac G5 (Late 2005)"), "PowerMac7,2": "Power Mac G5", "PowerMac7,3": "Power Mac G5", "PowerMac9,1": t("Power Mac G5 (eind 2004)", "Power Mac G5 (Late 2004)"), "PowerMac8,1": "iMac G5", "PowerMac8,2": "iMac G5", "PowerMac12,1": "iMac G5 (iSight)", "RackMac3,1": "Xserve G5"}
     mem = int(re.search(r"MemTotal:\s*(\d+)", rd("/proc/meminfo"))[1]) / 1048576; gb = min((x for x in (.5, 1, 1.5, 2, 2.5, 3, 4, 4.5, 5, 6, 7, 8, 8.5, 9, 10, 12, 14, 16) if x >= mem), default=mem)
     r = rd(f"/run/user/{os.getuid()}/anodizedos-renderer"); gpu = ""

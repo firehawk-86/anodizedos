@@ -3,5 +3,5 @@
 # Goes on in the background while the system starts; anodizedos-vooruit.service does it when this did not run.
 [ "$1" = prereqs ] && { echo; exit 0; }
 F=/run/live/medium/live/filesystem.squashfs
-[ -r $F ] && { dd if=$F of=/dev/null bs=1048576 count=80 </dev/null >/dev/null 2>&1 & : > /run/anodizedos-vooruit; }
+[ -r $F ] && { dd if=$F of=/dev/null bs=1048576 count=95 </dev/null >/dev/null 2>&1 & : > /run/anodizedos-vooruit; }
 exit 0

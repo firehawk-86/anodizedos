@@ -1,6 +1,6 @@
 
 /* AnodizedOS menu bar: same tint, text and hover everywhere */
-.xfce4-panel.background { background-color: rgba(245,245,247,.92); background-image: none; border: none; box-shadow: none; color: #1d1d1f; }
+.xfce4-panel.background { background-color: rgba(245,245,247,.60); background-image: none; border: none; box-shadow: none; color: #1d1d1f; }
 .xfce4-panel label, .xfce4-panel button, .xfce4-panel image, .xfce4-panel menubar, .xfce4-panel menubar > menuitem, .xfce4-panel #clock-button label { color: #1d1d1f; text-shadow: none; -gtk-icon-shadow: none; }
 .xfce4-panel button, .xfce4-panel menubar > menuitem { padding: 0 7px; border: none; border-radius: 5px; background: none; box-shadow: none; }
 .xfce4-panel button:hover, .xfce4-panel button:checked, .xfce4-panel menubar > menuitem:hover { background-color: rgba(0,0,0,.12); }
@@ -31,7 +31,7 @@ XfdesktopIconView.view.label:selected { background-color: #2b68b0; color: #fffff
 #login_window infobar label { color: #b3261e; font-weight: 500; text-shadow: none; }
 #login_window button:not(.combo) { background-image: none; background-color: #ffffff; color: #1d1d1f; border: 1px solid alpha(black,.16); }
 /* bar of the login screen: the same bar as on the desktop (tint, height, letters, A on the left, clock on the right), so nothing jumps while logging in. The place of the host name shows the A. */
-#panel_window { background-color: rgba(245,245,247,.92); background-image: none; border: none; box-shadow: none; }
+#panel_window { background-color: rgba(245,245,247,.60); background-image: none; border: none; box-shadow: none; }
 #panel_window menubar { background: none; border: none; box-shadow: none; min-height: 27px; padding: 0; }
 #panel_window menubar > menuitem, #panel_window menubar > separator { background: none; border: none; box-shadow: none; margin: 0; padding: 0 7px; min-height: 27px; color: #1d1d1f; }
 #panel_window menubar > menuitem:hover { background-color: rgba(0,0,0,.12); border-radius: 5px; }
@@ -50,9 +50,9 @@ XfdesktopIconView.view.label:selected { background-color: #2b68b0; color: #fffff
 /* terminal: room around the text */
 vte-terminal { padding: 12px 14px; }
 /* AnodizedOS: notices (xfce4-notifyd) in the look of the menus. ".compact" is the answer to a key: icon + bar, or icon + a few words (src/bureau/notifyd-toets.patch) */
-#XfceNotifyWindow { background-color: rgba(245,245,247,.92); background-image: none; color: #1d1d1f; border: none; box-shadow: none; border-radius: 10px; }   /* the same as the bar */
+#XfceNotifyWindow { background-color: rgba(245,245,247,.60); background-image: none; color: #1d1d1f; border: none; box-shadow: none; border-radius: 10px; }   /* the same as the bar */
 #XfceNotifyWindow.vast { background-color: #f6f6f6; }   /* goes along with the bar (double click): solid, or transparent; not wholly, there may be a window behind the letters */
-#XfceNotifyWindow.doorzichtig { background-color: rgba(245,245,247,.55); }
+#XfceNotifyWindow.doorzichtig { background-color: rgba(245,245,247,.45); }
 #XfceNotifyWindow label, #XfceNotifyWindow image { color: #1d1d1f; text-shadow: none; -gtk-icon-shadow: none; }
 #XfceNotifyWindow progressbar trough { min-height: 6px; border: none; border-radius: 3px; background-color: alpha(#1d1d1f, 0.22); }
 #XfceNotifyWindow progressbar progress { min-height: 6px; border: none; border-radius: 3px; background-color: @theme_selected_bg_color; }

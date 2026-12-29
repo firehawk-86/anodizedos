@@ -1,0 +1,9 @@
+#!/bin/sh
+# anodizedos-inlog-scherm uit|aan: the screen goes off after ten minutes at the login screen (uit, from anodizedos-inlog-kleur), and no longer by itself once somebody is logged in (aan, LightDM's session-setup-script): there the screensaver does it, by the owner's own choice.
+# Only with the two drivers seen to bring the picture back (X1950 XT and GeForce 6600 LE, 2026-12-27), as in src/saver/saver.c. An empty file /etc/anodizedos/scherm-aan keeps the screen on; a number of seconds in /etc/anodizedos/inlog-scherm-uit is another time (60 or more).
+[ -n "$DISPLAY" ] || exit 0
+if [ "$1" = uit ] && [ ! -e /etc/anodizedos/scherm-aan ] && { [ -d /sys/module/radeon ] || [ -d /sys/module/nouveau ] || [ -n "$SAVER_UIT" ]; } && ! grep -q safe /run/anodizedos-gpu 2>/dev/null; then
+  s=600; read -r e < /etc/anodizedos/inlog-scherm-uit && case $e in ''|*[!0-9]*|??????*) ;; *) [ "$e" -ge 60 ] && s=$e;; esac
+  xset s off dpms 0 0 $s
+else xset dpms 0 0 0 -dpms; fi 2>/dev/null
+exit 0

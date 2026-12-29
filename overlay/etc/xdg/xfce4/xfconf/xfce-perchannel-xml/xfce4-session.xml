@@ -31,6 +31,8 @@
       <property name="Client3_Priority" type="int" value="30"/>
       <property name="Client3_PerScreen" type="bool" value="false"/>
       <property name="Client4_Command" type="array">
+        <value type="string" value="env"/>
+        <value type="string" value="MALLOC_MMAP_THRESHOLD_=131072"/>
         <value type="string" value="xfdesktop"/>
       </property>
       <property name="Client4_Priority" type="int" value="20"/>
@@ -58,6 +60,8 @@
       <property name="Client2_Priority" type="int" value="15"/>
       <property name="Client2_PerScreen" type="bool" value="false"/>
       <property name="Client3_Command" type="array">
+        <value type="string" value="env"/>
+        <value type="string" value="MALLOC_MMAP_THRESHOLD_=131072"/>
         <value type="string" value="xfdesktop"/>
       </property>
       <property name="Client3_Priority" type="int" value="15"/>

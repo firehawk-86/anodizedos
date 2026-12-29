@@ -1,0 +1,188 @@
+At a login first the wallpaper and then the icons: the icons ask services that have to be started, with waiting calls, and a black window lay over everything until that was done (first seen on the live stick on the G5, 2026-12-28).
+--- a/src/xfce-desktop.c
++++ b/src/xfce-desktop.c
+@@ -108,6 +108,7 @@
+     XfwWorkspace *backdrop_workspace;
+     GCancellable *backdrop_load_cancellable;
+     cairo_surface_t *bg_surface;
++    gboolean picture_drawn;
+     GdkRectangle bg_surface_region;
+ 
+     gboolean is_active;
+@@ -278,6 +279,7 @@
+             g_message("Failed to load backdrop for monitor %s: %s",
+                       xfw_monitor_get_connector(desktop->monitor),
+                       error->message);
++            g_signal_emit_by_name(desktop, "picture-ready");
+         }
+     } else if (surface != NULL) {
+         g_clear_object(&desktop->backdrop_load_cancellable);
+@@ -316,6 +318,7 @@
+         }
+ 
+         gtk_widget_queue_draw(GTK_WIDGET(desktop));
++        g_signal_emit_by_name(desktop, "picture-ready");
+     }
+ }
+ 
+@@ -465,6 +468,10 @@
+     GObjectClass *gobject_class = (GObjectClass *)klass;
+     GtkWidgetClass *widget_class = (GtkWidgetClass *)klass;
+ 
++    /* AnodizedOS: the wallpaper is there, or will not come */
++    g_signal_new("picture-ready", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 0);
++    g_signal_new("picture-drawn", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 0);
++
+     gobject_class->constructed = xfce_desktop_constructed;
+     gobject_class->finalize = xfce_desktop_finalize;
+     gobject_class->set_property = xfce_desktop_set_property;
+@@ -845,6 +852,12 @@
+     }
+     g_list_free(children);
+ 
++    /* AnodizedOS: tells once that the wallpaper is really on the screen */
++    if (desktop->bg_surface != NULL && !desktop->picture_drawn) {
++        desktop->picture_drawn = TRUE;
++        g_signal_emit_by_name(desktop, "picture-drawn");
++    }
++
+     return FALSE;
+ }
+ 
+--- a/src/xfdesktop-application.c
++++ b/src/xfdesktop-application.c
+@@ -205,6 +205,10 @@
+ #endif
+ 
+     GtkMenu *active_root_menu;
++
++    /* AnodizedOS: first the wallpaper, then the icons */
++    gboolean started;
++    guint start_timer;
+ };
+ 
+ struct _XfdesktopApplicationClass
+@@ -805,6 +809,64 @@
+     app->desktops = g_list_remove(app->desktops, desktop);
+ }
+ 
++/* AnodizedOS: at a login the icons used to come first. They ask, with waiting calls, some seven services that have to be
++ * started for it (disks, cameras, phones, thumbnails), and all that time a black window lay over the picture of the login
++ * screen. Now the window comes when its wallpaper is ready, and the icons after that. Without a wallpaper: after 8 s. */
++#define PICTURE_PATIENCE 8000  /* ms */
++
++static gboolean
++start_icons(gpointer data) {
++    XfdesktopApplication *app = XFDESKTOP_APPLICATION(data);
++
++    app->start_timer = 0;
++    app->started = TRUE;
++    gdk_display_flush(gdk_display_get_default());
++    for (GList *l = app->desktops; l != NULL; l = l->next) {
++        gtk_widget_show_all(GTK_WIDGET(l->data));
++    }
++
++    xfconf_g_property_bind(app->channel, DESKTOP_ICONS_STYLE_PROP, XFCE_TYPE_DESKTOP_ICON_STYLE, app, "icon-style");
++    if ((gint)app->icon_style == -1) {
++        XfceDesktopIconStyle icon_style = xfconf_channel_get_int(app->channel,
++                                                                 DESKTOP_ICONS_STYLE_PROP,
++                                                                 ICON_STYLE_DEFAULT);
++        xfdesktop_application_set_icon_style(app, icon_style);
++    }
++    return G_SOURCE_REMOVE;
++}
++
++static void
++picture_ready(XfceDesktop *desktop, XfdesktopApplication *app) {
++    if (app->started) {
++        return;
++    }
++    gtk_widget_show_all(GTK_WIDGET(desktop));
++    for (GList *l = app->desktops; l != NULL; l = l->next) {
++        if (!gtk_widget_get_visible(GTK_WIDGET(l->data))) {
++            return;  /* another screen is still waiting for its picture */
++        }
++    }
++    /* from here on the window only has to be drawn; the time starts again */
++    if (app->start_timer != 0) {
++        g_source_remove(app->start_timer);
++    }
++    app->start_timer = g_timeout_add(PICTURE_PATIENCE, start_icons, app);
++}
++
++/* The window manager may need seconds before it shows the window, at the first login ever for instance. So not a fixed time
++ * after picture_ready(): the icons then stopped the program before anything had been drawn, and the screen stayed black. */
++static void
++picture_drawn(XfceDesktop *desktop, XfdesktopApplication *app) {
++    if (app->started) {
++        return;
++    }
++    if (app->start_timer != 0) {
++        g_source_remove(app->start_timer);
++    }
++    /* low, and a moment later: what has been drawn is on its way to the screen then */
++    app->start_timer = g_timeout_add_full(G_PRIORITY_LOW, 50, start_icons, app, NULL);
++}
++
+ static GtkWidget *
+ create_desktop(XfdesktopApplication *app, XfwMonitor *monitor) {
+ G_GNUC_BEGIN_IGNORE_DEPRECATIONS
+@@ -842,7 +904,13 @@
+                          G_CALLBACK(scroll_cb), app);
+     }
+ 
+-    gtk_widget_show_all(desktop);
++    if (!app->started && xfw_windowing_get() == XFW_WINDOWING_X11) {
++        g_signal_connect(desktop, "picture-ready", G_CALLBACK(picture_ready), app);
++        g_signal_connect(desktop, "picture-drawn", G_CALLBACK(picture_drawn), app);
++        gtk_widget_realize(desktop);  /* makes it fetch the picture */
++    } else {
++        gtk_widget_show_all(desktop);
++    }
+ 
+     return desktop;
+ }
+@@ -1092,12 +1160,10 @@
+         xfce_desktop_set_is_active(XFCE_DESKTOP(g_list_nth_data(app->desktops, 0)), TRUE);
+     }
+ 
+-    xfconf_g_property_bind(app->channel, DESKTOP_ICONS_STYLE_PROP, XFCE_TYPE_DESKTOP_ICON_STYLE, app, "icon-style");
+-    if ((gint)app->icon_style == -1) {
+-        XfceDesktopIconStyle icon_style = xfconf_channel_get_int(app->channel,
+-                                                                 DESKTOP_ICONS_STYLE_PROP,
+-                                                                 ICON_STYLE_DEFAULT);
+-        xfdesktop_application_set_icon_style(app, icon_style);
++    if (xfw_windowing_get() != XFW_WINDOWING_X11) {
++        start_icons(app);
++    } else if (app->start_timer == 0) {
++        app->start_timer = g_timeout_add(PICTURE_PATIENCE, start_icons, app);
+     }
+ 
+     // Put a hold on the app, because at times we may have no monitors
+@@ -1149,6 +1215,11 @@
+         app->channel = NULL;
+     }
+ 
++    if (app->start_timer != 0) {
++        g_source_remove(app->start_timer);
++        app->start_timer = 0;
++    }
++
+     g_hash_table_remove_all(app->monitors);
+     // Do this carefully, since desktop_destroy will remove each
+     // desktop from the list as it's destroyed
+--- a/src/xfdesktop-x11.c
++++ b/src/xfdesktop-x11.c
+@@ -154,6 +154,12 @@
+ 
+     if (surface != NULL) {
+         Pixmap pixmap_id = cairo_xlib_surface_get_drawable(surface);
++
++        /* AnodizedOS: a picture that is not one of the X server has no number. Writing 0 took away the picture of the login
++         * screen, and the window manager painted black until the wallpaper was drawn. */
++        if (pixmap_id == None) {
++            return;
++        }
+         pattern = cairo_pattern_create_for_surface(surface);
+ 
+         GdkDisplay *display = gdk_screen_get_display(gscreen);

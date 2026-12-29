@@ -7,6 +7,6 @@ ConditionPathExists=!/run/anodizedos-vooruit
 DefaultDependencies=no
 [Service]
 Type=exec
-ExecStart=/usr/bin/dd if=/run/live/medium/live/filesystem.squashfs of=/dev/null bs=1M count=80 status=none
+ExecStart=/usr/bin/dd if=/run/live/medium/live/filesystem.squashfs of=/dev/null bs=1M count=95 status=none
 [Install]
 WantedBy=sysinit.target

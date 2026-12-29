@@ -17,6 +17,8 @@ O="-y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold -o D
 apt-get -qq update && apt-get -s install anodizedos-system | grep -E "^(Remv|[0-9]+ upgraded)" ; [ -z "$(apt-get -s install anodizedos-system | grep ^Remv)" ] || { echo "it would remove programs: stopped"; rm /etc/apt/sources.list.d/bij.sources; exit 1; }
 apt-get $O install anodizedos-system | grep -E "^(Setting up (anodized|linux)|AnodizedOS|start menu)|rror" || :; dpkg-query -W anodizedos-system || g=1
 apt-get $O --with-new-pkgs upgrade | grep -E "^([0-9]+ upgraded|AnodizedOS|start menu)|rror"; [ "$(apt-get -s --with-new-pkgs upgrade | grep -c ^Inst)" = 0 ] || g=1
+# a later build of the version that was there already: the same number, so apt sees no difference. Lay our own parts down once more
+for p in anodizedos-system anodizedos-look anodizedos-team; do v=$(dpkg-query -W -f '${Version}' $p 2>/dev/null) || continue; if grep -qP "^$p\t\Q$v\E$" /root/pakketten-voor-$(cat nummer).txt && ls bron/${p}_*.deb >/dev/null 2>&1; then apt-get $O install --reinstall $p | grep -E "^Setting up|rror"; fi; done
 # up to version 21 dpkg left our documents and most translations out, and the rule that brings them comes with this same update: lay the files down once more
 [ -e /usr/share/doc/anodizedos/LICENSES.md ] || apt-get $O install --reinstall anodizedos-system >/dev/null; [ -e /usr/share/doc/anodizedos/LICENSES.md ] || g=1
 # Web, the second browser that nobody asked for, and the web engine only it used

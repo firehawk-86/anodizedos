@@ -33,10 +33,10 @@ stand["wat"] = goed[:-9] + b"x" * 9; verwacht("damaged file", lambda: g["demo"](
 stand.update(wat=goed, breek=3); verwacht("connection lost three times", lambda: g["demo"](zeg, nee), "done"); assert sorted(os.listdir(G + "/demo")) == ["License.txt", "demo00.pk4"] and open(g["LIC"]).read() == "LICENCE"
 # the size of the screen at the first start
 X = "Screen 0: minimum 320 x 200, current 3200 x 1200, maximum 8192 x 8192\nDVI-0 disconnected (normal left inverted right)\nDVI-1 connected 1280x1024+1920+0 (normal) 376mm x 301mm\n   1280x1024 60.02*+\nDVI-2 connected%s 1920x1200+0+0 (normal) 495mm x 310mm\n   1920x1200 59.95*+\n"
-def beeld(wat, uit, wil):
+def beeld(wat, uit, wil, kwal="2"):
     global ok
-    g["subprocess"] = type("P", (), {"run": staticmethod(lambda *a, **k: type("R", (), {"stdout": uit})), "TimeoutExpired": TimeoutError}); r = g["scherm"](); goed = [x for x in r if x not in ("+set", "r_mode", "r_customWidth", "r_customHeight", "r_fullscreen")] == wil; ok += goed; print("ok  " if goed else "FAIL", wat, "->", r)
+    g["subprocess"] = type("P", (), {"run": staticmethod(lambda *a, **k: type("R", (), {"stdout": uit})), "TimeoutExpired": TimeoutError}); r = g["scherm"](); d = dict(zip(r[1::3], r[2::3])); goed = [d[k] for k in ("r_mode", "r_customWidth", "r_customHeight", "r_fullscreen") if k in d] == wil and d.get("com_machineSpec") == kwal and set(r[::3]) <= {"+set"}; ok += goed; print("ok  " if goed else "FAIL", wat, "->", r)
 beeld("two screens, one is primary", X % " primary", ["-1", "1920", "1200", "1"]); beeld("no primary screen", X % "", ["-1", "1280", "1024", "1"]); beeld("xrandr says nothing", "", [])
 os.makedirs(H + "/.config/dhewm3/demo"); open(H + "/.config/dhewm3/demo/dhewm.cfg", "w").close(); beeld("other game has a choice already", X % " primary", ["-1", "1920", "1200", "1"])
-os.makedirs(H + "/.config/dhewm3/base"); open(H + "/.config/dhewm3/base/dhewm.cfg", "w").close(); beeld("own choice stays", X % " primary", [])
+os.makedirs(H + "/.config/dhewm3/base"); open(H + "/.config/dhewm3/base/dhewm.cfg", "w").close(); beeld("own choice stays", X % " primary", [], None)
 g["os"].statvfs = lambda p: type("V", (), {"f_bavail": 1, "f_frsize": 4096}); verwacht("full disk", lambda: g["demo"](zeg, nee), "not enough room"); shutil.rmtree(H); print(ok, "of 16 good"); sys.exit(ok != 16)

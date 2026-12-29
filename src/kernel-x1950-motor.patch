@@ -1,0 +1,87 @@
+X1950 XT with the ROM of the Mac: the engine clock at 574 MHz (radeon.x1950_engine; 0 = the 503 of the ROM; only together with radeon.x1950=1, which is off by default), by the way of AMD's public M56 guide and the order Linux itself uses on newer cards (radeon_bios.c, si.c): bypass, divider, back. On top of kernel-x1950.patch, made on 7.3.11. Started and measured on a real G5, 2026-12-29.
+--- a/drivers/gpu/drm/radeon/r520.c
++++ b/drivers/gpu/drm/radeon/r520.c
+@@ -354,6 +354,9 @@
+ }
+ 
+ #define SPLL_FUNC_CNTL			0x00		/* CLKIND, the bits as in MPLL_FUNC_CNTL */
++#define   SPLL_CHG_STATUS		(1 << 29)	/* read: the last change is done */
++#define SPLL_CNTL_MODE			0x02
++#define   SPLL_SW_DIR_CONTROL		(1 << 0)
+ 
+ static u32 r580_spll_mhz(struct radeon_device *rdev)
+ {
+@@ -362,6 +365,65 @@
+ 	return 27 * ((pll >> 5 & 0xff) + 1) / ((pll >> 2 & 7) + 1) / 2;
+ }
+ 
++/*
++ * The engine clock. The ROM leaves SPLL_SW_DIR_CONTROL at 0: then the chip itself does the
++ * reset and the lock of the PLL (SPLL_TIME) and says when it is done. The engine has to be on
++ * the bus clock before the divider changes, and is taken back after it. With the divider alone
++ * the chip says it is done, but the engine stays on the 100 MHz of the bus: too slow even for
++ * the display. Taking the PLL over (SW_DIR_CONTROL = 1) without the bypass stops the engine,
++ * and the next register read stops the whole Mac.
++ */
++static bool r580_spll_ready(struct radeon_device *rdev)
++{
++	int i;
++
++	for (i = 0; i < 2000; i++) {
++		if (RREG32_PLL(SPLL_FUNC_CNTL) & SPLL_CHG_STATUS)
++			return true;
++		udelay(1);
++	}
++	return false;
++}
++
++static bool r580_spll_set(struct radeon_device *rdev, u32 pll)
++{
++	WREG32_PLL(SPLL_FUNC_CNTL, pll & ~SPLL_CHG_STATUS);
++	udelay(2);
++	return r580_spll_ready(rdev);
++}
++
++static bool r580_spll_change(struct radeon_device *rdev, u32 pll)
++{
++	return r580_spll_set(rdev, RREG32_PLL(SPLL_FUNC_CNTL) | MPLL_BYPASS_EN) &&
++	       r580_spll_set(rdev, pll | MPLL_BYPASS_EN) &&
++	       r580_spll_set(rdev, pll & ~MPLL_BYPASS_EN);
++}
++
++static int radeon_x1950_engine = 574;
++MODULE_PARM_DESC(x1950_engine, "X1950 XT with the ROM of the Mac: engine clock in MHz with x1950=1, 503 to 594 (default 574; 0 = the 503 of the ROM)");
++module_param_named(x1950_engine, radeon_x1950_engine, int, 0444);
++
++#define R580_SPLL_ROM	(3 << 2 | 148 << 5)	/* 27 MHz x 149 / 4 / 2 = 503 MHz */
++
++static void r580_pmac_sclk(struct radeon_device *rdev)
++{
++	u32 pll = RREG32_PLL(SPLL_FUNC_CNTL), fb = DIV_ROUND_CLOSEST(radeon_x1950_engine * 8, 27);
++	bool ok;
++
++	if (radeon_x1950_engine < 503 || radeon_x1950_engine > 594)
++		return;
++	/* only from the state of the ROM: running, not bypassed, the chip in charge, nothing pending */
++	if ((pll & (0x1fff | MPLL_BYPASS_EN | SPLL_CHG_STATUS)) != (R580_SPLL_ROM | SPLL_CHG_STATUS) ||
++	    (RREG32_PLL(SPLL_CNTL_MODE) & SPLL_SW_DIR_CONTROL))
++		return;
++	ok = r580_spll_change(rdev, (pll & ~MPLL_FB_DIV_MASK) | (fb - 1) << 5);
++	if (!ok)
++		r580_spll_change(rdev, pll);
++	dev_info(rdev->dev, "engine at %u MHz%s\n",
++		 DIV_ROUND_CLOSEST(27 * (((RREG32_PLL(SPLL_FUNC_CNTL) & MPLL_FB_DIV_MASK) >> 5) + 1), 8),
++		 ok ? "" : ", the change did not finish");
++}
++
+ #define R520_MC_ARB_DRAM_PENALTIES3	0x15
+ #define   MC_RATIO_CLK_MODE_MASK	(3 << 8)
+ #define R520_MC_ARB_RATIO_CLK_SEQ	0x16
+@@ -406,6 +468,7 @@
+ 		return;
+ 	rv515_mc_stop(rdev, &save);
+ 	r520_mc_wait_for_idle(rdev);
++	r580_pmac_sclk(rdev);
+ 	for (i = 1; i <= 5; i++) {
+ 		r580_mpll_set(rdev, R580_MPLL(3, 200));
+ 		bad = r580_mem_alive(rdev) ? r580_vram_test_errors(rdev, 0) + r580_vram_test_errors(rdev, 0xffffffff) : 9999;

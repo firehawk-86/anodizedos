@@ -1,7 +1,8 @@
-/* anodizedos-uiterlijk licht|donker|auto|wissel|status|achtergrond FILE|bijwerken [start]: light and dark, as on macOS.
+/* anodizedos-uiterlijk licht|donker|auto|wissel|status|achtergrond FILE|bijwerken [start]|doek: light and dark, as on macOS.
  * The programs of the desktop change over one after the other, which took some three seconds in bits and pieces. So: a picture of the screen goes over everything (with a compositor, and not over a film on
  * the whole screen), all settings go out in one go, the program waits until the windows below are done, and then the picture fades away. It was a Python script; only starting that took a second on a G5. */
 #include <gio/gio.h>
+#include <gdk-pixbuf/gdk-pixbuf.h>
 #include <X11/Xlib.h>
 #include <X11/Xatom.h>
 #include <X11/Xutil.h>
@@ -69,6 +70,22 @@ static Window dek(void)
     int x, y; if (XFixesQueryExtension(d, &x, &y)) { XserverRegion r = XFixesCreateRegion(d, NULL, 0); XFixesSetWindowShapeRegion(d, w, ShapeInput, 0, 0, r); XFixesDestroyRegion(d, r); }   /* clicks go to what is below */
     XMapRaised(d, w); XSync(d, False); return w;
 }
+/* ---- the wallpaper on the bare screen, where no login screen has left one (the stick, or a Mac that logs in by itself): otherwise the screen is black until xfdesktop is there ---- */
+static void doek(const char *f)
+{
+    int s = DefaultScreen(d), b = DisplayWidth(d, s), h = DisplayHeight(d, s), diep = DefaultDepth(d, s), pw, ph; Visual *v = DefaultVisual(d, s); if (diep != 24 || v->red_mask != 0xff0000 || v->blue_mask != 0xff) return;
+    XRRScreenResources *r = XRRGetScreenResourcesCurrent(d, wortel); int aan = 0; for (int i = 0; r && i < r->ncrtc; i++) { XRRCrtcInfo *c = XRRGetCrtcInfo(d, r, r->crtcs[i]); if (c && c->mode) aan++; if (c) XRRFreeCrtcInfo(c); } if (r) XRRFreeScreenResources(r);
+    if (aan > 1 || !gdk_pixbuf_get_file_info(f, &pw, &ph) || pw < 1 || ph < 1) return;   /* two screens: each has a picture of its own, leave that to xfdesktop */
+    double m = MAX((double)b / pw, (double)h / ph); int w = MAX(b, (int)(pw * m + .5)), g = MAX(h, (int)(ph * m + .5)); GdkPixbuf *q = gdk_pixbuf_new_from_file_at_scale(f, w, g, FALSE, NULL); if (!q) return;   /* fills the screen, what is too much falls off on both sides: "zoomed" */
+    int n = gdk_pixbuf_get_n_channels(q), rs = gdk_pixbuf_get_rowstride(q), x0 = (w - b) / 2, y0 = (g - h) / 2; const guchar *u = gdk_pixbuf_read_pixels(q); guint32 *z = g_new(guint32, (gsize)b * h);
+    for (int y = 0; y < h; y++) { const guchar *k = u + (gsize)(y + y0) * rs + x0 * n; guint32 *o = z + (gsize)y * b; for (int x = 0; x < b; x++, k += n) o[x] = 0xff000000u | k[0] << 16 | k[1] << 8 | k[2]; }
+    XImage *i = XCreateImage(d, v, diep, ZPixmap, 0, (char *)z, b, h, 32, b * 4); if (!i) return; i->byte_order = G_BYTE_ORDER == G_BIG_ENDIAN ? MSBFirst : LSBFirst;
+    Pixmap p = XCreatePixmap(d, wortel, b, h, diep); GC c = XCreateGC(d, p, 0, NULL); XPutImage(d, p, c, i, 0, 0, 0, 0, b, h); XFreeGC(d, c);
+    XGrabServer(d); if (!eigenschap(wortel, "_XROOTPMAP_ID", XA_PIXMAP, 0)) {   /* still nobody else */
+        XChangeProperty(d, wortel, at("_XROOTPMAP_ID"), XA_PIXMAP, 32, PropModeReplace, (guchar *)&p, 1); XChangeProperty(d, wortel, at("ESETROOT_PMAP_ID"), XA_PIXMAP, 32, PropModeReplace, (guchar *)&p, 1);
+        XSetWindowBackgroundPixmap(d, wortel, p); XClearWindow(d, wortel); XSetCloseDownMode(d, RetainPermanent); }   /* the picture stays when this program is gone */
+    XUngrabServer(d); XSync(d, False); spoor("wallpaper on the bare screen");
+}
 static int schade = -1;
 static void letop(Window niet) { int f; if (!XDamageQueryExtension(d, &schade, &f)) { schade = -1; return; } Window r, o, *k = NULL; guint n = 0; if (!XQueryTree(d, wortel, &r, &o, &k, &n)) return; for (guint i = 0; i < n; i++) { XWindowAttributes a; if (k[i] != niet && XGetWindowAttributes(d, k[i], &a) && a.map_state == IsViewable && a.class == InputOutput) XDamageCreate(d, k[i], XDamageReportNonEmpty); } if (k) XFree(k); XSync(d, False); }
 /* Quiet on the screen is not enough: a program that is still reading the theme draws nothing either. So every window is also asked for a sign of life (_NET_WM_PING) again and again; one that is at work answers late. */
@@ -131,12 +148,13 @@ int main(int n, char **a)
     #define WENS(m) (!strcmp(m, "auto") ? klok : (m))
     if (!strcmp(o, "status")) { g_print("mode: %s, now: %s\n", stand, *act ? act : "unknown"); return 0; }
     if (!strcmp(o, "bijwerken") && n < 3 && !strcmp(WENS(stand), act)) return 0;   /* the usual case, every five minutes */
-    GError *e = NULL; if (!(bus = g_bus_get_sync(G_BUS_TYPE_SESSION, NULL, &e))) { g_printerr("%s\n", e->message); g_clear_error(&e); }
+    GError *e = NULL; if (strcmp(o, "doek") && !(bus = g_bus_get_sync(G_BUS_TYPE_SESSION, NULL, &e))) { g_printerr("%s\n", e->message); g_clear_error(&e); }
     if ((d = XOpenDisplay(NULL))) { wortel = DefaultRootWindow(d); XSetErrorHandler(fout); }
     if (!strcmp(o, "licht") || !strcmp(o, "donker") || !strcmp(o, "auto")) { schrijf("uiterlijk", o); doe(WENS(o), FALSE); }
     else if (!strcmp(o, "wissel")) { const char *m = !strcmp(act, "donker") ? "licht" : "donker"; schrijf("uiterlijk", m); doe(m, FALSE); }
     else if (!strcmp(o, "achtergrond") && n > 2 && g_file_test(a[2], G_FILE_TEST_IS_REGULAR)) { char *f = realpath(a[2], NULL); g_autofree char *k = g_strconcat("achtergrond-", *act ? act : "licht", NULL); if (!f) return 1; schrijf(k, f); papier(f); afwachten(); }
     else if (!strcmp(o, "bijwerken")) { gboolean login = n > 2 && !strcmp(a[2], "start"); if (strcmp(WENS(stand), act)) doe(WENS(stand), login); else if (login) { kantoor(); g_autofree char *f = papier_van(act); papier(f); zet("xfce4-panel", "/panels/dark-mode", g_variant_new_boolean(FALSE)); afwachten(); } }
+    else if (!strcmp(o, "doek")) { if (d && !eigenschap(wortel, "_XROOTPMAP_ID", XA_PIXMAP, 0)) { const char *m = WENS(stand); g_autofree char *f = papier_van(m); doek(f); } return 0; }
     else if (!strcmp(o, "balk")) { static const int w[] = { 1, 2, 7 }; for (int i = 0; i < 3; i++) { sleep(w[i]); balkiconen(); } }
     else { g_printerr("anodizedos-uiterlijk licht|donker|auto|wissel|status|achtergrond FILE|bijwerken\n"); return 1; }
     return 0;

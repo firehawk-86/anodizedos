@@ -1,0 +1,25 @@
+--- a/drivers/gpu/drm/radeon/radeon_object.c
++++ b/drivers/gpu/drm/radeon/radeon_object.c
+@@ -679,14 +679,19 @@
+ 	if (!force_drop)
+ 		dma_resv_assert_held(bo->tbo.base.resv);
+ 
+-	if (!(bo->tiling_flags & RADEON_TILING_SURFACE))
+-		return 0;
+-
++	/*
++	 * The buffer leaves its place: its surface register has to go, also when
++	 * somebody took RADEON_TILING_SURFACE off the buffer in the meantime.
++	 * What stays behind swaps the bytes of whatever comes there next.
++	 */
+ 	if (force_drop) {
+ 		radeon_bo_clear_surface_reg(bo);
+ 		return 0;
+ 	}
+ 
++	if (!(bo->tiling_flags & RADEON_TILING_SURFACE))
++		return 0;
++
+ 	if (bo->tbo.resource->mem_type != TTM_PL_VRAM) {
+ 		if (!has_moved)
+ 			return 0;

@@ -1,0 +1,19 @@
+The tip of the bell stays away while its list is open: with the pointer still on the bell it lay over the switch of Do not disturb (seen by the owner on the live stick, 2026-12-28).
+--- a/panel-plugin/notification-plugin.c
++++ b/panel-plugin/notification-plugin.c
+@@ -61,6 +61,7 @@
+                    G_CALLBACK(cb_menu_selection_done), notification_plugin);
+ 
+   gtk_toggle_button_set_active (GTK_TOGGLE_BUTTON (notification_plugin->button), TRUE);
++  gtk_widget_set_has_tooltip (notification_plugin->button, FALSE);  /* AnodizedOS: with the pointer still on the bell its tip lay over the list */
+   gtk_menu_popup_at_widget(GTK_MENU(menu),
+                            notification_plugin->button,
+                            xfce_panel_plugin_get_orientation(notification_plugin->plugin) == GTK_ORIENTATION_VERTICAL
+@@ -98,6 +99,7 @@
+ static void
+ cb_menu_selection_done(GtkMenuShell *menu, NotificationPlugin *notification_plugin) {
+   gtk_toggle_button_set_active (GTK_TOGGLE_BUTTON (notification_plugin->button), FALSE);
++  gtk_widget_set_has_tooltip (notification_plugin->button, TRUE);
+   gtk_widget_set_visible(notification_plugin->button,
+                          !notification_plugin->hide_on_read
+                          || notification_plugin->new_notifications);

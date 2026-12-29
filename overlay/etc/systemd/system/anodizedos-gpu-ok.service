@@ -1,6 +1,6 @@
+# Goes on until the desktop is there, however long that takes: when it gave up after three minutes, a Mac whose login screen had been away for a while started in safe graphics the next time (2026-12-28).
 [Unit]
 Description=AnodizedOS graphics start succeeded
 [Service]
-Type=oneshot
-TimeoutStartSec=300
-ExecStart=/bin/sh -c 'for i in $(seq 1 40); do X=$(pgrep -o -x Xorg) && pgrep "xfce4-session|lightdm-gtk-gre" >/dev/null && sleep 15 && [ "$(pgrep -o -x Xorg)" = "$X" ] && exec /usr/local/sbin/anodizedos-gpu ok; sleep 5; done; echo "no desktop yet; keeping the safe choice for the next start"'
+Type=exec
+ExecStart=/bin/sh -c 'while :; do X=$(pgrep -o -x Xorg) && pgrep "xfce4-session|lightdm-gtk-gre" >/dev/null && sleep 15 && [ "$(pgrep -o -x Xorg)" = "$X" ] && exec /usr/local/sbin/anodizedos-gpu ok; sleep 5; done'

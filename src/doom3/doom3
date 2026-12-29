@@ -12,13 +12,15 @@ GROOT = 485257318; SOM = "b42260fd08feb13c2f035a3746f8c1e3472151f0f781b8a2d1da23
 L = (os.environ.get("LC_ALL") or os.environ.get("LC_MESSAGES") or os.environ.get("LANG") or "en")[:2] == "nl"; t = lambda nl, en: nl if L else en
 HALF = "base (incomplete)"   # here the bought game waits until all files are there: a half filled base/ would keep the demo from starting
 def spel(m="base"): return [k for k in range(9) if not os.path.exists(f"{MAP}/{m}/pak00{k}.pk4")]   # what is missing of the bought game: 0-4 are on the discs, 5-8 come from update 1.3.1
+# The engine picks Ultra by itself on every computer with 1 GB of memory: 9 to 14 pictures a second on a G5 with an X1900. High quality with shadows gives 22 to 27 and looks nearly the same (measured 2026-12-28, 1920x1200).
+KWALITEIT = [("com_machineSpec", "2"), ("image_useCompression", "1"), ("image_usePrecompressedTextures", "1"), ("image_anisotropy", "1"), ("r_useSoftParticles", "0")]
 def scherm():
-    """first start of this game: full screen at the size the desktop has. Some screens (Apple Cinema) offer one size only, and the engine falls back to a small window when it asks for another. Later the choice in the game's own menu counts."""
+    """first start of this game: high quality, and full screen at the size the desktop has. Some screens (Apple Cinema) offer one size only, and the engine falls back to a small window when it asks for another. Later the choice in the game's own menu counts."""
     if os.path.exists(os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "dhewm3", "base" if not spel() else "demo", "dhewm.cfg")): return []
     try: x = subprocess.run(["xrandr", "--current"], capture_output=True, text=True, timeout=10).stdout
-    except (OSError, subprocess.TimeoutExpired): return []
+    except (OSError, subprocess.TimeoutExpired): x = ""
     m = re.search(r" connected primary (\d+)x(\d+)\+", x) or re.search(r" connected (\d+)x(\d+)\+", x)
-    return [w for k, n in (("r_mode", "-1"), ("r_customWidth", m[1]), ("r_customHeight", m[2]), ("r_fullscreen", "1")) for w in ("+set", k, n)] if m else []
+    return [w for k, n in KWALITEIT + ([("r_mode", "-1"), ("r_customWidth", m[1]), ("r_customHeight", m[2]), ("r_fullscreen", "1")] if m else []) for w in ("+set", k, n)]
 def start():
     # the engine writes next to nothing in its data folder; its own folder has the two game libraries
     # the graphics driver works on the second processor, and the engine swaps pictures so that both have work: about a third faster on a dual G5

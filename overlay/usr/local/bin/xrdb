@@ -1,0 +1,5 @@
+#!/bin/sh
+# Every login gives xrdb a few plain lines to read (/etc/xdg/xfce4/xinitrc: "xrdb -merge -"), and xrdb runs the whole C compiler over them: 19 MB to read from a stick. Only lines with a # in them (#define, #include) still get the compiler.
+[ "$*" = "-merge -" ] || exec /usr/bin/xrdb "$@"
+T=$(cat); case $T in *\#*) N=;; *) N=-nocpp;; esac
+printf '%s\n' "$T" | /usr/bin/xrdb $N -merge -

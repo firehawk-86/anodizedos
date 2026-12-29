@@ -1,0 +1,208 @@
+The wallpaper no longer waits for the service that makes thumbnails (tumblerd): with the live stick the screen stayed black for 25 s (seen by the owner on the G5 and in the emulator, 2026-12-28), and with an empty desktop the service was started for nothing at every login.
+--- a/common/xfdesktop-thumbnailer.c
++++ b/common/xfdesktop-thumbnailer.c
+@@ -55,6 +55,11 @@
+     guint handle;
+ 
+     guint request_timer_id;
++
++    /* AnodizedOS: files that wait for the answer of the service */
++    GSList *early;
++    gboolean asked;
++    gboolean answered;
+ };
+ 
+ static void xfdesktop_thumbnailer_dispose(GObject *object);
+@@ -104,6 +109,72 @@
+                         G_TYPE_STRING, G_TYPE_STRING);
+ }
+ 
++/* AnodizedOS: this used to be asked with waiting calls when the program starts, before the first wallpaper was drawn. The
++ * service has to be started for it and reads some 60 libraries: from a stick the screen stayed black for 25 s (the end of
++ * D-Bus' patience), and with an empty desktop nobody needed it. Now the first file that may have a thumbnail asks, and
++ * nobody waits for the answer. */
++#define PATIENCE 120000  /* ms */
++
++static void
++flavors_known(GObject *source, GAsyncResult *res, gpointer data)
++{
++    XfdesktopThumbnailer *thumbnailer = data;
++    gchar **supported_flavors = NULL;
++
++    if (tumbler_thumbnailer1_call_get_flavors_finish(TUMBLER_THUMBNAILER1(source), &supported_flavors, res, NULL)
++        && supported_flavors != NULL)
++    {
++        for (gint n = 0; supported_flavors[n] != NULL; ++n) {
++            if (g_strcmp0(supported_flavors[n], "large")) {
++                thumbnailer->big_thumbnails = TRUE;
++            }
++        }
++    } else {
++        g_warning("Thumbnailer failed calling GetFlavors");
++    }
++    g_strfreev(supported_flavors);
++
++    thumbnailer->answered = TRUE;
++    GSList *early = g_slist_reverse(thumbnailer->early);
++    thumbnailer->early = NULL;
++    if (thumbnailer->proxy != NULL) {
++        for (GSList *l = early; l != NULL; l = l->next) {
++            xfdesktop_thumbnailer_queue_thumbnail(thumbnailer, l->data);
++        }
++    }
++    g_slist_free_full(early, g_free);
++    g_object_unref(thumbnailer);
++}
++
++static void
++supported_known(GObject *source, GAsyncResult *res, gpointer data)
++{
++    XfdesktopThumbnailer *thumbnailer = data;
++    gchar **supported_uris = NULL;
++    GError *error = NULL;
++
++    if (!tumbler_thumbnailer1_call_get_supported_finish(TUMBLER_THUMBNAILER1(source),
++                                                        &supported_uris,
++                                                        &thumbnailer->supported_mimetypes,
++                                                        res,
++                                                        &error))
++    {
++        g_message("No thumbnails on the desktop: %s", error->message);
++        g_clear_error(&error);
++    }
++    g_strfreev(supported_uris);
++    tumbler_thumbnailer1_call_get_flavors(TUMBLER_THUMBNAILER1(source), NULL, flavors_known, thumbnailer);
++}
++
++static void
++ask_service(XfdesktopThumbnailer *thumbnailer)
++{
++    thumbnailer->asked = TRUE;
++    if (thumbnailer->proxy != NULL) {
++        tumbler_thumbnailer1_call_get_supported(thumbnailer->proxy, NULL, supported_known, g_object_ref(thumbnailer));
++    }
++}
++
+ static void
+ xfdesktop_thumbnailer_init(XfdesktopThumbnailer *thumbnailer)
+ {
+@@ -112,17 +183,17 @@
+     connection = g_bus_get_sync(G_BUS_TYPE_SESSION, NULL, NULL);
+ 
+     if(connection) {
++        /* does not start the service, that comes with the first question */
+         thumbnailer->proxy = tumbler_thumbnailer1_proxy_new_sync(connection,
+-                                                                 G_DBUS_PROXY_FLAGS_NONE,
++                                                                 G_DBUS_PROXY_FLAGS_DO_NOT_LOAD_PROPERTIES
++                                                                 | G_DBUS_PROXY_FLAGS_DO_NOT_AUTO_START_AT_CONSTRUCTION,
+                                                                  "org.freedesktop.thumbnails.Thumbnailer1",
+                                                                  "/org/freedesktop/thumbnails/Thumbnailer1",
+                                                                  NULL,
+                                                                  NULL);
+ 
+         if(thumbnailer->proxy) {
+-            gchar **supported_uris = NULL;
+-            gchar **supported_flavors = NULL;
+-
++            g_dbus_proxy_set_default_timeout(G_DBUS_PROXY(thumbnailer->proxy), PATIENCE);
+ 
+             g_signal_connect(thumbnailer->proxy,
+                              "finished",
+@@ -132,32 +203,6 @@
+                              "ready",
+                              G_CALLBACK(xfdesktop_thumbnailer_thumbnail_ready_dbus),
+                              thumbnailer);
+-
+-            tumbler_thumbnailer1_call_get_supported_sync(thumbnailer->proxy,
+-                                                         &supported_uris,
+-                                                         &thumbnailer->supported_mimetypes,
+-                                                         NULL,
+-                                                         NULL);
+-
+-            tumbler_thumbnailer1_call_get_flavors_sync(thumbnailer->proxy,
+-                                                       &supported_flavors,
+-                                                       NULL,
+-                                                       NULL);
+-
+-            if(supported_flavors != NULL) {
+-                gint n;
+-                for(n = 0; supported_flavors[n] != NULL; ++n) {
+-                    if(g_strcmp0(supported_flavors[n], "large")) {
+-                        thumbnailer->big_thumbnails = TRUE;
+-                    }
+-                }
+-            } else {
+-                thumbnailer->big_thumbnails = FALSE;
+-                g_warning("Thumbnailer failed calling GetFlavors");
+-            }
+-
+-            g_strfreev(supported_flavors);
+-            g_strfreev(supported_uris);
+         }
+ 
+         g_object_unref(connection);
+@@ -199,6 +244,7 @@
+     XfdesktopThumbnailer *thumbnailer = XFDESKTOP_THUMBNAILER(object);
+ 
+     g_slist_free(thumbnailer->queue);
++    g_slist_free_full(thumbnailer->early, g_free);
+ 
+     if (thumbnailer->supported_mimetypes != NULL) {
+         g_strfreev(thumbnailer->supported_mimetypes);
+@@ -279,6 +325,28 @@
+     g_return_val_if_fail(XFDESKTOP_IS_THUMBNAILER(thumbnailer), FALSE);
+     g_return_val_if_fail(file != NULL, FALSE);
+ 
++    if (thumbnailer->proxy == NULL) {
++        return FALSE;
++    }
++    if (!thumbnailer->answered) {
++        /* folders and starters never have one: no reason to start the service */
++        GFile *f = g_file_new_for_path(file);
++        gchar *type = xfdesktop_get_file_mimetype(f);
++        gboolean never = type == NULL || g_strcmp0(type, "inode/directory") == 0 || g_strcmp0(type, "application/x-desktop") == 0;
++        g_free(type);
++        g_object_unref(f);
++        if (never) {
++            return FALSE;
++        }
++        if (g_slist_find_custom(thumbnailer->early, file, (GCompareFunc)g_strcmp0) == NULL) {
++            thumbnailer->early = g_slist_prepend(thumbnailer->early, g_strdup(file));
++        }
++        if (!thumbnailer->asked) {
++            ask_service(thumbnailer);
++        }
++        return TRUE;
++    }
++
+     if(!xfdesktop_thumbnailer_is_supported(thumbnailer, file)) {
+         XF_DEBUG("file: %s not supported", file);
+         return FALSE;
+@@ -337,6 +405,15 @@
+     g_return_if_fail(XFDESKTOP_IS_THUMBNAILER(thumbnailer));
+     g_return_if_fail(file != NULL);
+ 
++    if (!thumbnailer->answered) {  /* nothing can be under way yet */
++        item = g_slist_find_custom(thumbnailer->early, file, (GCompareFunc)g_strcmp0);
++        if (item != NULL) {
++            g_free(item->data);
++            thumbnailer->early = g_slist_delete_link(thumbnailer->early, item);
++        }
++        return;
++    }
++
+     if (thumbnailer->request_timer_id != 0) {
+         g_source_remove(thumbnailer->request_timer_id);
+ 
+@@ -373,6 +450,11 @@
+ {
+     g_return_if_fail(XFDESKTOP_IS_THUMBNAILER(thumbnailer));
+ 
++    if (!thumbnailer->answered) {
++        g_slist_free_full(thumbnailer->early, g_free);
++        thumbnailer->early = NULL;
++        return;
++    }
+     g_slist_foreach(thumbnailer->queue, (GFunc)xfdesktop_thumbnailer_dequeue_foreach, thumbnailer);
+ }
+ 

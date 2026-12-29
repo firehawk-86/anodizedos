@@ -8,3 +8,5 @@ backintime-qt
 xfce4-screensaver
 # the eject key of the Mac keyboard (xfce4-keyboard-shortcuts.xml)
 eject
+# the small program udev asks whether a phone or player on USB speaks MTP; without it every start had a line of complaint
+libmtp-runtime

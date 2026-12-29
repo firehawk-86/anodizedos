@@ -1,0 +1,12 @@
+The window manager did not find the picture behind the windows (_XROOTPMAP_ID): it copied 4 bytes of an 8 byte value, on a 64 bits big-endian computer always the half with the zeros. So the screen went black at every login, from the start of the window manager until the desktop had drawn its own wallpaper (2026-12-28). Right on other computers by luck.
+--- a/src/compositor.c
++++ b/src/compositor.c
+@@ -948,7 +948,7 @@
+             (actual_format == 32) &&
+             (nitems == 1))
+         {
+-            memcpy (&pixmap, prop, 4);
++            memcpy (&pixmap, prop, sizeof (pixmap));  /* AnodizedOS: a list of 32 bits values comes as longs; 4 bytes are the wrong half on a 64 bits big-endian computer */
+             XFree (prop);
+             pa.repeat = TRUE;
+             format = XRenderFindVisualFormat (dpy, screen_info->visual);

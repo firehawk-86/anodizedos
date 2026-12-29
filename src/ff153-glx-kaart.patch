@@ -1,0 +1,17 @@
+--- a/gfx/gl/GLContextGLX.h	2026-12-29 15:37:30.633380547 +0100
++++ b/gfx/gl/GLContextGLX.h	2026-12-29 15:37:30.642563797 +0100
+@@ -47,6 +47,14 @@
+ 
+   bool SwapBuffers() override;
+ 
++  // With GLX the window itself is the drawable and there is no surface that
++  // could be lost. Without this RenderCompositorOGLSWGL::Resume() fails on X11
++  // where EGL is not available, and gfx.webrender.software.opengl falls back to
++  // plain software compositing.
++  bool RenewSurface(widget::CompositorWidget* aWidget) override {
++    return !IsOffscreen() && MakeCurrent(true);
++  }
++
+   GLint GetBufferAge() const override;
+ 
+   void GetWSIInfo(nsCString* const out) const override;

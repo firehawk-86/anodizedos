@@ -5,7 +5,7 @@
 #   anodizedos.gpu=force  radeon even after a failed start
 #   anodizedos.bios=free  our own BIOS image for the X1900 (src/vrijbios), also when there is a file in /lib/firmware/radeon; =none: never ours; =own: a file kept in reserve in /usr/lib/anodizedos/videobios-eigen/radeon
 #   anodizedos.x=exa|glamor|noaccel   acceleration method of the X driver; NVIDIA knows only exa (default) and noaccel (picture in full colour, the card draws nothing itself)
-STATE=/var/lib/anodizedos; TRY=$STATE/3d-trying; LOG=$STATE/gpu.log
+STATE=/var/lib/anodizedos; TRY=$STATE/3d-trying; LOG=$STATE/gpu.log; X1950=$STATE/x1950-uit
 mkdir -p $STATE
 # This program is what the login screen waits for: no lspci, cat and tail here, every program that has to come from the disk costs a tenth of a second at this moment.
 read -r CMDLINE < /proc/cmdline
@@ -25,10 +25,20 @@ case "$CARDS" in *1002:*) D=radeon;; *10de:*) D=nouveau;; *) D=;; esac
 use=$D
 # nouveau's own X driver has no glamor, and glamor through modesetting is broken on big-endian (Mesa issue 12468)
 case $D:$accel in nouveau:noaccel) ;; nouveau:*) accel=exa;; *:) accel=glamor;; esac
-if [ -z "$D" ]; then use=other   # its own driver may still be on the way and takes the place of the firmware's screen; this program can start before the search for devices has begun
-  for i in $(seq 200); do systemctl is-active -q systemd-udev-trigger.service && break; sleep .1; done; udevadm settle -t 20
+if [ -z "$D" ]; then use=other   # no G5 has such a card, an emulator does. Its own driver takes the place of the firmware's screen, so it has to be there before the choice below.
+  # Load it here instead of waiting until udev does: on a slow computer that came after the wait of 20 s, X was tied to a screen that was gone by then, and there was no login screen (QEMU, 2026-12-28).
+  # A virtio card has its driver one level deeper. No driver for the card: then the firmware's screen stays, and that is fine.
+  for d in /sys/bus/pci/devices/*; do read -r c < $d/class; case $c in 0x03*) ;; *) continue;; esac
+    for m in $d/modalias $d/virtio*/modalias; do [ -e "$m" ] && read -r a < "$m" && modprobe -qb "$a"; done
+    # and wait until udev has done its work for it, as below for the cards of a G5: X asks udev which cards there are
+    for c in $d/drm/card* $d/virtio*/drm/card*; do
+      [ -e "$c/dev" ] && read -r n < "$c/dev" || continue; i=0; while [ ! -e "/run/udev/data/c$n" ] && [ $i -lt 200 ]; do sleep .05; i=$((i+1)); done
+    done
+  done
 elif [ "$mode" = safe ]; then use=safe; log "safe graphics chosen in the boot menu"
-elif [ -e $TRY ] && [ "$mode" != force ]; then use=safe; log "last start with 3D did not reach the desktop, using safe graphics"; rm -f $TRY; fi
+elif [ -e $TRY ] && [ "$mode" != force ]; then use=safe; log "last start with 3D did not reach the desktop, using safe graphics"; rm -f $TRY
+  # the kernel gives an X1950 XT with a Mac ROM its 512 MB and 900 MHz (radeon.vram512, radeon.x1950). Should that be the reason: from now on the settings of the ROM. Remove the file to try again.
+  case "$CARDS" in *1002:7244*) [ -e $X1950 ] || { : > $X1950; log "X1950 XT: from the next start on with the settings of its ROM ($X1950)"; };; esac; fi
 if [ "$use" = radeon ] || [ "$use" = nouveau ]; then
   touch $TRY; sync
   # a Mac X1900 has no BIOS that Linux can read: without a file chosen by the owner the driver gets our own. The kernel looks in this folder first.
@@ -40,6 +50,7 @@ if [ "$use" = radeon ] || [ "$use" = nouveau ]; then
   done
   E=/usr/lib/anodizedos/videobios-eigen; [ "$b" = own ] && ls $E/radeon/vbios* >/dev/null 2>&1 && printf %s $E > /sys/module/firmware_class/parameters/path && log "video BIOS from the reserve"
   o=; [ $D:$accel = nouveau:noaccel ] && o=noaccel=1   # no command channel at all: works also when the drawing part of the driver hangs
+  case "$CARDS" in *1002:7244*) [ -e $X1950 ] && o="$o vram512=0 x1950=0";; esac
   modprobe $D $o || log "$D failed to load"
   # Only the card itself; "settle" also waits for sound, network and everything else that is still starting. udev writes this file when it has done its work
   # for the device: that takes about three seconds here, because everything starts at once (measured on the G5, 2026-12-27), not because of this program.

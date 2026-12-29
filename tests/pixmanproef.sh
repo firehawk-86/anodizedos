@@ -1,0 +1,10 @@
+#!/bin/bash
+# pixmanproef.sh FOLDER [WHICH]: pixman's own 35 tests (most compare millions of drawings with known sums) with the library of FOLDER/WHICH (nieuw or kaal; made by PROEF=1 src/bureau/bouw-pixman.sh), on the PC as a POWER7: the same AltiVec code runs.
+# Not as a 970 (CPU=970): qemu-ppc64 in user mode clears 32 bytes with dcbz there and glibc counts on the 128 of a real G5, so memset and calloc leave rubbish (found 2026-12-28, Debian's own library fails the same way). The whole emulated Mac (vm.sh) does it right. EXTRA="PIXMAN_DISABLE=vmx": without AltiVec. TESTS="...": only these. A line per test, last line GOOD or FAULT.
+F=$(realpath "${1:?folder}"); W=${2:-nieuw}; export F W CPU=${CPU:-power7} EXTRA; U=$(mktemp -d); export U; Q=$(command -v qemu-ppc64-static || command -v qemu-ppc64); export Q
+# the long ones first, each with some threads
+LANG_="scaling-test blitters-test affine-test composite glyph-test cover-test stress-test tolerance-test thread-test solid-test matrix-test filter-reduction-test"
+KORT="oob-test infinite-loop trap-crasher fence-image-self-test region-translate-test fetch-test a1-trap-test prng-test radial-invalid pdf-op-test region-test region-fractional-test combiner-test scaling-crash-test alpha-loop scaling-helpers-test rotate-test alphamap gradient-crash-test pixel-test composite-traps-test region-contains-test neg-stride-test"
+een() { s=${EPOCHREALTIME/./}; env OMP_NUM_THREADS=${DRADEN:-3} $EXTRA timeout ${T:-1500} $Q -cpu $CPU -L $F/sys -E LD_LIBRARY_PATH=$F/$W:$F/sys/lib64 $F/$W/$1 > $U/$1.txt 2>&1; c=$?; printf '%-26s %s %5d tenths  %s\n' $1 "$([ $c = 0 ] && echo good || { [ $c = 77 ] && echo "skipped" || echo "FAULT($c)"; })" $(( (${EPOCHREALTIME/./} - s) / 100000 )) "$(tail -n 1 $U/$1.txt | cut -c1-90)"; }; export -f een
+printf '%s\n' ${TESTS:-$LANG_ $KORT} | xargs -P ${P:-5} -I{} bash -c 'een {}' | tee $U/alles
+n=$(grep -c . $U/alles); g=$(grep -cE ' (good|skipped) ' $U/alles); [ "$n" = "$g" ] && echo "GOOD $W on $CPU $EXTRA: $g of $n" || echo "FAULT $W on $CPU $EXTRA: $g of $n"; rm -rf $U; [ "$n" = "$g" ]

@@ -10,5 +10,7 @@ done
 [ -n "$n" ] || { echo "update-grub: no complete kernel found, nothing changed" >&2; exit 0; }
 link() { ln -sfn "boot/vmlinux-$1" "/vmlinux$2.n"; mv -fT "/vmlinux$2.n" "/vmlinux$2"; ln -sfn "boot/initrd.img-$1" "/initrd.img$2.n"; mv -fT "/initrd.img$2.n" "/initrd.img$2"; }
 link "$n" ""; if [ -n "$o" ]; then link "$o" .old; else rm -f /vmlinux.old /initrd.img.old; fi
-{ sed "s/@UUID@/$U/g" "$A"; [ ! -r /etc/anodizedos/grub-extra.cfg ] || cat /etc/anodizedos/grub-extra.cfg; } > "$G.n"; grep -q "$U" "$G.n" && mv -f "$G.n" "$G"; sync
+# Saving the memory to disk and switching off (hibernation) is still on trial: only with the file /etc/anodizedos/slaapstand the start looks in the swap space for a saved memory, and only then the menus offer it
+R=; [ ! -e /etc/anodizedos/slaapstand ] || R=$(awk '$3 == "swap" && $1 ~ /^UUID=[0-9a-f-]+$/ { print " resume=" $1; exit }' /etc/fstab)
+{ sed -e "s/@UUID@/$U/g" -e "s/^\(set k=\".*\)\"\$/\1$R\"/" "$A"; [ ! -r /etc/anodizedos/grub-extra.cfg ] || cat /etc/anodizedos/grub-extra.cfg; } > "$G.n"; grep -q "$U" "$G.n" && mv -f "$G.n" "$G"; sync
 echo "start menu: $n${o:+, and before it $o}"

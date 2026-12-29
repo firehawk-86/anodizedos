@@ -1,0 +1,36 @@
+The file window looked for the network at every first Open or Save of any program, for the view "Other Locations" that almost nobody opens: it started gvfsd-network, gvfsd-dnssd and wsdd (Python, 28 MB), and they stayed. Now it looks when that view is really shown.
+--- a/gtk/gtkplacesview.c
++++ b/gtk/gtkplacesview.c
+@@ -92,6 +92,7 @@
+   guint                          mounting_volume : 1;
+   guint                          unmounting_mount : 1;
+   guint                          fetching_networks : 1;
++  guint                          networks_wanted : 1;
+   guint                          loading : 1;
+   guint                          destroyed : 1;
+ };
+@@ -1065,6 +1066,14 @@
+   gboolean found;
+ 
+   priv = gtk_places_view_get_instance_private (view);
++
++  /* Every file chooser contains this view, but almost nobody opens it. Listing the
++   * network starts gvfsd-network, gvfsd-dnssd and wsdd (a Python program of 28 MB),
++   * and they stay. So look only when the view is really seen: see _map(). */
++  priv->networks_wanted = !gtk_widget_get_mapped (GTK_WIDGET (view));
++  if (priv->networks_wanted)
++    return;
++
+   supported_uris = g_vfs_get_supported_uri_schemes (g_vfs_get_default ());
+ 
+   for (found = FALSE; !found && supported_uris && supported_uris[0]; supported_uris++)
+@@ -2272,6 +2281,9 @@
+   gtk_entry_set_text (GTK_ENTRY (priv->address_entry), "");
+ 
+   GTK_WIDGET_CLASS (gtk_places_view_parent_class)->map (widget);
++
++  if (priv->networks_wanted)
++    fetch_networks (GTK_PLACES_VIEW (widget));
+ }
+ 
+ static void

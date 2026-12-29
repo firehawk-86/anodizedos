@@ -28,6 +28,8 @@ Every change is in this repository; the original source is the version named in 
 | Notices and the window of the volume and eject keys (xfce4-notifyd) | GPL-2.0 | deb.debian.org | `src/bureau/notifyd-*.patch`, build: `src/bureau/bouw-notifyd.sh` |
 | Files (thunar) | GPL-2.0+ | deb.debian.org | `src/bureau/thunar-adresveld.patch`, build: `src/bureau/bouw-thunar.sh` |
 | libXi (input library of X) | MIT | deb.debian.org | `src/bureau/libxi-loslaten.patch`, build: `src/bureau/bouw-libxi.sh` |
+| pixman (drawing library) | MIT | deb.debian.org | `src/bureau/pixman-*.patch` (by the G4 Linux project), build: `src/bureau/bouw-pixman.sh` |
+| VTE (the text part of the terminal) | LGPL-3+ | deb.debian.org | `src/bureau/vte-rijen.patch` (by the G4 Linux project), build: `src/bureau/bouw-vte.sh` |
 | Plank | GPL-3.0+ | deb.debian.org | `src/bureau/plank-*.patch`, build: `src/bureau/bouw-plank.sh` |
 | Atril | GPL-2.0+ | deb.debian.org | build options only: `src/bureau/bouw-atril.sh` |
 | mpv | GPL-2.0+ | deb.debian.org | `src/patch_mpv.py`, build: `src/mpv-build.sh`; `src/mpv-venster/` (ours, MIT) |
@@ -37,7 +39,7 @@ Every change is in this repository; the original source is the version named in 
 | Tailscale (only in the package source) | BSD-3-Clause | github.com/tailscale, 1.106.7, built with Go 1.27.5 (BSD-3-Clause) | `src/tailscale/patches/`; the item in the bar and the package `src/tailscale/balk/`, `src/tailscale/pakket/` (ours, MIT), build: `src/tailscale/*.sh`. The licences of all its parts are in the package |
 | WhiteSur theme and icons (Vince Liuice) | MIT, GPL-3.0 | github.com/vinceliuice | `rootfs/`, `ontwerp-anodizedos/` |
 
-The big-endian browser patches come from runlevel5/firefox-ppc64, most AltiVec video patches from Olsro/powervlc, some NVIDIA repairs from the G4 Linux project. Thank you.
+The big-endian browser patches come from runlevel5/firefox-ppc64, most AltiVec video patches from Olsro/powervlc, some NVIDIA repairs, the faster drawing (pixman) and a repair of the terminal from the G4 Linux project. Thank you.
 
 The weather in the bar is data from [Open-Meteo.com](https://open-meteo.com/) under CC BY 4.0. It is asked only when you switch the weather on, and then gets the position of the town you chose.
 

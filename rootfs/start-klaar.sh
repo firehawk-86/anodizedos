@@ -13,4 +13,5 @@ if [ "$2" != home ]; then
   rm -f $R/etc/X11/Xresources/x11-common   # one rule for programs of the 1990s, for which X's start ran the C compiler
 fi
 touch $R/etc/.updated $R/var/.updated   # must stay the last step: otherwise ldconfig runs at every start
-grep -v '[[:space:]\\]' $W/start-volgorde.txt | awk '{print $0" "32767-NR}' > /tmp/start-sort.txt
+K=$(ls $R/usr/lib/modules | sort -V | tail -1)   # the list was made with an older kernel
+sed "s|^usr/lib/modules/[^/]*|usr/lib/modules/$K|" $W/start-volgorde.txt | grep -v '[[:space:]\\]' | awk '{print $0" "32767-NR}' > /tmp/start-sort.txt

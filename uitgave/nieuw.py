@@ -37,7 +37,7 @@ def _deel(a, b):
 def ouder(a, b):   # a is older than b
     def delen(v): e, _, r = v.rpartition(":"); u, _, d = r.rpartition("-") if "-" in r else (r, "", "0"); return int(e or 0), u, d
     p, q = delen(a), delen(b); return (p[0] < q[0]) if p[0] != q[0] else (_deel(p[1], q[1]) or _deel(p[2], q[2])) < 0
-def kaal(v): return re.sub(r"\+(poweros|anodizedos)\d*$|\+b\d+$", "", v)   # without our mark or a rebuild
+def kaal(v): return re.sub(r"(\+b\d+)?(\+(poweros|anodizedos)\d*)?$", "", v, count=1)   # without our mark, a rebuild or both (0.46.4-1+b2+anodizedos1)
 def getallen(v): return tuple(int(x) for x in re.findall(r"\d+", v))
 
 def kernel(wij, snel, later):
