@@ -19,7 +19,7 @@ All of them have the same 64-bit processor family, and the kernel has the driver
 
 **Starting from a USB stick** does not work on every G5 of before late 2005; that is the firmware of the Mac, not the stick. On the tested Mac the screen of the Option key (⌥) shows the disk and a DVD, but not the stick; the stick starts with Cmd+Option+O+F and `boot ud:2,\\:tbxi`. Does that not work either? Burn the ISO to a DVD and choose it with the Option key: that works on the tested Mac (with a DVD+RW), and every one of these Macs came with a drive that reads it.
 
-**AirPort** does not work right after installing: the card needs a file from Broadcom that we may not pass on. Connect the Mac with a network cable once, open the Terminal, type `sudo apt update && sudo apt install firmware-b43-installer` and restart. That fetches the file and puts it in the right place. The packages and the download were checked, a real AirPort card was not: the tested Mac has none. Please report how it goes.
+**AirPort** does not work right after installing: the card needs a file from Broadcom that we may not pass on. Connect the Mac with a network cable once, open *First Steps*, press the button for the AirPort card and wait about a minute. That fetches the file and puts it in the right place; no restart needed. Before 1.1.29, or if you prefer to type: `sudo apt update && sudo apt install firmware-b43-installer`, then restart. The packages and the download were checked, a real AirPort card was not: the tested Mac has none. Please report how it goes.
 
 **Memory:** 2 GB or more. Many early models came with 256 or 512 MB: add memory first.
 

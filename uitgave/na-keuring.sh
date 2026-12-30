@@ -11,6 +11,6 @@ t g5; bash tests/g5-pakket.sh build/bijwerk-$N | tail -2
 t rehearsal; export VM=pwr-u; cp --reflink=auto tests/run/doel$((N-1)).qcow2 tests/run/doel-u.qcow2; (bash tests/bijwerkproef.sh doel-u build/uitgave/bron$N > build/meting/bij$N.log 2>&1; echo "rehearsal over $(date +%T)" >> build/meting/bij$N.log) &
 t github; [ ! -e build/uitgave/github$N ] || mv build/uitgave/github$N build/uitgave/github$N-$(date +%m%d%H%M)   # an earlier build of the same version
 bash publiek/uitgave.sh build/uitgave/github$N $K | tail -4
-wait; tail -25 build/meting/bij$N.log
+wait; podman stop -t 5 pwr-u >/dev/null 2>&1 || true; tail -25 build/meting/bij$N.log
 t history; bash uitgave/geschiedenis.sh $G/AnodizedOS-1.1-g5.iso | tail -2
 t READY

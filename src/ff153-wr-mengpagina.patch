@@ -1,0 +1,189 @@
+WebRender: let a page with mix-blend-mode at its root scroll from the picture cache.
+
+nu.nl scrolled at 8 pictures a second on the G5, because every step drew the
+whole window again. Two causes:
+1. The rounded corners of the browser window count as a complex clip, so a root
+   level blend container became one picture that is fixed to the window. Clips
+   that stand still in the window and that the compositor can do do not count
+   for this any more (clip_node_complex_clips_are_promotable).
+2. The slice of a blend container was atomic: a fixed header and the page that
+   scrolls below it in one slice. The container is now cut by scroll root as
+   any other content. It is merged again when a blended primitive is not in the
+   first slice of the container, because blending reads back its own slice only.
+Measured on the G5: 8.4 -> 23 pictures a second. Pages with all 15 blend modes
+look the same (build/meting/browser/meng-g5.sh).
+--- a/gfx/wr/webrender/src/clip.rs
++++ b/gfx/wr/webrender/src/clip.rs
+@@ -796,6 +796,38 @@
+         self.complex_clips_are_promotable_impl(clip_chain_index, interners, spatial_tree)
+     }
+ 
++    /// Returns true if every complex clip of this node is a rounded rectangle that
++    /// stands still in the window, such as the corners that the browser itself puts
++    /// around a page. A tile cache slice applies those as compositor clips.
++    pub fn clip_node_complex_clips_are_promotable(
++        &self,
++        clip_node_id: ClipNodeId,
++        interners: &Interners,
++        spatial_tree: &SceneSpatialTree,
++    ) -> bool {
++        let mut current = clip_node_id;
++
++        while current != ClipNodeId::NONE {
++            let node = &self.tree.nodes[current.0 as usize];
++
++            match interners.clip[node.handle].key.kind {
++                ClipItemKeyKind::Rectangle(ClipMode::Clip) => {}
++                ClipItemKeyKind::RoundedRectangle(_, ClipMode::Clip) => {
++                    if !spatial_tree.is_root_coord_system(node.spatial_node_index) ||
++                       spatial_tree.find_scroll_root(node.spatial_node_index, true) !=
++                       spatial_tree.root_reference_frame_index() {
++                        return false;
++                    }
++                }
++                _ => return false,
++            }
++
++            current = node.parent;
++        }
++
++        true
++    }
++
+     fn complex_clips_are_promotable_impl(
+         &self,
+         clip_chain_index: usize,
+--- a/gfx/wr/webrender/src/scene_building.rs
++++ b/gfx/wr/webrender/src/scene_building.rs
+@@ -2328,6 +2328,16 @@
+         // root level blend containers. For these cases, the readbacks of the backdrop
+         // are handled by doing partial reads of the picture cache tiles during rendering.
+         if flags.contains(StackingContextFlags::IS_BLEND_CONTAINER) {
++            // The rounded corners that the browser window itself puts around a page do not
++            // need a surface: they become compositor clips of the slice, as above.
++            let needs_clip_surface =
++                self.clip_tree_builder.clip_node_has_complex_clips(clip_node_id, &self.interners) &&
++                !self.clip_tree_builder.clip_node_complex_clips_are_promotable(
++                    clip_node_id,
++                    &self.interners,
++                    &self.spatial_tree,
++                );
++
+             // Check if we're inside a stacking context hierarchy with an existing surface
+             if !self.sc_stack.is_empty() {
+                 // If we are already inside a stacking context hierarchy with a surface, then we
+@@ -2340,10 +2350,10 @@
+                 // and use that slice as the backing surface for the blend container
+                 if self.tile_cache_builder.is_current_slice_empty() &&
+                    self.spatial_tree.is_root_coord_system(spatial_node_index) &&
+-                   !self.clip_tree_builder.clip_node_has_complex_clips(clip_node_id, &self.interners)
++                   !needs_clip_surface
+                 {
+                     self.add_tile_cache_barrier_if_needed(SliceFlags::IS_ATOMIC);
+-                    self.tile_cache_builder.make_current_slice_atomic();
++                    self.tile_cache_builder.make_current_slice_blend_container();
+                 } else {
+                     // If the slice wasn't empty, we need to isolate a separate surface
+                     // to ensure that the content already in the slice is not used as
+@@ -2703,6 +2713,10 @@
+                     stacking_context.prim_flags,
+                 );
+ 
++                if stacking_context.composite_ops.mix_blend_mode.is_some() {
++                    self.tile_cache_builder.mark_blend_prim();
++                }
++
+                 None
+             }
+         };
+--- a/gfx/wr/webrender/src/tile_cache/slice_builder.rs
++++ b/gfx/wr/webrender/src/tile_cache/slice_builder.rs
+@@ -34,6 +34,8 @@
+ struct SliceDescriptor {
+     prim_list: PrimitiveList,
+     scroll_root: SpatialNodeIndex,
++    /// True if this slice contains a primitive that is blended with what is below it
++    has_blend_prim: bool,
+ }
+ 
+ enum SliceKind {
+@@ -62,6 +64,8 @@
+     iframe_clip: Option<ClipId>,
+     /// Information about how to draw and composite this slice
+     slice_flags: SliceFlags,
++    /// True if this slice holds a root level blend container, see `build`
++    is_blend_container: bool,
+ }
+ 
+ impl PrimarySlice {
+@@ -75,6 +79,20 @@
+             background_color,
+             iframe_clip,
+             slice_flags,
++            is_blend_container: false,
++        }
++    }
++
++    /// The blended primitives of a blend container read back the tiles of their own
++    /// slice only. That is right as long as all of them are in the first slice of
++    /// the container: nothing of the container is below that one.
++    fn needs_merge_for_blending(&self) -> bool {
++        match self.kind {
++            SliceKind::Atomic { .. } => false,
++            SliceKind::Default { ref secondary_slices } => {
++                self.is_blend_container &&
++                secondary_slices.iter().skip(1).any(|slice| slice.has_blend_prim)
++            }
+         }
+     }
+ 
+@@ -156,6 +174,24 @@
+         }
+     }
+ 
++    /// Use the current (empty) slice for a root level blend container. Its content may
++    /// still be cut by scroll root, so that a fixed header does not keep a whole page
++    /// from being cached while it scrolls.
++    pub fn make_current_slice_blend_container(&mut self) {
++        let slice = self.primary_slices.last_mut().unwrap();
++        slice.slice_flags |= SliceFlags::IS_ATOMIC;
++        slice.is_blend_container = true;
++    }
++
++    /// The primitive that was added last is blended with what is below it.
++    pub fn mark_blend_prim(&mut self) {
++        if let SliceKind::Default { ref mut secondary_slices } = self.primary_slices.last_mut().unwrap().kind {
++            if let Some(slice) = secondary_slices.last_mut() {
++                slice.has_blend_prim = true;
++            }
++        }
++    }
++
+     pub fn make_current_slice_atomic(&mut self) {
+         self.primary_slices
+             .last_mut()
+@@ -264,6 +300,7 @@
+         Some(SliceDescriptor {
+             scroll_root,
+             prim_list,
++            has_blend_prim: false,
+         })
+     }
+ 
+@@ -371,6 +408,7 @@
+                     secondary_slices.push(SliceDescriptor {
+                         prim_list: PrimitiveList::empty(),
+                         scroll_root,
++                        has_blend_prim: false,
+                     });
+                 }
+ 
+@@ -411,7 +449,7 @@
+ 
+         for mut primary_slice in primary_slices {
+ 
+-            if primary_slice.has_too_many_slices() {
++            if primary_slice.has_too_many_slices() || primary_slice.needs_merge_for_blending() {
+                 primary_slice.merge();
+             }
+ 

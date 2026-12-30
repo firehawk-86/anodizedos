@@ -15,6 +15,10 @@ for v in live live-prive; do for p in usr/lib/anodizedos/gl/r300/cards usr/lib/f
  grep -q "^boot/vmlinux-.*anodizedos[0-9]*$" $v.lst && grep -q "^usr/lib/modules/[^/]*anodizedos[0-9]*$" $v.lst || fout "$v: kernel"; grep -qE "browser/defaults/preferences/(firefox|debugger).js$" $v.lst && fout "$v: Debian's old browser settings are still there"; done
 for v in live live-prive; do w=; for l in $(cut -d. -f1 $W/overlay/usr/share/anodizedos/talen | sed 's/_\(DE\|FR\|ES\|IT\|PT\|PL\|SE\|DK\|NO\|FI\|CZ\|NL\)$//' | grep -v '^en'); do n=$(grep -cE "^usr/share/locale/$l/LC_MESSAGES/.*\.mo$" $v.lst); [ $n -ge 80 ] || fout "$v: only $n translations for $l"; w="$w $l:$n"; done; ok "$v: translations$w"; done
 [ -s pub/usr/share/anodizedos/help/en.html ] && [ -s pub/usr/share/anodizedos/help/nl.html ] && [ -s pub/usr/share/doc/anodizedos/LICENSES.md ] && ok "help page and licences" || fout "help page or licences"
+python3 -I - pub/etc/firefox/policies/policies.json <<'P' && ok "browser settings: every 0 and 1 says that it is a number" || fout "browser settings: 0 or 1 without Type is read as yes/no and does nothing"
+import json, sys   # Firefox itself knows these two as numbers
+d = json.load(open(sys.argv[1]))["policies"]["Preferences"]; w = [k for k, v in d.items() if type(v["Value"]) is int and v["Value"] in (0, 1) and "Type" not in v and k not in ("browser.uidensity", "widget.use-xdg-desktop-portal.file-picker")]; print(*w); sys.exit(bool(w))
+P
 grep -q '^Name=Anode' pub/usr/share/applications/firefox.desktop && ok "browser is called Anode" || fout "browser name"
 unsquashfs -q -n -d ff $Q usr/lib/firefox/firefox usr/lib/firefox/libxul.so >/dev/null 2>&1; b=$(grep -ahoE '20[23][0-9](0[1-9]|1[0-2])(0[1-9]|[12][0-9]|3[01])([01][0-9]|2[0-3])[0-5][0-9][0-5][0-9]' ff/usr/lib/firefox/firefox | sort -u); grep -aq "$b" ff/usr/lib/firefox/libxul.so || fout "firefox and libxul.so are of different builds"   # the number inside the program counts; application.ini gets a later one when it is packed
  c=$(sed -n 's/^LastVersion=[^_]*_\([0-9]*\).*/\1/p' pub/etc/skel/.mozilla/firefox/poweros.default/compatibility.ini); [ -n "$b" ] && [ "$b" = "$c" ] && ok "start profile fits the browser ($b)" || fout "start profile is for $c, browser is $b"
@@ -75,7 +79,7 @@ for v in live live-prive; do t=st26-$v; unsquashfs -q -n -d $t $W/build/$v/files
  # one click on a disk only chooses it (tests/schijfklik.py does it with a real mouse)
  [ "$(unsquashfs -cat $W/build/$v/filesystem.squashfs usr/local/sbin/anodizedos-install-venster 2>/dev/null | grep -c 'set_activate_on_single_click(False)')" = 2 ] || m="$m click-on-disk"
  # everything that build/debs, build/meegeleverd and the newest kernel bring is really in the image, in that very version; the kernel has a name that the last public version did not have
- for d in $W/build/meegeleverd/*.deb $W/build/debs/*.deb $(ls -t $W/build/kernel-vlot/linux-image-*.deb | head -1); do x="$(dpkg-deb -W --showformat='${Package} ${Version}' $d)"; grep -qxF "$x" st26-$v.lijst || m="$m $x"; done; grep -q '^linux-image-7.3.11-anodizedos5 ' st26-$v.lijst || m="$m kernel-name"
+ for d in $W/build/meegeleverd/*.deb $W/build/debs/*.deb $(ls -t $W/build/kernel-vlot/linux-image-*.deb | head -1); do x="$(dpkg-deb -W --showformat='${Package} ${Version}' $d)"; grep -qxF "$x" st26-$v.lijst || m="$m $x"; done; grep -q '^linux-image-7.3.11-anodizedos6 ' st26-$v.lijst || m="$m kernel-name"
  [ -z "$m" ] && ok "$v: window of the keys, address field, screen off, boot picture, NVIDIA meter" || fout "$v: parts of 26:$m"; done
 for i in $W/build/AnodizedOS-1.1-g5.iso $W/build/AnodizedOS-1.1-g5-usb.img; do n=$(python3 -I $W/tests/opstartplaatje-check.py $i $W/overlay/usr/share/anodizedos/boot/BootX); [ "${n:-0}" -ge 1 ] 2>/dev/null && ok "$(basename $i): our own picture for the Option screen ($n)" || fout "$(basename $i): picture for the Option screen: ${n:-none}"; done
 [ $f = 0 ] && echo "ALL GOOD" || echo "NOT GOOD"; exit $f

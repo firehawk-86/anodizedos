@@ -46,7 +46,9 @@ def schakel(aan, doe): s = Gtk.Switch(active=aan); s.connect("notify::active", l
 def venster(app):
     if app.get_windows(): return app.get_windows()[0].present()
     p = Gtk.CssProvider(); p.load_from_data(CSS); Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), p, 600); ini = Ini()
-    w = Gtk.ApplicationWindow(application=app, title=t("Eerste stappen", "First Steps"), icon_name="anodizedos", window_position=Gtk.WindowPosition.CENTER, resizable=False); v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=22); w.add(v)
+    w = Gtk.ApplicationWindow(application=app, title=t("Eerste stappen", "First Steps"), icon_name="anodizedos", window_position=Gtk.WindowPosition.CENTER, resizable=False); v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=22)
+    d = Gdk.Display.get_default(); m = d.get_primary_monitor() or d.get_monitor(0)   # a low screen: scroll, so that the button at the bottom can always be reached
+    sw = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True, max_content_height=max(400, m.get_workarea().height - 60)); sw.add(v); w.add(sw)
     h = Gtk.Box(spacing=16); i = Gtk.Image.new_from_icon_name("anodizedos", Gtk.IconSize.DIALOG); i.set_pixel_size(60); h.pack_start(i, False, False, 0); k = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, valign=Gtk.Align.CENTER)
     a = Gtk.Label(label=t("Welkom bij AnodizedOS", "Welcome to AnodizedOS"), xalign=0); a.get_style_context().add_class("kop"); b = Gtk.Label(label=t("Maak er jouw Mac van. Alles is later te veranderen, via het A-menu linksboven.", "Make this Mac your own. You can change everything later, from the A menu at the top left."), xalign=0); b.get_style_context().add_class("zacht"); k.pack_start(a, False, False, 0); k.pack_start(b, False, False, 0); h.pack_start(k, True, True, 0); v.pack_start(h, False, False, 4)
     # look
@@ -111,6 +113,31 @@ def venster(app):
     slot = schakel(not live and xf(K, "/lock/enabled") != "false" and xf(K, "/lock/saver-activation/enabled") != "false", lambda x: (xf(K, "/lock/enabled", x, "bool"), xf(K, "/lock/saver-activation/enabled", x, "bool"))); keus.connect("changed", zet); tijd.connect("changed", lambda *_: xf(K, "/saver/idle-activation/delay", tijd.get_active_id(), "int"))
     regel(g, t("Schermbeveiliging", "Screensaver"), t("Als je even niets doet; niet tijdens een film", "When you are away for a while; not during a film"), kijk, tijd, keus)
     regel(g, t("Daarna vergrendelen", "Then lock"), t("Vraagt vijf minuten later om je wachtwoord. Het beeld wordt zwart", "Asks for your password five minutes later. The screen goes black"), slot); slot.set_sensitive(not live); tijd.set_sensitive(keus.get_active_id() != "uit"); live or slot.set_sensitive(keus.get_active_id() != "uit"); kijk.set_sensitive(keus.get_active_id() != "uit")
+    # hibernation: on trial, so off until somebody wants it
+    Z = "/usr/local/sbin/anodizedos-slaapstand"; zaan = lambda: os.path.exists("/etc/anodizedos/slaapstand")
+    if not live and not subprocess.run([Z, "kan"], capture_output=True).returncode:
+        try: kaart = open(f"/run/user/{os.getuid()}/anodizedos-renderer").read()
+        except OSError: kaart = ""
+        zt = t("Bewaart alles wat openstaat en zet de Mac uit. ", "Keeps everything that is open and switches the Mac off. ") + (t("Op één Mac getest", "Tried on one Mac") if "R580" in kaart or "NV43" in kaart else t("Niet getest met jouw videokaart", "Not tried with your graphics card"))
+        zs = Gtk.Switch(active=zaan()); zs.bezig = False
+        def zom(sw, x):
+            if sw.bezig: return True
+            def zk(r): sw.bezig = True; sw.set_active(zaan()); sw.set_state(sw.get_active()); sw.bezig = False; sw.set_sensitive(True); zl.set_text(t("Aan. Je vindt hem in het A-menu. Bewaar de eerste keer eerst je werk", "On. You find it in the A menu. Save your work before the first time") if sw.get_active() else zt if not r.returncode or r.returncode in (126, 127) else t("Niet gelukt", "That did not work"))
+            sw.set_sensitive(False); threading.Thread(target=lambda: GLib.idle_add(zk, subprocess.run(["pkexec", Z, "aan" if x else "uit"], capture_output=True, text=True)), daemon=True).start(); return True
+        zs.connect("state-set", zom); zl = regel(g, t("Slaapstand", "Hibernation"), zt, zs)
+    g = groep(v)
+    # the AirPort card: one file that is not in the system
+    try:
+        import airport; ap = airport.kaart()
+        if ap and not airport.klaar(ap[1]):
+            kn = Gtk.Button(label=t("Ophalen", "Fetch"))
+            al = regel(g, t("AirPort (draadloos)", "AirPort (wireless)"), t("Mist nog één bestand. Sluit eerst een netwerkkabel aan", "One file is missing. First connect a network cable"), kn)
+            def af(r):
+                goed = r.stdout.strip().endswith("OK"); kn.set_sensitive(not goed); kn.set_visible(not goed)
+                al.set_text(t("Klaar. Kies je netwerk met het icoon rechts in de balk", "Done. Choose your network with the icon on the right of the bar") if goed else t("Er is niets opgehaald. Je kunt het opnieuw proberen", "Nothing was fetched. You can try again") if r.returncode in (126, 127) else t("Niet gelukt. Is er verbinding met internet via de kabel?", "That did not work. Is there an internet connection through the cable?"))
+            def haal(_): kn.set_sensitive(False); al.set_text(t("Bezig met ophalen, dit duurt ongeveer een minuut", "Fetching, this takes about a minute")); threading.Thread(target=lambda: GLib.idle_add(af, subprocess.run(["pkexec", "/usr/local/sbin/anodizedos-pakket", "airport"], capture_output=True, text=True)), daemon=True).start()
+            kn.connect("clicked", haal)
+    except Exception as e: print("AirPort:", e, file=sys.stderr)
     # logging in from another computer (SSH)
     def aan(): return not subprocess.run(["systemctl", "is-active", "--quiet", "ssh.service"]).returncode
     def adres(ww=""):
@@ -124,7 +151,7 @@ def venster(app):
             goed = not r.returncode; sw.bezig = True; sw.set_active(aan()); sw.set_state(sw.get_active()); sw.bezig = False; sw.set_sensitive(True)
             sl.set_text(adres(r.stdout.strip()) if sw.get_active() else uitleg if goed or r.returncode in (126, 127) else t("Niet gelukt", "That did not work"))   # 126, 127: the question for the password was closed
         sw.set_sensitive(False); threading.Thread(target=lambda: GLib.idle_add(klaar, subprocess.run(["pkexec", "/usr/local/sbin/anodizedos-toegang", "aan" if x else "uit"], capture_output=True, text=True)), daemon=True).start(); return True
-    ssh.bezig = False; ssh.connect("state-set", om); g = groep(v); sl = regel(g, t("Inloggen op afstand", "Remote login"), adres() if ssh.get_active() else uitleg, ssh); sl.set_selectable(True)
+    ssh.bezig = False; ssh.connect("state-set", om); sl = regel(g, t("Inloggen op afstand", "Remote login"), adres() if ssh.get_active() else uitleg, ssh); sl.set_selectable(True)
     # places to go
     f = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=5, min_children_per_line=5, homogeneous=True, column_spacing=8); v.pack_start(f, False, False, 0)
     for l, ic, c in ((t("Programma's", "Programs"), "system-software-install", ("anodizedos-programmas",)), (t("Netwerkmap", "Network"), "folder-remote", ("anodizedos-verbind",)), (t("Reservekopie", "Backups"), "backintime", ("backintime-qt",)), (t("Taal", "Language"), "preferences-desktop-locale", ("anodizedos-taal",)), (t("Instellingen", "Settings"), "org.xfce.settings.manager", ("xfce4-settings-manager",))):

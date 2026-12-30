@@ -101,7 +101,7 @@ static void hulp_regel(const char *r)
     JsonObject *o = json_node_get_object(w); JsonArray *a;
     if ((int)jnum(o, "nr") != nr || !film) { g_object_unref(p); return; }   /* the answer to an earlier question */
     if (jstr(o, "fout")) { bezig = FALSE; doen->fout(jstr(o, "fout"), jstr(o, "tekst") ? jstr(o, "tekst") : ""); g_object_unref(p); return; }
-    keuzes.hoogte = (int)jnum(o, "hoogte"); keuzes.live = jja(o, "live"); totaal = MAX(0, jnum(o, "duur")); g_array_set_size(keuzes.hoogtes, 0); g_ptr_array_set_size(keuzes.ondertitels, 0);
+    keuzes.hoogte = (int)jnum(o, "hoogte"); keuzes.snel = (int)jnum(o, "snel"); keuzes.live = jja(o, "live"); totaal = MAX(0, jnum(o, "duur")); g_array_set_size(keuzes.hoogtes, 0); g_ptr_array_set_size(keuzes.ondertitels, 0);
     if ((a = jrij(o, "hoogtes"))) for (guint i = 0; i < json_array_get_length(a); i++) { int h = (int)json_array_get_int_element(a, i); g_array_append_val(keuzes.hoogtes, h); }
     if ((a = jrij(o, "ondertitels"))) for (guint i = 0; i < json_array_get_length(a); i++) { JsonNode *n = json_array_get_element(a, i); if (!JSON_NODE_HOLDS_OBJECT(n)) continue; JsonObject *q = json_node_get_object(n); if (!jstr(q, "url")) continue; Ondertitel *t = g_new0(Ondertitel, 1); t->taal = g_strdup(jstr(q, "taal")); t->naam = g_strdup(jstr(q, "naam")); t->url = g_strdup(jstr(q, "url")); t->machine = jja(q, "machine"); g_ptr_array_add(keuzes.ondertitels, t); }
     /* picture and sound are two streams; the length before each address keeps any sign in it from having a meaning */
@@ -134,7 +134,7 @@ void speler_begin(GtkWidget *p, const SpelerDoen *d) { plek = p; doen = d; keuze
 void speler_stop(void) { nr++; wil = 0; bezig = geladen = FALSE; g_clear_pointer(&film, g_free); if (klok) { g_source_remove(klok); klok = 0; } zeg("{\"command\":[\"stop\"]}\n"); }
 void speler_speel(const char *id, int hoogte, double v, const char *t)
 {
-    char *i = g_strdup(id), *n = g_strdup(t); speler_stop(); film = i; g_free(naam); naam = n; vanaf = v; totaal = 0; bezig = TRUE; staat = FALSE; speler_warm();
+    char *i = g_strdup(id), *n = g_strdup(t); speler_stop(); film = i; g_free(naam); naam = n; vanaf = v; totaal = 0; bezig = TRUE; staat = FALSE; keuzes.hoogte = keuzes.snel = 0; g_array_set_size(keuzes.hoogtes, 0); speler_warm();
     char *s = g_strdup_printf("{\"nr\":%d,\"id\":\"%s\",\"hoogte\":%d}\n", nr, id, hoogte);
     if (!vraag || !g_output_stream_write_all(vraag, s, strlen(s), NULL, NULL, NULL)) { bezig = FALSE; doen->fout("hulp", "yt-dlp"); }
     g_free(s); klok = g_timeout_add(500, tik, NULL);

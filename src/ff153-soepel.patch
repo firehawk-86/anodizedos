@@ -1,0 +1,24 @@
+Anode: smooth scrolling and "less motion" are two separate defaults.
+
+Upstream switches general.smoothScroll off when prefers-reduced-motion is set.
+We want the page animations off and smooth scrolling on. What the user chooses
+in Settings still wins.
+--- a/layout/base/nsLayoutUtils.cpp
++++ b/layout/base/nsLayoutUtils.cpp
+@@ -7777,13 +7777,9 @@
+ 
+ /* static */
+ void nsLayoutUtils::RecomputeSmoothScrollDefault() {
+-  // We want prefers-reduced-motion to determine the default
+-  // value of the general.smoothScroll pref. If the user
+-  // changed the pref we want to respect the change.
+-  Preferences::SetBool(
+-      StaticPrefs::GetPrefName_general_smoothScroll(),
+-      !LookAndFeel::GetInt(LookAndFeel::IntID::PrefersReducedMotion, 0),
+-      PrefValueKind::Default);
++  // Anode: prefers-reduced-motion does not touch general.smoothScroll here. The
++  // first keeps endless animations of web pages from using half a G5, the second
++  // is what makes scrolling look calm; both have their own default setting.
+ }
+ 
+ /* static */

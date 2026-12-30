@@ -9,7 +9,7 @@
  #include "atom.h"
  #include "r520d.h"
  
-@@ -154,10 +156,294 @@
+@@ -154,10 +156,256 @@
  		rdev->mc.vram_width *= 2;
  }
  
@@ -212,44 +212,8 @@
 +
 +#define SPLL_FUNC_CNTL			0x00		/* CLKIND, the bits as in MPLL_FUNC_CNTL */
 +
-+static u32 r580_spll_mhz(struct radeon_device *rdev)
-+{
-+	u32 pll = RREG32_PLL(SPLL_FUNC_CNTL);
-+
-+	return 27 * ((pll >> 5 & 0xff) + 1) / ((pll >> 2 & 7) + 1) / 2;
-+}
-+
-+#define R520_MC_ARB_DRAM_PENALTIES3	0x15
-+#define   MC_RATIO_CLK_MODE_MASK	(3 << 8)
-+#define R520_MC_ARB_RATIO_CLK_SEQ	0x16
-+
-+/*
-+ * The arbiter has to know how much faster the memory runs than the engine: the whole part
-+ * in MC_RATIO_CLK_MODE (0: up to 1, 1: up to 2, ...), the rest as that share of 32 bits,
-+ * evenly spread. The ROM leaves 0 here, although its own 600 and 500 MHz are 1.2.
-+ */
-+static void r580_arb_ratio(struct radeon_device *rdev)
-+{
-+	u32 sclk = r580_spll_mhz(rdev), mclk = r580_mpll_mhz(rdev), mode, ones, sum = 0, seq = 0;
-+	int i;
-+
-+	if (!sclk || mclk <= sclk || mclk > 4 * sclk)
-+		return;
-+	mode = (mclk - 1) / sclk;
-+	ones = (mclk - mode * sclk) * 32 / sclk;
-+	for (i = 31; i >= 0; i--) {
-+		sum += ones;
-+		if (sum >= 32) {
-+			sum -= 32;
-+			seq |= 1u << i;
-+		}
-+	}
-+	WREG32_MC(R520_MC_ARB_DRAM_PENALTIES3, (RREG32_MC(R520_MC_ARB_DRAM_PENALTIES3) & ~MC_RATIO_CLK_MODE_MASK) | mode << 8);
-+	WREG32_MC(R520_MC_ARB_RATIO_CLK_SEQ, seq);
-+}
-+
 +static int radeon_x1950;
-+MODULE_PARM_DESC(x1950, "X1950 XT with the ROM of the Mac: 1 = on trial, memory at 900 MHz and engine at x1950_engine; the card can hang with it (default 0 = the clocks of the ROM)");
++MODULE_PARM_DESC(x1950, "X1950 XT with the ROM of the Mac: 1 = memory at 900 MHz and engine at x1950_engine, tried on one card so far (default 0 = the clocks of the ROM)");
 +module_param_named(x1950, radeon_x1950, int, 0444);
 +
 +static void r580_pmac_mclk(struct radeon_device *rdev)
@@ -277,8 +241,6 @@
 +				break;
 +		}
 +	dev_info(rdev->dev, "memory at %u MHz (try %d), %u of 1132 places wrong\n", r580_mpll_mhz(rdev), min(i, 5), bad);
-+	if (!bad)
-+		r580_arb_ratio(rdev);
 +	WREG32(R_000134_HDP_FB_LOCATION, hdp);
 +	rv515_mc_resume(rdev, &save);
 +}
@@ -304,7 +266,7 @@
  	r100_vram_init_sizes(rdev);
  	radeon_vram_location(rdev, &rdev->mc, 0);
  	rdev->mc.gtt_base_align = 0;
-@@ -272,6 +558,7 @@
+@@ -272,6 +520,7 @@
  	atom_asic_init(rdev->mode_info.atom_context);
  	/* Resume clock after posting */
  	rv515_clock_startup(rdev);

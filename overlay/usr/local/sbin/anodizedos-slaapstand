@@ -1,0 +1,15 @@
+#!/bin/sh
+# anodizedos-slaapstand kan|aan|uit: saving the memory to disk and switching off (hibernation), off until the user wants it. "kan" says whether this Mac has room for it and needs no root; the rest runs as root through pkexec, for the switch in First Steps.
+# On: the start looks in the swap space for a saved memory (resume=, see update-grub), the system offers it at once, and the A menu gets a line for it.
+set -e; export PATH=/usr/sbin:/usr/bin:/sbin:/bin; M=/var/lib/anodizedos/menu/39-slaapstand.desktop
+U=$(awk '$3 == "swap" && $1 ~ /^UUID=[0-9a-f-]+$/ { print substr($1, 6); exit }' /etc/fstab); D=$(readlink -f "/dev/disk/by-uuid/$U" 2>/dev/null || :)
+kan() { ! grep -qw boot=live /proc/cmdline && [ -n "$U" ] && [ -b "$D" ] && [ "$(awk -v d="$D" '$1 == d { print int($3 / 1048576) }' /proc/swaps)" -ge 2 ] 2>/dev/null; }
+case $1 in
+kan) kan ;;
+aan) kan; trap '[ $? = 0 ] || { rm -f /etc/anodizedos/slaapstand "$M"; update-grub >/dev/null; }' EXIT   # all of it or nothing
+ mkdir -p /etc/anodizedos "${M%/*}"; touch /etc/anodizedos/slaapstand; update-grub >/dev/null; grep -q "resume=UUID=$U" /boot/grub/grub.cfg
+ cat /sys/class/block/"${D##*/}"/dev > /sys/power/resume   # so that it works before the next start too
+ printf '%s\n' '[Desktop Entry]' Type=Application 'Name=Hibernate' 'Name[nl]=Slaapstand' Icon=system-hibernate-symbolic 'Exec=xfce4-session-logout --hibernate' 'Categories=X-P;' > "$M" ;;
+uit) rm -f /etc/anodizedos/slaapstand "$M"; update-grub >/dev/null; ! grep -q resume= /boot/grub/grub.cfg ;;
+*) echo "usage: anodizedos-slaapstand kan|aan|uit" >&2; exit 2 ;;
+esac

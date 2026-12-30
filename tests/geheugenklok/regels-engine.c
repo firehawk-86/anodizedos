@@ -1,4 +1,4 @@
-/* The engine clock step and the ratio of r520.c against a simulated card that watches the rules of the PLL. */
+/* OLD, with the arbiter ratio that is no longer in the driver (it hung the card); motor-regels.py tests the driver of now. The engine clock step and the ratio of r520.c against a simulated card that watches the rules of the PLL. */
 #include <stdio.h>
 #include <stdint.h>
 typedef uint32_t u32; struct radeon_device { void *dev; };

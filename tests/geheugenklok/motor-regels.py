@@ -2,8 +2,12 @@
 """motor-regels.py [R520.C]: the engine clock step out of the driver itself, compiled for this PC against a simulated card. In it the chip does reset and lock by itself (AMD's M56 guide, CLKIND 0, 2 and 0x24), and after a new divider the engine stays on the bus clock until the bypass bit goes from 1 to 0 (measured on the G5, 2026-12-29).
 It proves that the code keeps to the guide; what the real card does only the G5 can tell."""
 import os, re, subprocess, sys, tempfile
-os.chdir(os.path.dirname(os.path.abspath(__file__)) + '/../..'); p = sys.argv[1] if len(sys.argv) > 1 else 'build/linux-x1950m/drivers/gpu/drm/radeon/r520.c'; s = open(p).read()
-deel = s[s.index('#define SPLL_FUNC_CNTL'):s.index('#define R520_MC_ARB_DRAM_PENALTIES3')]; deel = re.sub(r'^(MODULE_PARM_DESC|module_param_named)\(.*\n', '', deel, flags=re.M)
+os.chdir(os.path.dirname(os.path.abspath(__file__)) + '/../..'); p = sys.argv[1] if len(sys.argv) > 1 else 'build/linux-vlot-7.3.11/drivers/gpu/drm/radeon/r520.c'; s = open(p).read()
+deel = s[s.index('#define SPLL_FUNC_CNTL'):s.index('static int radeon_x1950;')]; deel = re.sub(r'^(MODULE_PARM_DESC|module_param_named)\(.*\n', '', deel, flags=re.M)
+deel += """
+/* only here, to check the outcome: what the engine clock is now */
+static u32 r580_spll_mhz(struct radeon_device *rdev) { u32 pll = RREG32_PLL(SPLL_FUNC_CNTL); return 27 * ((pll >> 5 & 0xff) + 1) / ((pll >> 2 & 7) + 1) / 2; }
+"""
 c = r'''
 #include <stdio.h>
 #include <stdint.h>

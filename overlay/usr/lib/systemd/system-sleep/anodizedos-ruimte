@@ -1,0 +1,5 @@
+#!/bin/sh
+# Before hibernation: the kernel saves up to two fifths of the memory, on a G5 with 16 GB that is more than our swap space of 6 GB. Ask for what fits; it then lets go of files it can read again later.
+[ "$1/$2" = pre/hibernate ] || exit 0
+r=$(awk 'NR > 1 { n += $3 - $4 } END { printf "%.0f", n * 1024 * 0.8 }' /proc/swaps); [ "$r" -gt 0 ] && [ "$(cat /sys/power/image_size)" -gt "$r" ] && echo "$r" > /sys/power/image_size
+exit 0

@@ -1,0 +1,45 @@
+nouveau: save the instance memory of GeForce 6 and 7 cards over suspend and hibernation
+
+nv40_instmem has no suspend and resume functions, while nv04, nv50 and gk20a have them. The page
+table, hash table, channel and graphics contexts in it are lost when the card loses its power: after
+hibernation the first command of X ends in DMA_PUSHER INVALID_MTHD and a PROTECTION_FAULT, and the
+screen stays as it is. Seen on a GeForce 6600 LE (NV43) in a Power Mac G5, 2026-12-29.
+
+With only that the tables came back with every word turned round (read back on the card: ffff0100 for
+0001ffff), because memcpy_toio writes 64 bits at a time here. So word by word on big-endian.
+
+--- a/drivers/gpu/drm/nouveau/nvkm/subdev/instmem/nv40.c
++++ b/drivers/gpu/drm/nouveau/nvkm/subdev/instmem/nv40.c
+@@ -228,6 +228,8 @@
+ nv40_instmem = {
+ 	.dtor = nv40_instmem_dtor,
+ 	.oneinit = nv40_instmem_oneinit,
++	.suspend = nv04_instmem_suspend,
++	.resume = nv04_instmem_resume,
+ 	.rd32 = nv40_instmem_rd32,
+ 	.wr32 = nv40_instmem_wr32,
+ 	.memory_new = nv40_instobj_new,
+--- a/drivers/gpu/drm/nouveau/nvkm/subdev/instmem/base.c
++++ b/drivers/gpu/drm/nouveau/nvkm/subdev/instmem/base.c
+@@ -36,7 +36,9 @@
+ 	void __iomem *map;
+ 	int i;
+ 
+-	if (!(map = nvkm_kmap(memory))) {
++	/* big-endian: the card only turns the bytes round for single 32-bit accesses */
++	map = nvkm_kmap(memory);
++	if (!map || IS_ENABLED(CONFIG_CPU_BIG_ENDIAN)) {
+ 		for (i = 0; i < size; i += 4)
+ 			nvkm_wo32(memory, i, iobj->suspend[i / 4]);
+ 	} else {
+@@ -60,7 +62,9 @@
+ 	if (!iobj->suspend)
+ 		return -ENOMEM;
+ 
+-	if (!(map = nvkm_kmap(memory))) {
++	/* big-endian: the card only turns the bytes round for single 32-bit accesses */
++	map = nvkm_kmap(memory);
++	if (!map || IS_ENABLED(CONFIG_CPU_BIG_ENDIAN)) {
+ 		for (i = 0; i < size; i += 4)
+ 			iobj->suspend[i / 4] = nvkm_ro32(memory, i);
+ 	} else {

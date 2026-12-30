@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Root helper of 'Programma's en updates': lijst | bijwerken | zet NAME [ALSO...] | weg NAME. Prints "P percent text" while it works, then "OK" or "FOUT reason"."""
+"""Root helper of 'Programma's en updates': lijst | bijwerken | zet NAME [ALSO...] | weg NAME | airport. Prints "P percent text" while it works, then "OK" or "FOUT reason"."""
 import os, re, select, signal, subprocess, sys, time
 # never taken away by this window: without these there is no desktop, no network or no start
 VAST = re.compile(r"linux-image|xserver-xorg|xfce4-(panel|session|settings)|xfconf|xfdesktop4|xfwm4|thunar$|plank$|libplank|lightdm|network-manager|systemd|grub|initramfs|sudo$|polkit|firefox$|libgl1-mesa|mesa-|libgtk-3-0|libglib2|gir1.2-(gtk-3|glib)|python3(-gi|-minimal)?$|rofi$|yad$|bamfdaemon|appmenu|dbus|gvfs|udisks2|firmware-|apt$|dpkg$|bash$|openssh-server|live-boot")
@@ -52,10 +52,10 @@ if k in ("zet", "weg") and not all(re.fullmatch(r"[a-z0-9][a-z0-9+.-]{1,80}", x)
 # apt reads "name-" as "remove name" and "name+" as "install name", unless a package is really called that
 if n and subprocess.run(["dpkg-query", "-W", n] if k == "weg" else ["true"], capture_output=True).returncode: stop("absent")
 # Switching off in the middle of this would kill dpkg: hold that back until we are done. "cat" ends by itself when this program ends, however that happens.
-if k in ("zet", "weg", "bijwerken"):
+if k in ("zet", "weg", "bijwerken", "airport"):
     try: slot = subprocess.Popen(["systemd-inhibit", "--what=shutdown:sleep", "--mode=block", "--who=AnodizedOS", "--why=Programs are being installed", "cat"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=ENV)
     except OSError: pass
-if k in ("zet", "weg", "bijwerken"): subprocess.run(["dpkg", "--configure", "-a"], env=ENV, stdin=subprocess.DEVNULL, capture_output=True)
+if k in ("zet", "weg", "bijwerken", "airport"): subprocess.run(["dpkg", "--configure", "-a"], env=ENV, stdin=subprocess.DEVNULL, capture_output=True)
 if os.path.exists(LOG) and os.path.getsize(LOG) > 1 << 20: os.replace(LOG, LOG + ".1")
 if k == "lijst":
     apt("update")
@@ -78,6 +78,13 @@ elif k == "zet":
     a = ["--no-remove", "install", n, *filter(is_er, ook)]
     if len(a) > 3 and sim(*a).returncode: a = a[:3]   # better without the extras than not at all
     ruimte(*a); apt(*a, van_=b); schoon()
+elif k == "airport":   # see /usr/share/anodizedos/airport.py
+    sys.path.insert(0, "/usr/share/anodizedos"); import airport
+    p, m = airport.kaart() or stop("absent")
+    b = lijsten(72); a = ["--no-remove", "install", p]; ruimte(*a); apt(*a, moet=False, van_=b); schoon()
+    if not airport.klaar(m):   # its script fetches the file while dpkg runs; a package that stays half installed would hold up every update after this
+        subprocess.run(["dpkg", "--purge", "--force-remove-reinstreq", p], env=ENV, stdin=subprocess.DEVNULL, capture_output=True); stop("ophalen")
+    subprocess.run(["modprobe", "-r", m], capture_output=True); subprocess.run(["modprobe", m], capture_output=True)   # the driver asks for the file only when it starts
 elif k == "weg":
     r = sim("remove", n); weg = re.findall(r"^Remv (\S+)", r.stdout, re.M)
     if r.returncode or not weg: stop("absent")

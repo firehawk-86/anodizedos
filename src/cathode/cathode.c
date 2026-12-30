@@ -446,11 +446,13 @@ static void op_kopknop(GtkWidget *w, gpointer d)
     GtkWidget *m = menu_nieuw(); g_ptr_array_sort(volgt, opnaam); for (guint n = 0; n < volgt->len; n++) { Item *i = volgt->pdata[n]; g_object_weak_ref(G_OBJECT(regel(m, i->titel, G_CALLBACK(k_kies), i)), (GWeakNotify)item_weg, item_ref(i)); }
     gtk_widget_show_all(m); gtk_menu_popup_at_widget(GTK_MENU(m), w, GDK_GRAVITY_SOUTH_EAST, GDK_GRAVITY_NORTH_EAST, NULL);
 }
-static void h_kies(GtkCheckMenuItem *w, gpointer d) { if (!gtk_check_menu_item_get_active(w)) return; g_key_file_set_integer(inst, "Cathode", "hoogte", GPOINTER_TO_INT(d)); inst_bewaar(); if (speelt) speel(speelt, speler_keuzes()->live ? 0 : pos); }
+static void h_kies(GtkCheckMenuItem *w, gpointer d) { if (!gtk_check_menu_item_get_active(w)) return; g_key_file_set_integer(inst, "Cathode", "hoogte", GPOINTER_TO_INT(d)); inst_bewaar(); if (speelt && speler_keuzes()->hoogte != GPOINTER_TO_INT(d)) speel(speelt, speler_keuzes()->live ? 0 : pos); }
+/* The dot stands at what is in sight, not at the wish: that one is kept for the next film. "activate" and not "toggled", so that the size with the dot can become the wish too. */
 static void hoogtemenu(GtkWidget *w, gpointer d)
 {
     static const int H[] = { 1080, 720, 480, 360, 240 }; GtkWidget *m = menu_nieuw(), *r = NULL; int nu = inst_int("hoogte", 720), max = 0; const Keuzes *k = speler_keuzes(); for (guint n = 0; n < k->hoogtes->len; n++) max = MAX(max, g_array_index(k->hoogtes, int, n));
-    for (guint n = 0; n < G_N_ELEMENTS(H); n++) { char *t = g_strdup_printf("%dp%s", H[n], H[n] == 1080 ? T("  (zwaar voor een G5)", "  (heavy for a G5)") : ""); r = gtk_radio_menu_item_new_with_label_from_widget(GTK_RADIO_MENU_ITEM(r), t); g_free(t); gtk_check_menu_item_set_active(GTK_CHECK_MENU_ITEM(r), H[n] == nu); if (max && H[n] > max && H[n] != nu) gtk_widget_set_sensitive(r, FALSE); g_signal_connect(r, "toggled", G_CALLBACK(h_kies), GINT_TO_POINTER(H[n])); gtk_menu_shell_append(GTK_MENU_SHELL(m), r); }
+    for (guint n = 0; n < G_N_ELEMENTS(H); n++) if (H[n] == k->hoogte) nu = k->hoogte;
+    for (guint n = 0; n < G_N_ELEMENTS(H); n++) { char *t = H[n] != 1080 ? g_strdup_printf("%dp", H[n]) : k->snel ? g_strdup_printf(T("1080p  (%d beelden per seconde: te zwaar voor een G5)", "1080p  (%d frames per second: too heavy for a G5)"), k->snel) : g_strdup(T("1080p  (zwaar voor een G5)", "1080p  (heavy for a G5)")); r = gtk_radio_menu_item_new_with_label_from_widget(GTK_RADIO_MENU_ITEM(r), t); g_free(t); gtk_check_menu_item_set_active(GTK_CHECK_MENU_ITEM(r), H[n] == nu); if (max && H[n] > max && H[n] != nu) gtk_widget_set_sensitive(r, FALSE); g_signal_connect(r, "activate", G_CALLBACK(h_kies), GINT_TO_POINTER(H[n])); gtk_menu_shell_append(GTK_MENU_SHELL(m), r); }
     gtk_widget_show_all(m); gtk_menu_popup_at_widget(GTK_MENU(m), w, GDK_GRAVITY_NORTH_EAST, GDK_GRAVITY_SOUTH_EAST, NULL);
 }
 static void o_kies(GtkCheckMenuItem *w, gpointer d) { if (!gtk_check_menu_item_get_active(w)) return; ondertitel = d; speler_ondertitel(d); }

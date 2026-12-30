@@ -23,6 +23,12 @@ def trede(x):
 SOORT = (("login", r"not a bot|cookies"), ("leeftijd", r"confirm your age|age.restricted|inappropriate for some"), ("leden", r"members.only|join this channel|requires payment|purchase|rent"), ("prive", r"private video"),
     ("straks", r"premieres in|live event will begin|will begin in|scheduled"), ("land", r"not (made this video )?available in your country|blocked it in your country"), ("weg", r"removed|terminated|unavailable|not available|does not exist"),
     ("net", r"name resolution|timed out|connection|network|unreachable|getaddrinfo|ssl"))
+# What the menu may offer: the sizes keus() really gives. snel: the pictures a second of a 1080p that exists only above 30 and is left out for that; 0 when there is nothing to explain.
+def maten(formats):
+    f = [x for x in formats if x.get("height") and str(x.get("vcodec")).startswith("avc1")]
+    hoog = sorted({trede(x) for x in f if x["height"] <= 720 or x["height"] <= 1080 and 0 < (x.get("fps") or 0) <= 30})
+    return hoog, 0 if 1080 in hoog else max((round(x.get("fps") or 0) for x in f if trede(x) == 1080 and x["height"] <= 1080), default=0)
+
 class Stil:
     def debug(s, m): pass
     info = warning = error = debug
@@ -35,14 +41,14 @@ def zoek(v):
     y.params["format"] = keus(h); y.format_selector = KEUS.setdefault(h, y.build_format_selector(keus(h))); i = y.process_ie_result(i, download=False)
     f = i.get("requested_formats") or [i]; adres = [x["url"] for x in f]
     if not all(a.startswith("https://") for a in adres): raise ValueError("no usable address")
-    hoog = sorted({trede(x) for x in i["formats"] if x.get("height") and str(x.get("vcodec")).startswith("avc1")})
+    hoog, snel = maten(i["formats"])
     onder = [{"taal": t, "naam": s[-1].get("name") or t, "url": u} for t, s in (i.get("subtitles") or {}).items() if t != "live_chat" for u in [next((q["url"] for q in s if q.get("ext") == "vtt"), None)] if u]
     # made by a machine: only the language that is spoken; YouTube refuses the translated ones to programs (429, seen 2026-12-26)
     heb = {o["taal"][:2] for o in onder}
     for t, s in (i.get("automatic_captions") or {}).items():
         u = next((q["url"] for q in s if q.get("ext") == "vtt"), None)
         if u and t.endswith("-orig") and t[:2] not in heb: heb.add(t[:2]); onder.append({"taal": t, "naam": s[-1].get("name") or t, "url": u, "machine": True})
-    return {"stukken": adres, "hoogte": trede(f[0]), "hoogtes": hoog, "duur": i.get("duration") or 0, "live": i.get("live_status") == "is_live", "ondertitels": [o for o in onder if o["url"].startswith("https://")][:40]}
+    return {"stukken": adres, "hoogte": trede(f[0]), "hoogtes": hoog, "snel": snel, "duur": i.get("duration") or 0, "live": i.get("live_status") == "is_live", "ondertitels": [o for o in onder if o["url"].startswith("https://")][:40]}
 
 rij = queue.Queue()
 def lees():

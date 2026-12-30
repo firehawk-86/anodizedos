@@ -1,6 +1,6 @@
 #!/bin/bash
 # ff153-pgo.sh STEP...: Firefox 153 ESR trained with a recording of real use (profile guided optimisation). Everything stays in build/ff153pgo; build/ff153 is only read.
-#   src      source folder = build/ff153/basis + src/ff153-eigen.patch + src/ff153-pgo.patch (run it again after a change in ff153-eigen.patch; only changed files are touched)
+#   src      source folder = build/ff153/basis + src/ff153-eigen.patch, -glx-kaart, -wr-mengpagina, -soepel and -pgo.patch (run it again after a change in ff153-eigen.patch; only changed files are touched)
 #   gen      the counting Firefox (slow, only for recording) -> build/ff153pgo/obj-gen/dist/firefox
 #   opname   only shows how to record (needs the G5 or an emulator and somebody to watch it) -> build/ff153pgo/opname/NAME.tar.zst or .tar.gz
 #   profiel  add up the recordings -> build/ff153pgo/prof and build/ff153pgo/profiel.tar.xz (keep that file: it is all a later build needs)
@@ -14,7 +14,7 @@ set -e; P=$(cd "$(dirname "$0")/.." && pwd); W=${W:-$P/build/ff153pgo}; mkdir -p
 doos() { local obj=$1; shift; nice -n 15 podman run --rm --name pwr-pgo -v $P:/work -v $W:/work/build/ff153 -v $W/$obj:/work/build/ff153/obj -v $W/deb:/work/build/debs -e JOBS -e LLVM_PROFDATA=/work/build/ff153/geen-profdata "$@"; }
 printf '#!/bin/sh\nexit 1\n' > $W/geen-profdata; chmod +x $W/geen-profdata   # configure must not try to make a link order file out of the Rust recording
 for s in "$@"; do echo "== $s $(date +%T)"; case $s in
-src) rm -rf $W/src.n; cp -a --reflink=auto $P/build/ff153/basis $W/src.n; for p in $P/src/ff153-eigen.patch $EXTRA $P/src/ff153-pgo.patch; do patch -d $W/src.n -p1 -s --no-backup-if-mismatch < $p; done; python3 $P/src/anode/zet.py $W/src.n; mkdir -p $W/src; rsync -rlpc --delete --out-format='%n' $W/src.n/ $W/src/ | head -40; rm -rf $W/src.n;;
+src) rm -rf $W/src.n; cp -a --reflink=auto $P/build/ff153/basis $W/src.n; for p in $P/src/ff153-eigen.patch $P/src/ff153-glx-kaart.patch $P/src/ff153-wr-mengpagina.patch $P/src/ff153-soepel.patch $EXTRA $P/src/ff153-pgo.patch; do patch -d $W/src.n -p1 -s --no-backup-if-mismatch < $p; done; python3 $P/src/anode/zet.py $W/src.n; mkdir -p $W/src; rsync -rlpc --delete --out-format='%n' $W/src.n/ $W/src/ | head -40; rm -rf $W/src.n;;
 gen) for a in build package; do doos obj-gen -e MOZ_PROFILE_GENERATE=${RUST-cross} localhost/poweros-firefox bash /work/src/ff153-cross.sh $a; done;;
 opname) cat <<'E'
 Emulator:  tests/pgo/pak.sh (kit), tests/pgo/vm.sh (start), in it /tmp/pgo-w/vmreeks.sh with RONDEN="lokaal:3 mozilla:2 ..."; the results are in /tmp/pgo-d/NAME.tar.gz

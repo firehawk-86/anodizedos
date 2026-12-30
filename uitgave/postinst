@@ -15,6 +15,8 @@ for u in $(cat $A/diensten); do grep -qx "$u" $S/diensten 2>/dev/null || systemc
 L=/usr/share/doc/backintime-common; [ ! -d /usr/share/backintime ] || [ -s $L/LICENSES/GPL-2.0-or-later.txt ] || { mkdir -p $L/LICENSES; cp $A/licenties/backintime/*.txt $L/LICENSES/ || echo "AnodizedOS: licence texts of Back In Time not put back"; }
 # the picture of our disk on the Option screen of the Mac (up to version 22 the GNU head of GRUB)
 [ "$ANODIZEDOS_IMAGE" ] || [ "$(cat /etc/anodizedos-disk 2>/dev/null)" = "" ] || python3 -I $A/opstartplaatje.py
+# the pointers for a program that starts before the settings are there; who chose another one by hand keeps it
+update-alternatives --quiet --install /usr/share/icons/default/index.theme x-cursor-theme $A/cursor.theme 200 || echo "AnodizedOS: loading pointer not set"
 ldconfig; dconf update 2>/dev/null; update-desktop-database -q 2>/dev/null
 python3 -I $A/licht.py > $S/gi.stand.nieuw 2>/dev/null && [ "$(wc -w < $S/gi.stand.nieuw)" = 5 ] && install -m644 $S/gi.stand.nieuw $A/gi.stand; rm -f $S/gi.stand.nieuw
 # the start file only when something in it changed: it takes a G5 a while

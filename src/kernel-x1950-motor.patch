@@ -1,20 +1,13 @@
-X1950 XT with the ROM of the Mac: the engine clock at 574 MHz (radeon.x1950_engine; 0 = the 503 of the ROM; only together with radeon.x1950=1, which is off by default), by the way of AMD's public M56 guide and the order Linux itself uses on newer cards (radeon_bios.c, si.c): bypass, divider, back. On top of kernel-x1950.patch, made on 7.3.11. Started and measured on a real G5, 2026-12-29.
 --- a/drivers/gpu/drm/radeon/r520.c
 +++ b/drivers/gpu/drm/radeon/r520.c
-@@ -354,6 +354,9 @@
+@@ -354,6 +354,68 @@
  }
  
  #define SPLL_FUNC_CNTL			0x00		/* CLKIND, the bits as in MPLL_FUNC_CNTL */
 +#define   SPLL_CHG_STATUS		(1 << 29)	/* read: the last change is done */
 +#define SPLL_CNTL_MODE			0x02
 +#define   SPLL_SW_DIR_CONTROL		(1 << 0)
- 
- static u32 r580_spll_mhz(struct radeon_device *rdev)
- {
-@@ -362,6 +365,65 @@
- 	return 27 * ((pll >> 5 & 0xff) + 1) / ((pll >> 2 & 7) + 1) / 2;
- }
- 
++
 +/*
 + * The engine clock. The ROM leaves SPLL_SW_DIR_CONTROL at 0: then the chip itself does the
 + * reset and the lock of the PLL (SPLL_TIME) and says when it is done. The engine has to be on
@@ -73,11 +66,10 @@ X1950 XT with the ROM of the Mac: the engine clock at 574 MHz (radeon.x1950_engi
 +		 DIV_ROUND_CLOSEST(27 * (((RREG32_PLL(SPLL_FUNC_CNTL) & MPLL_FB_DIV_MASK) >> 5) + 1), 8),
 +		 ok ? "" : ", the change did not finish");
 +}
-+
- #define R520_MC_ARB_DRAM_PENALTIES3	0x15
- #define   MC_RATIO_CLK_MODE_MASK	(3 << 8)
- #define R520_MC_ARB_RATIO_CLK_SEQ	0x16
-@@ -406,6 +468,7 @@
+ 
+ static int radeon_x1950;
+ MODULE_PARM_DESC(x1950, "X1950 XT with the ROM of the Mac: 1 = memory at 900 MHz and engine at x1950_engine, tried on one card so far (default 0 = the clocks of the ROM)");
+@@ -370,6 +432,7 @@
  		return;
  	rv515_mc_stop(rdev, &save);
  	r520_mc_wait_for_idle(rdev);

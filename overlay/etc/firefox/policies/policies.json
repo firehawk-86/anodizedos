@@ -43,7 +43,7 @@
         "Status": "default"
       },
       "general.smoothScroll": {
-        "Value": false,
+        "Value": true,
         "Status": "default"
       },
       "browser.cache.disk.enable": {
@@ -104,6 +104,15 @@
       },
       "app.update.timerFirstInterval": {
         "Value": 120000,
+        "Status": "default"
+      },
+      "ui.prefersReducedMotion": {
+        "Value": 1,
+        "Type": "number",
+        "Status": "default"
+      },
+      "media.webspeech.synth.enabled": {
+        "Value": false,
         "Status": "default"
       }
     },

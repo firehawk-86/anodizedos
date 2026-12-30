@@ -1,0 +1,3 @@
+# The pointers of X for a program that starts before it can know the chosen theme (an alternative of x-cursor-theme, see the postinst). Without this xfwm4 can keep its own black and white loading pointer from 1998 until the next login.
+[Icon Theme]
+Inherits=WhiteSur-cursors

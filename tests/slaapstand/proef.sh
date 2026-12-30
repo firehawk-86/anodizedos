@@ -1,0 +1,18 @@
+#!/bin/bash
+# proef.sh [DISK]: the hibernation switch in the emulator, on a throwaway layer over tests/run/DISK.qcow2 (default doel28): on without a restart, menu line, save + off, on again with everything still open, off. Container pwr-sl.
+cd "$(dirname "$0")/../.."; export VU=$(cut -d: -f1 tests/testaccount) VM=pwr-sl; W=$(cut -d: -f2- tests/testaccount); G=$(type -P grep); D='export LC_ALL=C.UTF-8 DISPLAY=:0 XDG_RUNTIME_DIR=/run/user/$(id -u) DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus;'
+r() { echo "$W" | timeout ${T:-60} tests/vssh "sudo -S -p '' $1"; }; z() { echo "$(date +%T) $*"; }; er() { podman ps --format '{{.Names}}' | $G -q '^pwr-sl$'; }
+wacht() { for i in $(seq 130); do timeout 6 tests/vssh "$1" >/dev/null 2>&1 && return 0; sleep 2; done; z "waited too long for: $1"; return 1; }
+start() { (QMP=qmp-sl RES=1280x800 setsid nohup bash tests/disk.sh slaapproef > tests/run/slaapproef.log 2>&1 < /dev/null &); sleep 25; }
+podman run --rm -v $PWD:/work localhost/poweros-build qemu-img create -q -f qcow2 -b /work/tests/run/${1:-doel28}.qcow2 -F qcow2 /work/tests/run/slaapproef.qcow2; start; wacht 'pgrep -f "lightdm-gtk-greete[r]"' || exit 1; sleep 8
+tar c -C overlay usr/local/sbin/anodizedos-slaapstand usr/sbin/update-grub usr/lib/systemd/system-sleep usr/share/anodizedos/apple.menu usr/share/polkit-1/actions/org.anodizedos.policy usr/local/bin/anodizedos-begin usr/share/anodizedos/airport.py | timeout 30 tests/vssh 'cat > /tmp/sl.tar'; r 'tar x --no-same-owner --no-overwrite-dir -C / -f /tmp/sl.tar'
+K='busctl call org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager CanHibernate'
+z "before: $(timeout 15 tests/vssh "$K; /usr/local/sbin/anodizedos-slaapstand kan && echo room; grep -c resume= /proc/cmdline" | paste -sd' ')"
+r "sh -c 'cp /usr/sbin/update-grub /tmp/ug; printf \"#!/bin/sh\\n\" > /usr/sbin/update-grub; /usr/local/sbin/anodizedos-slaapstand aan; echo code \$?; ls /etc/anodizedos/slaapstand /var/lib/anodizedos/menu/*; cp /tmp/ug /usr/sbin/update-grub'" 2>&1 | paste -sd' ' | sed "s/^/$(date +%T) a start menu that does not go along: /"
+r '/usr/local/sbin/anodizedos-slaapstand aan'; z "switched on, code $?: $(timeout 15 tests/vssh "$K; cat /sys/power/resume; ls /var/lib/anodizedos/menu; grep -c resume=UUID /boot/grub/grub.cfg" | paste -sd' ')"
+bash tests/typ.sh pwr-sl password ret >/dev/null 2>&1; wacht 'pgrep -x plank'; sleep 20
+timeout 15 tests/vssh "$D"' echo "this text was open" > /tmp/open.txt; echo stays > /dev/shm/blijft; (setsid mousepad /tmp/open.txt >/dev/null 2>&1 &); sleep 5; cat /proc/sys/kernel/random/boot_id'
+python3 tests/hand.py qmp-sl 15,13 +2 >/dev/null; podman exec pwr-sl bash /work/tests/shot.sh slaap-menu >/dev/null 2>&1; python3 tests/hand.py qmp-sl !esc >/dev/null
+z "save and switch off, as the menu line does"; timeout 8 tests/vssh "$D"' setsid xfce4-session-logout --hibernate >/dev/null 2>&1 &' >/dev/null 2>&1; for i in $(seq 60); do er || break; sleep 1; done; er && { z "did NOT switch off"; exit 1; }; z "is off"
+start; wacht 'cat /dev/shm/blijft'; z "answers again"; sleep 6; timeout 15 tests/vssh 'cat /dev/shm/blijft /proc/sys/kernel/random/boot_id; pgrep -a mousepad; systemctl is-system-running; cat /sys/power/image_size; dmesg | grep -iE "hibernation|BUG|Oops|corrupt" | tail -5 | cut -c1-110'
+podman exec pwr-sl bash /work/tests/shot.sh slaap-na >/dev/null 2>&1; r '/usr/local/sbin/anodizedos-slaapstand uit'; z "switched off, code $?: $(timeout 15 tests/vssh 'ls /var/lib/anodizedos/menu | wc -l; grep -c resume= /boot/grub/grub.cfg' | paste -sd' ')"; z SLAAPPROEF-OVER

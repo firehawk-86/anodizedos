@@ -3,7 +3,7 @@
 #define SPELER_H
 #include <gtk/gtk.h>
 typedef struct { char *taal, *naam, *url; gboolean machine; } Ondertitel;
-typedef struct { int hoogte; GArray *hoogtes; GPtrArray *ondertitels; gboolean live; } Keuzes;   /* what this film offers */
+typedef struct { int hoogte, snel; GArray *hoogtes; GPtrArray *ondertitels; gboolean live; } Keuzes;   /* what this film offers; hoogte 0: not known yet; snel: its 1080p has this many pictures a second, too many for a G5 */
 typedef struct {
     void (*stap)(int stap);                       /* 1 found, 2 loaded, 3 there is a picture */
     void (*fout)(const char *soort, const char *tekst);
