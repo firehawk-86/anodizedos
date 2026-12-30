@@ -1,0 +1,6 @@
+Own rules for the firewall: a file NAME.nft with one rule a line, for example
+    tcp dport 8080 accept
+Then: sudo anodizedos-firewall aan
+
+Eigen regels voor de firewall: een bestand NAAM.nft met een regel per lijn,
+zoals hierboven. Daarna: sudo anodizedos-firewall aan

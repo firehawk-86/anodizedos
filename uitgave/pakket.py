@@ -40,7 +40,7 @@ if team and tv == V:
 elif team: print("anodizedos-team: unchanged, stays", tv)
 # the system. Protected: whoever removes the look or the team gets a refusal from apt, not the question whether the system may go too
 T = W + "/system"; apart = {*look, *team}; [zet(T, p) for p in eigen if p not in apart]; [zet(T, "/" + p, "/usr/share/anodizedos/" + p) for p in etc]; shutil.copy2(H + "/bijwerk-etc.py", T + "/usr/share/anodizedos/bijwerk-etc.py"); [shutil.copy2(H + "/" + n, T + "/usr/share/anodizedos/" + n) for n in ("etc-geschiedenis.tsv", "etc-15.list")]
-open(T + "/usr/share/anodizedos/diensten", "w").write("".join(u + "\n" for u in ("anodizedos-gpu.service", "anodizedos-gpufan.service", "anodizedos-gpudruk.service", "anodizedos-gpu-ok.timer", "anodizedos-voorladen.service", "anodizedos-updates.timer") if os.path.exists(f"{R}/etc/systemd/system/{u}")))
+open(T + "/usr/share/anodizedos/diensten", "w").write("".join(u + "\n" for u in ("anodizedos-gpu.service", "anodizedos-gpufan.service", "anodizedos-gpudruk.service", "anodizedos-gpu-ok.timer", "anodizedos-voorladen.service", "anodizedos-voorlezen.service", "anodizedos-updates.timer") if os.path.exists(f"{R}/etc/systemd/system/{u}")))
 kern = sorted(re.findall(r"^Package: (linux-image-\S+-anodizedos\S*)$", open(R + "/var/lib/dpkg/status").read(), re.M))[-1:]
 dep = kern + [f"anodizedos-look (>= {lv})"] + [f"anodizedos-team (>= {tv})"] * bool(team) + [l.strip() for l in open(H + "/nodig.list") if l.strip() and not l.startswith("#")]
 pak(T, "anodizedos-system", V, {"arch": "ppc64", "Protected": "yes", "Depends": ", ".join(dep), "Description": f"AnodizedOS itself: its programs, settings and start-up\n Made for the Debian set of {DATUM}."},

@@ -1,7 +1,7 @@
 #!/usr/bin/python3
-"""rapport-schoon FOLDER: takes out of the text files of a report what others need not see: serial numbers, network addresses, names of people, the Mac, wireless networks and displays' identity.
+"""rapport-schoon FOLDER: takes out of the text files of a report what others need not see: serial numbers, network addresses, names of people, the Mac, wireless networks, Bluetooth devices, folders on other computers and disks, and displays' identity.
 The same thing always gets the same number (IP-1, MAC-2), so the logs can still be followed. Used by anodizedos-rapport; --tree FILE writes the device tree without firmware, drivers and serial numbers."""
-import collections, ipaddress, os, pwd, re, sys
+import collections, glob, ipaddress, os, pwd, re, sys
 
 GEHEIM = re.compile(r"serial|mac-address|system-id|guid|edid|wwn|unique|password|security|owner|HW,ser", re.I)
 def boom(uit):
@@ -34,7 +34,34 @@ def namen():
         if 1000 <= p.pw_uid < 60000: mensen |= {p.pw_name, *p.pw_gecos.split(",")[0].split(), p.pw_gecos.split(",")[0]}
     r = [(re.compile(r"(?<![\w])%s(?![\w])" % re.escape(n), re.I), "USER") for n in sorted(mensen, key=len, reverse=True) if len(n) > 1]
     return r + ([(re.compile(r"(?<![\w])%s(?![\w])" % re.escape(u), re.I), "THIS-MAC")] if len(u) > 1 and u != "localhost" else [])
-REGELS = [
+GEWOON = set("default network wifi wlan internet home guest data disk keyboard mouse headset headphones speaker trackpad".split())   # nobody is known by these, and they are ordinary words in a log
+NET = re.compile(r"nfs4?|cifs|smb3|davfs|fuse\.(sshfs|curlftpfs|rclone)")
+def bekend():
+    """The names this Mac itself knows: looking them up finds them in every kind of message, also in one that no rule below was made for. RAPPORT_ROOT: another folder instead of /, for tests/rapportproef.sh"""
+    W = os.environ.get("RAPPORT_ROOT", ""); t = {}
+    def lees(p):
+        try: return open(p, errors="replace").read()
+        except OSError: return ""
+    def zet(soort, *vormen):
+        w = vast(soort, vormen[0])
+        for v in vormen:
+            if len(v) > 1 and v.lower() not in GEWOON: t.setdefault(v, w); t.setdefault("".join(c if ord(c) < 128 else "".join("\\x%02x" % b for b in c.encode()) for c in v), w)   # wpa_supplicant writes an accent as \xc3\xa9
+    for p in glob.glob(W + "/etc/NetworkManager/system-connections/*") + glob.glob(W + "/run/NetworkManager/system-connections/*"):
+        for v in re.findall(r"^(?:id|ssid)=(.+)$", lees(p), re.M):
+            if re.fullmatch(r"(\d{1,3};)+", v): v = bytes(int(x) & 255 for x in v.split(";") if x).decode(errors="replace")
+            if not re.fullmatch(r"lo|(Wired connection|Bedrade verbinding|Ifupdown) .*", v): zet("NETWORK", v.replace("\\s", " ").strip())
+    for p in glob.glob(W + "/var/lib/bluetooth/*/*/info") + glob.glob(W + "/var/lib/bluetooth/*/cache/*") + glob.glob(W + "/var/lib/bluetooth/*/settings"):
+        for v in re.findall(r"^(?:Name|Alias)=(.+)$", lees(p), re.M): zet("BLUETOOTH", v.strip())
+    for l in (lees(W + "/etc/fstab") + "\n" + lees(W + "/proc/mounts")).splitlines():
+        k = [re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), x) for x in l.split()]
+        if len(k) < 3 or k[0].startswith("#"): continue
+        ver = NET.fullmatch(k[2])
+        if ver:
+            h = re.match(r"//([^/]+)|(?:[^@/]*@)?(\[[^]]+\]|[^:/]+):", k[0]); zet("SHARE", k[0], k[0].replace("/", "\\"))
+            if h and not re.fullmatch(r"[\d.]+|\[.*\]", h[1] or h[2]): zet("SERVER", h[1] or h[2])
+        if (ver or re.match(r"(/run)?/media/", k[1])) and k[1].count("/") > 1: zet("FOLDER", k[1], k[1].replace(" ", "\\040"), "".join(c if c.isascii() and c.isalnum() or c in ":_." else "-" if c == "/" else "".join("\\x%02x" % b for b in c.encode()) for c in k[1].strip("/")))
+    return [(re.compile(r"(?<!\w)(?:%s)(?!\w)" % "|".join(re.escape(x) for x in sorted(t, key=len, reverse=True))), lambda m: t[m[0]])] if t else []
+REGELS = [   # a name that bekend() found has its number already and keeps it
     (re.compile(r"\b[\w.+-]+@[\w-]+\.[\w.-]*[a-z]{2,}\b(?!\.(service|socket|mount|device|timer|slice|scope))", re.I), lambda m: m[0] if re.search(r"\.(service|socket|mount|slice|scope|target|timer)$", m[0]) else vast("MAIL", m[0])),
     (re.compile(r"\b(?:[0-9a-f]{2}[:-]){7}[0-9a-f]{2}\b|\b(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}\b", re.I), lambda m: vast("MAC", m[0].replace("-", ":"))),
     (re.compile(r"(?<=GUID )[0-9a-f]{16}\b", re.I), lambda m: vast("GUID", m[0])),
@@ -42,19 +69,24 @@ REGELS = [
     (re.compile(r"(?<![\w:.])(?=[0-9a-f:]*:[0-9a-f:]*:)[0-9a-f:]{3,}[0-9a-f:](?![\w:])", re.I), ip6),
     (re.compile(r"(?<!Server )(?<!ersion )(?<![\w.-])(?:\d{1,3}\.){3}\d{1,3}(?![\w.-]*\w)"), ip4),
     (re.compile(r"(serial\s*(?:number|no\.?|nr\.?|#)?\s*[:=#]\s*|ID_SERIAL\w*=)(?!\d{1,2}\b|8250)\S+", re.I), lambda m: m[1] + "(left out)"),
-    (re.compile(r"(ssid(?:'? value)?\s*[=:]?\s*)(['\"]).*?\2", re.I), lambda m: m[1] + "(left out)"),
-    (re.compile(r"((?:connection|access point|network) )'[^']*'", re.I), lambda m: m[1] + "'(left out)'"),
+    (re.compile(r"(ssid(?:'? value)?\s*[=:]?\s*)(['\"])(?!(?:NETWORK|BLUETOOTH)-\d).*?\2(?!\w)", re.I), lambda m: m[1] + "(left out)"),
+    (re.compile(r"((?:connection|access point|network|policy: set) )'(?!(?:NETWORK|BLUETOOTH)-\d).*?'(?!\w)", re.I), lambda m: m[1] + "'(left out)'"),   # not the ' of "Emma's network"
+    (re.compile(r"""(audit: op="(?:connection|device)[^"]*".*? name=)"(?!(?:NETWORK|BLUETOOTH)-\d).*?"(?= \w+=|\s*$)"""), lambda m: m[1] + '"(left out)"'),
+    (re.compile(r"(option (?:host|domain|nis)\w*\s*=> )'.*?'(?!\w)"), lambda m: m[1] + "'(left out)'"),
+    (re.compile(r"(BLUETOOTH HID [^[]*\[)(?!(?:NETWORK|BLUETOOTH)-\d).*(\] on )"), lambda m: m[1] + "(left out)" + m[2]),
+    (re.compile(r"(input: )(?!(?:NETWORK|BLUETOOTH)-\d).+?(?= as /devices/virtual/misc/uhid)"), lambda m: m[1] + "(left out)"),
+    (re.compile(r"((?:M|Unm)ounted /dev/\S+ (?:at|from) |Cleaning up mount point )/.*?(?= on behalf of| \(device|$)"), lambda m: m[1] + "(left out)"),
 ]
 SCHERM = re.compile(r"(\):\s+|^\s*)[0-9a-f]{32}\s*$", re.I)   # the identity (EDID) of a display as the X server prints it
 def main():
     if sys.argv[1] == "--tree": return boom(sys.argv[2])
-    N = namen()
+    B = bekend(); N = namen()
     for d, _, fs in os.walk(sys.argv[1]):
         for n in sorted(fs):
             p = os.path.join(d, n); uit = []
             for l in open(p, errors="replace"):
                 if SCHERM.search(l): continue
-                for r, w in REGELS: l = r.sub(w, l)
+                for r, w in B + REGELS: l = r.sub(w, l)
                 for r, w in N: l = r.sub(w, l)
                 uit.append(l)
             open(p, "w").write("".join(uit))

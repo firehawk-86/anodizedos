@@ -4,7 +4,7 @@ initramfs-tools live-boot live-boot-initramfs-tools live-config live-config-syst
 grub-common grub2-common grub-ieee1275-bin hfsprogs hfsutils mac-fdisk parted e2fsprogs dosfstools exfatprogs ntfs-3g gdisk fdisk
 powerpc-utils powerpc-ibm-utils
 # net and sound
-network-manager network-manager-applet wpasupplicant wireless-regdb iproute2 iputils-ping bluez blueman avahi-daemon libnss-mdns
+network-manager network-manager-applet wpasupplicant wireless-regdb iproute2 nftables iputils-ping bluez blueman avahi-daemon libnss-mdns
 pipewire pipewire-pulse pipewire-alsa wireplumber alsa-utils pavucontrol rtkit
 # X and 3D
 xserver-xorg-core xserver-xorg-video-radeon xserver-xorg-video-fbdev xserver-xorg-video-nouveau xserver-xorg-input-libinput xinit x11-xserver-utils x11-utils xauth xdg-user-dirs xdg-utils libgl1-mesa-dri libglx-mesa0 libegl-mesa0 mesa-utils glmark2-x11 xdotool wmctrl

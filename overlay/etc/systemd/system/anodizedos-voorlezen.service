@@ -1,0 +1,13 @@
+[Unit]
+Description=AnodizedOS reads the desktop, Anode and Writer into memory
+After=anodizedos-gpu.service
+# from a DVD or a stick this would only be in the way
+ConditionKernelCommandLine=!boot=live
+[Service]
+Type=exec
+ExecStart=/usr/local/sbin/anodizedos-voorlezen
+Nice=19
+CPUSchedulingPolicy=idle
+IOSchedulingClass=idle
+[Install]
+WantedBy=graphical.target

@@ -1,7 +1,7 @@
 # Debian exactly as it was on the day this version of AnodizedOS was made and tested. Every update of AnodizedOS moves the date.
 # "sid" itself changes every day: programs would no longer fit the libraries that AnodizedOS builds for the G5.
 Types: deb
-URIs: http://snapshot.debian.org/archive/debian-ports/20261224T003423Z
+URIs: https://snapshot.debian.org/archive/debian-ports/20261224T003423Z
 Suites: sid unreleased
 Components: main
 Check-Valid-Until: no

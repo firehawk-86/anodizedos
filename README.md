@@ -103,7 +103,7 @@ Debian runs on a G5, but is not tuned for one. These are our main changes, measu
 - **3D on the Radeon X1900 for the Mac.** Apple's firmware never starts the 3D part of this card, and the card has no tables that Linux can read. Our kernel does the first. For the second we wrote a free video BIOS from AMD's public documents. Nothing is written to the card.
 - **Doom 3 runs** at 1920x1200, at high quality with shadows: about 41 pictures a second while walking through the demo and 28 standing still, on my X1950 XT. The coloured noise that some textures had before 1.1.28 is gone. *Programs and Updates* installs the game and fetches the free demo, or takes over the game you own.
 - **A flashed X1950 XT gets all of its memory back** (since 1.1.28). A PC card with a Mac ROM ran with 256 MB; now it gets its 512 MB. The memory is tested at every start, and after a start that does not reach the desktop this is switched off. The settings come from AMD's public documents and our own measurements; nothing is written to the card. Tried on one card so far. The clocks stay at those of the Mac ROM (503 and 600 MHz).
-- **That card can also run faster** (since 1.1.29, off by default): 574 MHz with the memory at 900. Doom 3 then goes from 41 to 47 pictures a second while walking. It is off because one card is not much proof. To try it, put `options radeon x1950=1` in `/etc/modprobe.d/x1950.conf` and restart. If a start does not reach the desktop, the next one uses the clocks of the ROM again by itself. A restart within a minute after a start counts as such a failure too; to try again, remove `/var/lib/anodizedos/x1950-uit` and restart.
+- **That card can also run faster** (since 1.1.29, off by default): 574 MHz with the memory at 900. Doom 3 then goes from 41 to 47 pictures a second while walking. It is off because one card is not much proof. To try it, put `options radeon x1950=1` in `/etc/modprobe.d/x1950.conf` and restart. If a start does not reach the desktop, the clocks of the ROM come back by themselves. Since 1.1.30 that takes two failed starts, and a quick restart from the menu does not count as one. To try again, remove `/var/lib/anodizedos/x1950-uit` and restart.
 - **Hibernation, to try out** (since 1.1.29, off by default): a switch in *First Steps* puts *Hibernate* in the A menu. It keeps everything that is open on the disk and switches the Mac off; the power button brings it back. Tried on one Mac, with a Radeon X1950 XT and with a GeForce 6600 LE. Save your work before the first time.
 - **The fan of the X1900 follows the temperature** of the card, where it would otherwise run at full speed: about 2000 turns a minute at rest, 2900 after four minutes of 3D (58 °C).
 - *Safe graphics* has the right colours and is fast. Linux took these cards for a much older kind.
@@ -145,6 +145,8 @@ Debian runs on a G5, but is not tuned for one. These are our main changes, measu
 - You can type in a new window at once. Before, you often had to click it first, because the window manager misread its time.
 - Changing between light and dark takes about 1 second instead of 3, with a soft transition. The first time after a start it takes a little longer.
 - The dock and the toolkit under the programs are lighter: Settings and Terminal open a quarter faster.
+- **Anode opens in about 5 seconds the first time after a start, Writer in 2.5** (since 1.1.30; it was 7 and 5). While the login screen waits, the Mac already reads them into memory. Most other programs open 8 to 16% faster than in 1.1.29. Measured with an SSD.
+- **A firewall** (since 1.1.30): on in a new installation, off after an update, with a switch in *First Steps*. Remote login, Tailscale and finding other computers on your network keep working.
 
 </details>
 
@@ -154,17 +156,18 @@ All changes and their patches: [BUILDING.md](BUILDING.md).
 | Mac | Status |
 |---|---|
 | Power Mac G5 Dual Core 2.0 (PowerMac11,2) | **Tested** |
-| Power Mac G5 Quad 2.5 (PowerMac11,2) | **Works at half speed.** At full speed it froze within seconds of heavy work; the liquid cooling of that Mac is worn out |
+| Power Mac G5 Quad 2.5 (PowerMac11,2) | **Works**, at full speed too when the cooling is good: another owner showed that. Mine only manages half speed, its liquid cooling is worn out |
 | Other Power Mac G5, iMac G5, Xserve G5 | Not tested, the drivers are there |
 | Power Mac G4, iBook, PowerBook | **No**, they are 32-bit |
 
 | Graphics card | Status |
 |---|---|
 | Radeon X1900 for the Mac, or a PC card flashed as one | **Tested** on a flashed X1950 XT, 3D works without extra files |
-| GeForce 6600 LE, Apple's own card for this Mac | **Tested**, 3D works, with repairs of our own |
+| GeForce 6600 LE, Apple's own card for this Mac | **Tested**, 3D works, with repairs of our own. Another owner finds 3D games far too slow with it; that is being looked into |
 | Radeon 9600, 9800, X600, X800 | Not tested, the driver supports them |
 | GeForce 6600 | **Works**, 3D too, seen in the Quad |
-| GeForce 6800, 7800 GT, Quadro FX 4500 | Not tested, same driver as the 6600 LE |
+| Quadro FX 4500 | **Works** in another owner's Quad: desktop, browser and YouTube. Films on the full screen stutter, 3D games not heard of yet |
+| GeForce 6800, 7800 GT | Not tested, same driver as the 6600 LE |
 | Other NVIDIA cards | Not tested, the open driver is known to be weak on these Macs |
 
 You need 2 GB of memory (4 GB or more is better) and, to install, a disk of at least 14 GB. Every model and card, one by one: [MODELS.md](MODELS.md).
@@ -208,7 +211,8 @@ How it works inside: [uitgave/README.md](uitgave/README.md).
 
 ## If something goes wrong
 - No picture or a garbled one: restart and choose **Safe graphics, if the screen stays black** in the start menu.
-- After a failed start with 3D, the next start uses safe graphics by itself.
+- Once AnodizedOS is on a disk, a failed start with 3D is remembered and the next start uses safe graphics by itself. The stick and the DVD cannot remember that: choose it there yourself.
+- Want to tell how it goes on your Mac? *About This Mac*, then *Copy Summary*: a short text without serial numbers, network addresses or names, to paste on [MacRumors](https://forums.macrumors.com/threads/2497474/), Reddit or another forum, or to mail to anodizedos@proton.me. It works from the stick or DVD too, and nothing is sent by itself.
 - Still stuck? Open an [issue](https://github.com/firehawk-86/anodizedos/issues): what you did, what you saw, which Mac and which card.
 - *Create Report* in the menu collects the facts about your Mac in one file, without serial numbers, network addresses, names or the BIOS of your card. Look through it before you attach it to an issue, which everybody can read: a program does not recognise everything. **Never attach a report made with `--all`:** that one still holds all of it.
 
@@ -238,7 +242,7 @@ AnodizedOS is mainly built by an AI, and steered and tested by me. I would rathe
 
 What that means for you:
 
-- **What is tested:** AnodizedOS runs on my own G5, installed on its disk and started from a stick, and the numbers on this page were measured there. Scripts also start, install and update every version in an emulated G5. Version 1.1.29 went on the real G5 with the Radeon X1950 XT too: as an update, and started from a USB stick. The repaired OpenSSH came in after the stick was tried, and went on the real G5 as an update. Doom 3 was started twenty times there with the faster clocks and the driver of this version, without a fault. Installing from the stick was last done on the real G5 with 1.0.26, and with 1.1.29 in the emulator. On the GeForce 6600 LE the new browser and hibernation were tried on the real card, just before this version was finished. Version 1.1.27 has also run on a Quad 2.5 with a GeForce 6600, from the same disk: the desktop, 3D, sound, films in 720p and 1080p, and all four cores at work for 44 seconds. That was at 1.25 GHz, because the liquid cooling of that Mac is worn out. At 2.5 GHz it froze within seconds with all four cores at work. It has frozen under Mac OS X at full speed too, so the cooling is the likely cause. The DVD was tried with an earlier version.
+- **What is tested:** AnodizedOS runs on my own G5, installed on its disk and started from a stick, and the numbers on this page were measured there. Scripts also start, install and update every version in an emulated G5. Version 1.1.30 went on the real G5 with the Radeon X1950 XT too: as an update, and started from a USB stick. The firewall was switched on there too: a test port was closed from outside, while remote login, the folders of the NAS, finding other computers and the internet kept working. Doom 3 was started twenty times on the real G5 with the faster clocks and the driver that this version still has, without a fault. Installing from the stick was last done on the real G5 with 1.0.26, and with 1.1.30 in the emulator. On the GeForce 6600 LE the new browser and hibernation were tried on the real card, just before 1.1.29 was finished. Version 1.1.27 has also run on a Quad 2.5 with a GeForce 6600, from the same disk: the desktop, 3D, sound, films in 720p and 1080p, and all four cores at work for 44 seconds. That was at 1.25 GHz, because the liquid cooling of that Mac is worn out. At 2.5 GHz it froze within seconds with all four cores at work. It has frozen under Mac OS X at full speed too, so the cooling is the likely cause. The DVD was tried with an earlier version.
 - **What is not:** no human has reviewed our code line by line, and no kernel or graphics specialist has looked at the patches. Installing erases a whole disk, so make a backup of what matters to you first, and do not use this as your only computer.
 - **Look for yourself:** every patch, script and test is in this repository. If you find a mistake, please open an [issue](https://github.com/firehawk-86/anodizedos/issues).
 
@@ -259,7 +263,7 @@ Everything is in this repository: see [BUILDING.md](BUILDING.md).
 ## Licences
 Our own scripts are MIT, our wallpapers, logo and the figures of the G5 family CC0. The kernel changes are GPL-2.0, the browser changes MPL-2.0. All other programs keep the licence they have in Debian. Details: [LICENSES.md](LICENSES.md).
 
-The complete source code is next to the images in every release, in the files `source-1.tar`, `source-2.tar` and so on. You do not need them to use AnodizedOS.
+The complete source code is next to the images in every release, in the files `source-1.tar`, `source-2.tar` and so on; our own changes and the scripts that build it are in this repository. You do not need them to use AnodizedOS.
 
 The weather comes from [Open-Meteo.com](https://open-meteo.com/) (CC BY 4.0). It is asked only when you switch the weather on, and then gets the place you chose.
 

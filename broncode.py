@@ -3,7 +3,7 @@
 Every file is checked: against Debian's own index of the frozen date (signature checked first), or, for a version that is not in it, against the hash of snapshot.debian.org and the .dsc. Files that are there already and right are kept. Packages of ours (*) get the Debian source they were made from; what does not come from Debian at all is in EIGEN."""
 import concurrent.futures as cf, hashlib, json, lzma, os, re, subprocess, sys, time, urllib.parse, urllib.request
 LIST, OUT = sys.argv[1:3]; DAG = re.search(r"debian-ports/(\d{8}T\d{6}Z)", open("overlay/etc/apt/sources.list.d/anodizedos.sources").read())[1]
-SNAP = "http://snapshot.debian.org"; BASIS = f"{SNAP}/archive/debian/{DAG}"; EIGEN = ("firefox", "linux-upstream", "anodizedos-system", "anodizedos-look", "anodizedos-team")
+SNAP = "https://snapshot.debian.org"; BASIS = f"{SNAP}/archive/debian/{DAG}"; EIGEN = ("firefox", "linux-upstream", "anodizedos-system", "anodizedos-look", "anodizedos-team")
 def haal(u, n=5):
     for i in range(n):
         try: return urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "source-fetch"}), timeout=120).read()

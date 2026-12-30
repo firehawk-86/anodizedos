@@ -127,7 +127,7 @@ class W(Gtk.Window):
         except (OSError, ValueError) as e: f = str(e)
         GLib.idle_add(s.af, k, c, f, klaar, daarna)
     def af(s, k, c, f, klaar, daarna):
-        s.bezig = False; s.pb.hide(); F = {"vast": t("Dit hoort bij het systeem en kan niet weg.", "This belongs to the system and cannot be removed."), "live": t("Updates kunnen pas als AnodizedOS op een schijf staat.", "Updates need AnodizedOS installed on a disk."), "absent": t("Dat programma is er niet meer.", "That program is no longer there."),
+        s.bezig = False; s.pb.hide(); F = {"vast": t("Dit hoort bij het systeem en kan niet weg.", "This belongs to the system and cannot be removed."), "live": t("Updates kunnen pas als AnodizedOS op een schijf staat.", "Updates need AnodizedOS installed on a disk."), "absent": t("Dat programma is er niet meer.", "That program is no longer there."), "klok": t("De datum van deze Mac klopt niet. Met internet wordt de klok na een paar minuten vanzelf gelijkgezet; probeer het dan opnieuw.", "The date of this Mac is wrong. With internet the clock is set by itself after a few minutes; then try again."),
             "ruimte": t("Dit past niet in het geheugen van de Mac. Als AnodizedOS op een schijf staat, lukt het wel.", "This does not fit in the memory of the Mac. It will once AnodizedOS is on a disk.") if LIVE else t("Er is te weinig ruimte op de schijf.", "There is not enough space on the disk.")}
         if c in (126, 127) and not f: s.pt.set_text(t("Niet gedaan: geen wachtwoord ingevuld.", "Not done: no password given."))
         elif c or f:

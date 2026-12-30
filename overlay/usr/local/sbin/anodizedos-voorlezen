@@ -1,0 +1,12 @@
+#!/bin/sh
+# Read what the desktop, Anode and Writer need into memory while nobody waits for the disk: from the moment the login screen is there. Measured on a G5 with an SSD, 2026-12-30: Anode opened
+# in 7.1 s the first time and in 5.0 s with its files in memory, Writer in 4.9 and 2.6 s. The kernel gives this memory back as soon as a program asks for it.
+# The lists are in /usr/share/anodizedos/voorlezen, the most important one first; a file that is no longer there is skipped. Off: sudo systemctl disable anodizedos-voorlezen
+L=/var/log/lightdm/lightdm.log; D=${1:-/usr/share/anodizedos/voorlezen}
+i=0; until { [ $L -nt /run/anodizedos-gpu ] && grep -qE "Greeter connected|Running command .*lightdm-session" $L; } || [ $i -ge 60 ]; do sleep 1; i=$((i+1)); done
+while read -r k v e; do [ "$k" = MemAvailable: ] && break; done < /proc/meminfo; over=$((v/2))   # KB: half of what is free: a Mac with 2 GB still reads all three (802 MB, tried), one with 1 GB only the desktop
+for l in $D/*; do
+  n=$(xargs -d '\n' stat -Lc %s < $l 2>/dev/null | awk '{s+=$1} END {printf "%d", s/1024}')
+  [ "$n" -lt $over ] || { echo "${l##*/}: $((n/1024)) MB, too much for this Mac"; continue; }
+  xargs -d '\n' cat < $l > /dev/null 2>&1; over=$((over-n)); echo "${l##*/}: $((n/1024)) MB"
+done

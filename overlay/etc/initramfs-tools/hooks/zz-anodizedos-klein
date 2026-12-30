@@ -33,15 +33,15 @@ d=/geen; case ${ROOT:-} in UUID=?*) d=/dev/disk/by-uuid/${ROOT#UUID=}
 S
 u=scripts/init-top/udev; if grep -q '^udevadm trigger --type=devices --action=add$' $u && grep -q '^udevadm settle || true$' $u; then
  sed -i -e '/^udevadm settle || true$/d' -e 's#^udevadm trigger --type=devices --action=add$#. /schijf-eerst#' $u; else echo "zz-anodizedos-klein: Debian's init-top/udev has changed, it keeps waiting for all devices" >&2; rm -f schijf-eerst; fi
-# two more places wait for every device: just before the disk is mounted (10 s) and just before the system itself takes over (60 s). With the disk there, a second is enough
+# two more places wait for every device: just before the disk is mounted (10 s) and just before the system itself takes over (60 s). With the disk there, 0.4 s is enough
 # for what is still under way (not when starting from the stick, that is a USB disk itself); whoever is stuck after that gets the signal to stop and is looked at again by the system itself
 u=scripts/local; if grep -q '^	wait_for_udev 10$' $u; then sed -i 's#^	wait_for_udev 10$#	[ -e "/dev/disk/by-uuid/${dev_id\#UUID=}" ] || wait_for_udev 10#' $u; else echo "zz-anodizedos-klein: scripts/local has changed, it keeps waiting for all devices" >&2; fi
 u=scripts/init-bottom/udev; if grep -q '^udevadm settle --timeout=60$' $u && grep -q '^udevadm control --exit$' $u; then
- sed -i 's#^udevadm settle --timeout=60$#case ${BOOT:-} in local) t=1;; *) t=60;; esac; udevadm settle --timeout=$t 2>/dev/null || true#; s#^udevadm control --exit$#. /udev-klaar#' $u; else echo "zz-anodizedos-klein: init-bottom/udev has changed, it keeps waiting for all devices" >&2; fi
-# a worker that hangs on a USB device does not hear a friendly request to stop (the signal waits as long as the device does): after two seconds it is ended
+ sed -i 's#^udevadm settle --timeout=60$#case ${BOOT:-} in local) t=400ms;; *) t=60;; esac; udevadm settle --timeout=$t 2>/dev/null || true#; s#^udevadm control --exit$#. /udev-klaar#' $u; else echo "zz-anodizedos-klein: init-bottom/udev has changed, it keeps waiting for all devices" >&2; fi
+# a worker that hangs on a USB device does not hear a friendly request to stop (the signal waits as long as the device does): after half a second it is ended (it was two; with the second before it a slow Cinema display cost 3.4 s, seen in 2 of 33 starts of a real G5)
 cat > "$DESTDIR/udev-klaar" <<'S'
-case ${BOOT:-} in local) t=20;; *) t=600;; esac; i=0
-udevadm control --exit --timeout=$((t/10)) 2>/dev/null || true   # this does not wait for the workers: look whether they are gone
+case ${BOOT:-} in local) t=5; w=1;; *) t=600; w=60;; esac; i=0
+udevadm control --exit --timeout=$w 2>/dev/null || true   # this does not wait for the workers: look whether they are gone
 while :; do q=
  for p in /proc/[0-9]*; do read -r c 2>/dev/null < $p/comm || continue; case $c in systemd-udevd|"(udev-worker)") q="$q ${p#/proc/}";; esac; done
  [ -n "$q" ] || break; [ $i -lt $t ] || { kill -9 $q 2>/dev/null || true; break; }; i=$((i+1)); sleep 0.1; done; rm -f /run/udev/queue

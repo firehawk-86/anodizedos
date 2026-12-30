@@ -27,14 +27,23 @@ except Exception as e: team = None; heeft = False; print("no figures:", e, file=
 if heeft: vk = Gtk.CheckButton(label=t("G5-team tonen", "Show the G5 team"), active=team.aan(), tooltip_text=t("De figuren bij je processor en videokaart: in de terminal, bij Over deze Mac en als achtergrond", "The figures of your processor and graphics card: in the terminal, in About This Mac and as wallpaper")); kop.pack_end(vk, False, False, 0)
 sw = Gtk.ScrolledWindow(); fb = Gtk.FlowBox(max_children_per_line=4, selection_mode=Gtk.SelectionMode.NONE, column_spacing=8, row_spacing=8); sw.add(fb); box.pack_start(sw, True, True, 0)
 OWN = ("Folded", "Close-Up", "Samples", "Edge", "Lit", "Perforated"); rank = lambda f: next((i for i, n in enumerate(OWN) if os.path.basename(f).startswith(n + "-")), len(OWN))
+def eigen():
+  """pictures of the owner: in Pictures and in the folders in it, the newest 200 (a whole photo collection would keep a G5 busy for minutes)"""
+  d = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_PICTURES); f = {}
+  for g in ("*", "*/*") if d else ():
+    for p in glob.glob(os.path.join(glob.escape(d), g)):
+      try:
+        if p.lower().endswith((".jpg", ".jpeg", ".png")): f[p] = os.path.getmtime(p)
+      except OSError: pass   # a link to nothing
+  return sorted(f, key=f.get, reverse=True)[:200]
 def lijst():
   met = bool(team) and (vk.get_active() if heeft else team.aan()); paar = sorted(glob.glob(os.path.join(GLib.get_user_data_dir(), "anodizedos", "team", "*.jpg")), key=os.path.getmtime, reverse=True) if met else []; groep = sorted(glob.glob(team.D + "muur/*.jpg")) if met else []   # the pair of this Mac in front, the group portraits behind ours
-  return paar + sorted(glob.glob("/usr/share/backgrounds/anodizedos/*.jpg") + groep + glob.glob(os.path.join(GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_PICTURES) or "/nonexistent", "*", "*.[jp][pn]g")), key=lambda f: (rank(f), f))   # our own first
+  return paar + sorted(glob.glob("/usr/share/backgrounds/anodizedos/*.jpg") + groep + eigen(), key=lambda f: (rank(f), f))   # our own first
 def load():
     for f in lijst():
         try: p = GdkPixbuf.Pixbuf.new_from_file_at_scale(f, 128, 80, True)
         except GLib.Error: continue
-        b = Gtk.Button(relief=Gtk.ReliefStyle.NONE, tooltip_text=os.path.basename(f)[:-4].replace("-", " ")); b.add(Gtk.Image.new_from_pixbuf(p)); b.connect("clicked", lambda b, f=f: run("achtergrond", f)); fb.add(b); b.show_all(); yield True
+        b = Gtk.Button(relief=Gtk.ReliefStyle.NONE, tooltip_text=os.path.splitext(os.path.basename(f))[0].replace("-", " ")); b.add(Gtk.Image.new_from_pixbuf(p)); b.connect("clicked", lambda b, f=f: run("achtergrond", f)); fb.add(b); b.show_all(); yield True
     yield False
 def vul(*_):
     global g; [c.destroy() for c in fb.get_children()]; g = h = load(); GLib.idle_add(lambda: h is g and next(h, False))

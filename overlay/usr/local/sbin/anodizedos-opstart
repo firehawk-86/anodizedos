@@ -12,7 +12,7 @@ set prefix=(\$root)/boot/grub
 configfile (\$root)/boot/grub/grub.cfg
 E
 mkdir -p /boot/grub/powerpc-ieee1275; cp $M/*.mod $M/*.lst /boot/grub/powerpc-ieee1275/
-anodizedos-grubkern $M $T/early.cfg /boot/grub $T/grub.elf   # GRUB with the graphical menu inside
+SCHIJF=1 anodizedos-grubkern $M $T/early.cfg /boot/grub $T/grub.elf   # GRUB with the graphical menu inside
 hformat -f -l AnodizedOS "$B" >/dev/null; hmount "$B" >/dev/null; hmkdir :System; hmkdir :System:Library; hmkdir $C
 hcopy -r $T/grub.elf $C:grub.elf; for f in BootX SystemVersion.plist .disk_label; do hcopy -r $S/$f $C:$f; done; hcopy -r $S/BootX :ofboot.b; hcopy -r $T/grub.elf :grub.elf
 hattrib -t tbxi -c chrp $C:BootX; hattrib -t tbxi -c chrp :ofboot.b; hattrib -b $C; hls -la $C; humount; sync

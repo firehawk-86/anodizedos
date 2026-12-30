@@ -9,11 +9,11 @@ def lees(f):
 def deze_mac(en):
     m = MODEL.get(os.environ.get("MODEL") or lees("/proc/device-tree/model")); klok = [l.split(":")[1].strip() for l in lees("/proc/cpuinfo").splitlines() if l.startswith("clock")]
     if not m: return None
-    naam, jaar, maand = m; t = time.localtime(); oud = t.tm_year - jaar - (t.tm_mon < maand); n = len(klok)
+    naam, jaar, maand = m; t = time.localtime(); oud = t.tm_year - jaar - (t.tm_mon < maand); n = len(klok)   # oud < 0: the clock of this Mac is wrong
     try: ghz = f"{float(klok[0].rstrip('MHz')) / 1000:.1f}"
     except (IndexError, ValueError): n = 0
-    if en: tekst = f"Apple brought out this {naam} {oud} years ago." + (f" It has {('one processor', 'two processor cores', '', 'four processor cores')[n - 1]} at {ghz} GHz, and today it gets a system of this year." if n in (1, 2, 4) else " Today it gets a system of this year.")
-    else: tekst = f"Apple bracht deze {naam} {oud} jaar geleden uit." + (f" Hij heeft {('één processor', 'twee processorkernen', '', 'vier processorkernen')[n - 1]} van {ghz.replace('.', ',')} GHz, en krijgt vandaag een systeem van dit jaar." if n in (1, 2, 4) else " Vandaag krijgt hij een systeem van dit jaar.")
+    if en: tekst = f"Apple brought out this {naam} " + (f"{oud} years ago." if oud >= 0 else f"in {jaar}.") + (f" It has {('one processor', 'two processor cores', '', 'four processor cores')[n - 1]} at {ghz} GHz, and today it gets a system of this year." if n in (1, 2, 4) else " Today it gets a system of this year.")
+    else: tekst = f"Apple bracht deze {naam} " + (f"{oud} jaar geleden uit." if oud >= 0 else f"uit in {jaar}.") + (f" Hij heeft {('één processor', 'twee processorkernen', '', 'vier processorkernen')[n - 1]} van {ghz.replace('.', ',')} GHz, en krijgt vandaag een systeem van dit jaar." if n in (1, 2, 4) else " Vandaag krijgt hij een systeem van dit jaar.")
     return P.jaartal(jaar), "blauw", (f"Your G5 is from {jaar}" if en else f"Jouw G5 komt uit {jaar}"), tekst
 def nu(en, map_="/sys/devices/platform/windfarm*"):
     """measured at the moment itself, from the fan control"""

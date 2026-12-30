@@ -6,6 +6,9 @@ python3 -I $A/bijwerk-etc.py || echo "AnodizedOS: settings not brought up to dat
 grep -q anodizedos/bash.sh /etc/bash.bashrc || printf '\n[ -r /usr/share/anodizedos/bash.sh ] && . /usr/share/anodizedos/bash.sh   # AnodizedOS: prompt and greeting\n' >> /etc/bash.bashrc
 # services: switch on what is new; what the owner switched off stays off
 for u in $(cat $A/diensten); do grep -qx "$u" $S/diensten 2>/dev/null || systemctl --quiet enable "$u" >&2 || { echo "AnodizedOS: $u could not be switched on" >&2; continue; }; echo "$u"; done > $S/diensten.n; mv $S/diensten.n $S/diensten
+# network folders that Connect to Server put in fstab before version 1.1.30: without the rights of root for programs on them (only our own lines, from the next start on; the file as it was: /etc/fstab.anodizedos-oud)
+E='^[^#[:space:]]+[[:space:]]+/media/[^[:space:]]+[[:space:]]+(nfs|cifs)[[:space:]]+[^[:space:]]*x-gvfs-show,nofail,_netdev,x-systemd.automount,x-systemd.mount-timeout=15[[:space:]]'
+[ ! -f /etc/fstab ] || ! grep -E "$E" /etc/fstab | grep -qv nosuid || { cp -p /etc/fstab /etc/fstab.anodizedos-oud && sed -i -E "\\#$E#{/nosuid/!s/([[:space:]](nfs|cifs)[[:space:]]+)/\\1nosuid,nodev,/}" /etc/fstab; } || echo "AnodizedOS: network folders in fstab not changed"
 [ -d /run/systemd/system ] && systemctl daemon-reload
 # who made this system: programs that ask dpkg get AnodizedOS, with Debian as its parent
 [ -e /etc/dpkg/origins/anodizedos ] && [ "$(readlink /etc/dpkg/origins/default)" = debian ] && ln -sfn anodizedos /etc/dpkg/origins/default

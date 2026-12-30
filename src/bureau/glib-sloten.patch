@@ -1,0 +1,85 @@
+diff -ru a/glib/gbitlock.c b/glib/gbitlock.c
+--- a/glib/gbitlock.c	2026-12-30 12:54:21.245195074 +0100
++++ b/glib/gbitlock.c	2026-12-30 12:54:21.257152498 +0100
+@@ -176,6 +176,17 @@
+ }
+ #endif
+ 
++/* AnodizedOS: taking a lock needs acquire only. The full barrier behind the "or" costs a PowerPC 970 about 95 ns and
++ * every property, closure and data list takes such a lock. Unlocking keeps its full barrier: it looks at
++ * g_bit_lock_contended afterwards, and that must not happen before the bit is seen to be free. */
++#if defined(__powerpc64__) && !defined(__LITTLE_ENDIAN__)
++#define bit_lock_or_int(address, mask) ((guint) __atomic_fetch_or ((address), (mask), __ATOMIC_ACQUIRE))
++#define bit_lock_or_pointer(address, mask) ((guintptr) __atomic_fetch_or ((guintptr *) (address), (mask), __ATOMIC_ACQUIRE))
++#else
++#define bit_lock_or_int(address, mask) (g_atomic_int_or ((guint *) (address), (mask)))
++#define bit_lock_or_pointer(address, mask) (g_atomic_pointer_or ((gpointer *) (address), (mask)))
++#endif
++
+ #define CONTENTION_CLASSES 11
+ static gint g_bit_lock_contended[CONTENTION_CLASSES];  /* (atomic) */
+ 
+@@ -278,7 +289,7 @@
+ #endif
+ 
+ retry:
+-  v = g_atomic_int_or ((guint *) address, MASK);
++  v = bit_lock_or_int (address, MASK);
+   if (v & MASK)
+     {
+       bit_lock_futex_wait (address, FALSE, (gint) v);
+@@ -587,7 +598,7 @@
+ #endif
+ 
+ retry:
+-  v = g_atomic_pointer_or ((gpointer *) address, mask);
++  v = bit_lock_or_pointer (address, mask);
+   if (v & mask)
+     {
+       bit_lock_futex_wait (address, TRUE, (gint) v);
+diff -ru a/glib/gthread-posix.c b/glib/gthread-posix.c
+--- a/glib/gthread-posix.c	2026-12-30 12:54:21.244457211 +0100
++++ b/glib/gthread-posix.c	2026-12-30 12:54:21.256428654 +0100
+@@ -982,10 +982,12 @@
+ inline void
+ g_mutex_lock_impl (GMutex *mutex)
+ {
++  /* AnodizedOS: taking a lock needs acquire only, as in g_mutex_trylock_impl () and the slow path;
++   * the full barrier of g_atomic_int_compare_and_exchange () costs a PowerPC 970 about 95 ns. */
++  GMutexState empty = G_MUTEX_STATE_EMPTY;
++
+   /* empty -> owned and we're done.  Anything else, and we need to wait... */
+-  if G_UNLIKELY (!g_atomic_int_compare_and_exchange (&mutex->i[0],
+-                                                     G_MUTEX_STATE_EMPTY,
+-                                                     G_MUTEX_STATE_OWNED))
++  if G_UNLIKELY (!compare_exchange_acquire (&mutex->i[0], &empty, G_MUTEX_STATE_OWNED))
+     g_mutex_lock_slowpath (mutex);
+ }
+ 
+diff -ru a/gobject/gtype.h b/gobject/gtype.h
+--- a/gobject/gtype.h	2026-12-30 12:54:21.245977537 +0100
++++ b/gobject/gtype.h	2026-12-30 12:54:21.257909661 +0100
+@@ -2281,11 +2281,23 @@
+ 
+ #if GLIB_VERSION_MAX_ALLOWED >= GLIB_VERSION_2_80
+ #define _g_type_once_init_type GType
++#if defined(__powerpc64__) && !defined(__LITTLE_ENDIAN__) && defined(__GNUC__)
++/* AnodizedOS: *_get_type () runs thousands of times while a window opens. A GType is the address of its own description,
++ * so whoever uses it reads that after it by itself; the barrier (isync) after a plain look at it is not needed. */
++#define _g_type_once_init_enter(location) (__builtin_expect (__atomic_load_n ((location), __ATOMIC_RELAXED) == 0, 0) && g_once_init_enter_pointer (location))
++#else
+ #define _g_type_once_init_enter g_once_init_enter_pointer
++#endif
+ #define _g_type_once_init_leave g_once_init_leave_pointer
+ #else  /* if GLIB_VERSION_MAX_ALLOWED < GLIB_VERSION_2_80 */
+ #define _g_type_once_init_type gsize
++#if defined(__powerpc64__) && !defined(__LITTLE_ENDIAN__) && defined(__GNUC__)
++/* AnodizedOS: *_get_type () runs thousands of times while a window opens. A GType is the address of its own description,
++ * so whoever uses it reads that after it by itself; the barrier (isync) after a plain look at it is not needed. */
++#define _g_type_once_init_enter(location) (__builtin_expect (__atomic_load_n ((location), __ATOMIC_RELAXED) == 0, 0) && g_once_init_enter (location))
++#else
+ #define _g_type_once_init_enter g_once_init_enter
++#endif
+ #define _g_type_once_init_leave g_once_init_leave
+ #endif  /* GLIB_VERSION_MAX_ALLOWED >= GLIB_VERSION_2_80 */
+ 

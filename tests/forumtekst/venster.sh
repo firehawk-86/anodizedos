@@ -1,0 +1,10 @@
+#!/bin/bash
+# venster.sh VM [nl]: the button and the window of the forum text in a running emulator with somebody logged in: open, type in the open line, copy, close everything, and the text must still be on the clipboard. Pictures forum-over, forum-venster (tests/run of the main folder).
+H=$(cd "$(dirname "$0")/../.."; pwd); P=~/Work/poweros; export VM=$1 VU=$(cut -d: -f1 $P/tests/testaccount); W=$(cut -d: -f2- $P/tests/testaccount); T=en_US.UTF-8; [ "$2" != nl ] || T=nl_NL.UTF-8
+v() { timeout ${S:-25} $P/tests/vssh "export LANG=$T LC_ALL= DISPLAY=:0 XDG_RUNTIME_DIR=/run/user/\$(id -u) DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/\$(id -u)/bus; $1"; }
+foto() { podman exec $VM bash /work/tests/shot.sh $1 >/dev/null 2>&1; }
+tar c --owner=0 --group=0 -C $H/overlay usr/local/bin/anodizedos-over usr/share/anodizedos/forumtekst.py | v 'cat > /tmp/f.tar'; printf '%s\n' "$W" | v "sudo -S -p '' tar x --no-same-owner --no-overwrite-dir -C / -f /tmp/f.tar"
+v 'pkill -f bin/anodizedos-ove[r]; pkill -f bin/anodizedos-begi[n]; pkill -x xfce4-terminal; pkill -x xclip; (setsid anodizedos-over >/tmp/over.log 2>&1 &); for i in $(seq 60); do w=$(xdotool search --onlyvisible --class anodizedos-over | tail -1); [ -n "$w" ] && break; sleep .3; done; sleep 3; xdotool getwindowgeometry $w'; foto forum-over
+v 'w=$(xdotool search --onlyvisible --class anodizedos-over | tail -1); eval $(xdotool getwindowgeometry --shell $w); xdotool mousemove --window $w $((WIDTH * 2 / 3)) $((HEIGHT - 64)) click 1; for i in $(seq 40); do f=$(xdotool search --onlyvisible --name "Copy Summary|Samenvatting" | tail -1); [ -n "$f" ] && break; sleep .3; done; sleep 2; echo "window: $(xdotool getwindowname $f)"; xdotool type "sound and wifi"; sleep 1'; foto forum-venster
+v 'xdotool key Tab; sleep .3; xdotool key space; sleep 1'; foto forum-gekopieerd
+v 'xdotool key Escape; sleep .7; xdotool key Escape; sleep 1; pgrep -fc "bin/anodizedos-ove[r]"; echo "--- clipboard after closing:"; timeout 5 xclip -selection clipboard -o; echo; echo "--- errors:"; cat /tmp/over.log'

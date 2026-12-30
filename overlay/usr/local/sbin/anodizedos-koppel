@@ -4,15 +4,27 @@ import json, os, re, subprocess, sys
 r = json.load(sys.stdin); kind, host, share, keep = r["kind"], r["host"], r["share"], bool(r.get("keep")); uid = int(os.environ.get("PKEXEC_UID") or os.environ.get("SUDO_UID") or 1000)
 bad = lambda s: any(ord(c) < 32 for c in s)
 if kind not in ("nfs", "smb") or not re.fullmatch(r"[A-Za-z0-9._:-]+", host) or bad(share) or bad(r.get("user", "")) or bad(r.get("password", "")): sys.exit("invalid input")
-name = re.sub(r"[^\w .-]", "", share.rstrip("/").split("/")[-1]).strip(". ") or "server"; dest = f"/media/{name}"; os.makedirs(dest, exist_ok=True)
-if subprocess.run(["mountpoint", "-q", dest]).returncode == 0: print(dest); sys.exit()
+name = re.sub(r"[^\w .-]", "", share.rstrip("/").split("/")[-1]).strip(". ") or "server"
 src = f"{host}:{share}" if kind == "nfs" else f"//{host}/{share}"; esc = lambda s: s.replace("\\", "\\134").replace(" ", "\\040")
-if kind == "nfs": opt = "rw,noatime,soft,timeo=100,x-gvfs-show"
+def van(d):
+    """which folder of which server has this place already: connected now, or at every start"""
+    for f in ("/etc/fstab", "/proc/mounts"):
+        for l in open(f):
+            k = l.split()
+            if len(k) > 2 and k[0][0] != "#" and k[1] == esc(d) and k[2] != "autofs": return k[0].rstrip("/")
+# two servers can both have a folder "data": the second one gets the name of its server behind it, otherwise it would open the first
+for n in range(99):
+    dest = f"/media/{name}" + (f" ({host})" if n else "") + (f" {n}" if n > 1 else "")
+    if van(dest) in (None, esc(src).rstrip("/")): break
+os.makedirs(dest, exist_ok=True)
+if subprocess.run(["mountpoint", "-q", dest]).returncode == 0: print(dest); sys.exit()
+veilig = "nosuid,nodev"   # a program on somebody else's server never gets the rights of root here
+if kind == "nfs": opt = f"rw,{veilig},noatime,soft,timeo=100,x-gvfs-show"
 else:
     os.makedirs("/etc/anodizedos", mode=0o700, exist_ok=True); c = f"/etc/anodizedos/smb-{re.sub(r'[^A-Za-z0-9]', '_', host + '-' + name)}.cred"
     old = open(c).read() if os.path.exists(c) else None   # of a folder that is connected at every start
     with os.fdopen(os.open(c, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f: f.write(f"username={r.get('user', '')}\npassword={r.get('password', '')}\n")
-    opt = f"credentials={c},uid={uid},gid={uid},iocharset=utf8,noatime,soft,x-gvfs-show"
+    opt = f"{veilig},credentials={c},uid={uid},gid={uid},iocharset=utf8,noatime,soft,x-gvfs-show"
 def weg():
     """a password stays on the disk only when the folder must come back at every start"""
     if kind != "smb": return

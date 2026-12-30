@@ -1,13 +1,13 @@
 # Which Macs and which graphics cards
 
-Two machines have really run AnodizedOS: a Power Mac G5 Dual Core 2.0 (Late 2005), with a Radeon X1900 and a GeForce 6600 LE, and a Quad 2.5 with a GeForce 6600, that one at half speed: at full speed it froze under heavy work. For everything else this page says what the software contains, not what has been seen. **If you try one of the others, please report it**, also when it simply works: *Create Report* in the menu collects the facts.
+Four machines have really run AnodizedOS: my Power Mac G5 Dual Core 2.0 (Late 2005), with a Radeon X1900 and a GeForce 6600 LE; my Quad 2.5 with a GeForce 6600, at half speed, because its cooling is worn out; another owner's Quad 2.5 with a Quadro FX 4500, at full speed; and another owner's Dual Core 2.0 (Late 2005) with a GeForce 6600 LE and 16 GB of memory, installed on an external FireWire disk. For everything else this page says what the software contains, not what has been seen. **If you try one of the others, please report it**, also when it simply works: *Copy Summary* in *About This Mac* makes a short text to paste on MacRumors or in a mail; *Create Report* in the menu collects everything for when something is wrong.
 
 ## Macs
 All of them have the same 64-bit processor family, and the kernel has the drivers for each: disks, network, sound, fans and processor speed.
 
 | Mac | Model name | Bus for the card | Status |
 |---|---|---|---|
-| Power Mac G5, Late 2005 (Dual Core 2.0 / 2.3, Quad 2.5) | PowerMac11,2 | PCI Express | **tested** (Dual Core 2.0; Quad 2.5 at half speed) |
+| Power Mac G5, Late 2005 (Dual Core 2.0 / 2.3, Quad 2.5) | PowerMac11,2 | PCI Express | **tested** (Dual Core 2.0; Quad 2.5, at full speed when the cooling is good) |
 | Power Mac G5, June 2003 (single 1.6 and 1.8, dual 2.0) | PowerMac7,2 | AGP | not tested |
 | Power Mac G5, late 2003 to early 2005 (dual 1.8 to 2.7) | PowerMac7,3 (some 7,2) | AGP | not tested |
 | Power Mac G5, Late 2004 (single 1.8) | PowerMac9,1 | AGP | not tested |
@@ -38,12 +38,12 @@ All of them have the same 64-bit processor family, and the kernel has the driver
 | Radeon X800 XT | AGP models | radeon | the driver knows Apple's card by name. 3D should work, not tested |
 | Radeon X850 XT | sold separately | radeon | as the 9800: chip supported, not tested |
 | Radeon 9600 in the iMac G5 (2005), X600 in the iMac with iSight | built in | radeon | the iMac with iSight is known by name, the other is not. Not tested |
-| GeForce 6600 LE, 6600 | Late 2005 | nouveau | **6600 LE tested, 3D works** (NV43, OpenGL 2.1), with repairs of our own. Slower than the X1900. The 6600 works too, seen in a Quad |
-| GeForce 7800 GT, Quadro FX 4500 | Late 2005 | nouveau | same driver family as the 6600. Not tested; wrong 3D pictures have been reported by others |
+| GeForce 6600 LE, 6600 | Late 2005 | nouveau | **6600 LE tested, 3D works** (NV43, OpenGL 2.1), with repairs of our own. Slower than the X1900. Another owner reports 1 picture a second or less in the Doom 3 demo; that is being looked into. The 6600 works too, seen in a Quad |
+| GeForce 7800 GT, Quadro FX 4500 | Late 2005 | nouveau | same driver family as the 6600. **The FX 4500 works in another owner's Quad:** desktop, browser and YouTube, though films on the full screen stutter; nothing heard about 3D games yet. Wrong 3D pictures have been reported by others |
 | GeForce 6800 GT / Ultra DDL | AGP models | nouveau | same driver family. Not tested |
 | GeForce FX 5200 Ultra | AGP models, iMac G5 | nouveau | an old chip with little memory (64 MB): expect a plain desktop, no more. Not tested |
 | Radeon 7000 and other PCI cards | Xserve | radeon | picture, no useful 3D |
 
 **Two different connectors on the card?** Many cards of the AGP models have one DVI and one ADC, the connector of Apple's own displays of that time. Use DVI: others got no picture from ADC under Linux on these Macs. Not tested by us.
 
-If a card does not work, the next start uses **safe graphics** by itself: the plain screen that the Mac's own firmware leaves. You can also choose it in the start menu.
+If a card does not work, choose **Safe graphics, if the screen stays black** in the start menu: the plain screen that the Mac's own firmware leaves. Once AnodizedOS is on a disk, the next start after a failed one does this by itself; the stick and the DVD cannot remember it.

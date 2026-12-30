@@ -10,7 +10,7 @@ def out(*a, inp=None):
     except (OSError, subprocess.TimeoutExpired) as e: return 1, "", str(e)
 class W(Gtk.Window):
     def __init__(s):
-        super().__init__(title=t("Verbind met server", "Connect to Server"), window_position=Gtk.WindowPosition.CENTER, icon_name="network-server"); s.set_default_size(480, 440); s.connect("destroy", Gtk.main_quit); s.rows = []
+        super().__init__(title=t("Verbind met server", "Connect to Server"), window_position=Gtk.WindowPosition.CENTER, icon_name="network-server"); s.set_default_size(480, 440); s.connect("destroy", Gtk.main_quit); s.rows = []; s.nr = 0   # the number of the newest search
         v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin=20); s.add(v); h = Gtk.Box(spacing=8); v.pack_start(h, False, False, 0)
         s.host = Gtk.Entry(placeholder_text=t("bijv. 192.168.1.10", "e.g. 192.168.1.10")); s.host.connect("activate", s.find); h.pack_start(Gtk.Label(label=t("Server", "Server")), False, False, 0); h.pack_start(s.host, True, True, 0)   # a label too: GTK hides the hint as soon as the field has the cursor
         s.go = Gtk.Button(label=t("Zoek", "Find")); s.go.connect("clicked", s.find); h.pack_start(s.go, False, False, 0)
@@ -23,14 +23,15 @@ class W(Gtk.Window):
     def find(s, *_):
         h = re.sub(r"^\w+://", "", s.host.get_text().strip()).split("/")[0]
         if not h: return
-        s.host.set_text(h); s.msg.set_text(t("Zoeken…", "Searching…")); s.go.set_sensitive(False); a = (h, s.user.get_text(), s.pw.get_text()); threading.Thread(target=s.search, args=a, daemon=True).start()
-    def search(s, h, u, p):
-        r = [("nfs", l.split()[0]) for l in out("showmount", "--no-headers", "-e", h)[1].splitlines() if l.startswith("/")]
+        s.host.set_text(h); s.msg.set_text(t("Zoeken…", "Searching…")); s.go.set_sensitive(False); s.nr += 1; a = (s.nr, h, s.user.get_text(), s.pw.get_text()); threading.Thread(target=s.search, args=a, daemon=True).start()
+    def search(s, nr, h, u, p):
+        r = [("nfs", l.rsplit(None, 1)[0]) for l in out("showmount", "--no-headers", "-e", h)[1].splitlines() if l.startswith("/")]   # the folder (it can have spaces in its name), then who may use it: always one word
         if u: c, o, e = out("sh", "-c", 'f=$(mktemp); chmod 600 $f; cat > $f; smbclient -g -A $f -L "//$1"; r=$?; rm -f $f; exit $r', "sh", h, inp=f"username={u}\npassword={p}\n")
         else: c, o, e = out("smbclient", "-g", "-N", "-L", f"//{h}")
         r += [("smb", l.split("|")[1]) for l in o.splitlines() if l.startswith("Disk|") and not l.split("|")[1].endswith("$")]
-        GLib.idle_add(s.show, h, r, "LOGON_FAILURE" in o + e, "ACCESS_DENIED" in o + e)
-    def show(s, h, r, bad, need):
+        GLib.idle_add(s.show, nr, h, r, "LOGON_FAILURE" in o + e, "ACCESS_DENIED" in o + e)
+    def show(s, nr, h, r, bad, need):
+        if nr != s.nr: return   # Enter was pressed again meanwhile: only the newest search counts
         for c in s.lb.get_children(): s.lb.remove(c)
         s.rows = [(k, h, n) for k, n in r]; s.go.set_sensitive(True)
         for k, n in r: b = Gtk.Box(spacing=10, margin=8); b.pack_start(Gtk.Image.new_from_icon_name("folder-remote", Gtk.IconSize.LARGE_TOOLBAR), False, False, 0); l = Gtk.Label(xalign=0); l.set_markup(f"<b>{GLib.markup_escape_text(n.rstrip('/').split('/')[-1])}</b>  <small>{k.upper()}  {GLib.markup_escape_text(n)}</small>"); b.pack_start(l, True, True, 0); s.lb.add(b)

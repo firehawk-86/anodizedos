@@ -34,7 +34,7 @@ ln -sfn boot/vmlinux-$K $R/vmlinux; ln -sfn boot/initrd.img-$K $R/initrd.img; ec
 cp /work/build/debs/*.deb $R/tmp/
 # our GLib, GTK, dock and window manager only fit on the Debian version they were built from: when Debian has moved on, its own stays (rebuild with src/bureau/bouw-*.sh). No apt-mark hold for them: a later update by Debian may replace them, the only loss is speed, and with xfwm4 the focus of new windows
 for p in libglib2.0-0t64 libgtk-3-0t64 libplank1 plank xfwm4 xfdesktop4 atril libatrilview3t64 libatrildocument3t64 gapless xserver-xorg-video-nouveau xfce4-appmenu-plugin btop xfce4-pulseaudio-plugin xfce4-notifyd thunar libxi6 libpixman-1-0 libvte-2.91-0; do n=$(dpkg-deb -f /work/build/debs/${p}_poweros1_ppc64.deb Version 2>/dev/null) || continue; v=$(c dpkg-query -W -f '${Version}' $p); m=${n%+poweros*}; m=${m%+anodizedos*}; [ "${m%+b*}" = "${v%+b*}" ] || { echo "!! $p: Debian has $v, ours is $n; rebuild ours"; rm -f $R/tmp/${p}_poweros1_ppc64.deb; }; done
-c sh -c "dpkg -i /tmp/*.deb" && rm -f $R/tmp/*.deb; mv $R/tmp/voorrang $R/etc/apt/preferences.d/anodizedos   # from here on Debian cannot put its own over them
+c sh -c "dpkg -i /tmp/*.deb" || { echo '!! the builds of our own did not install'; exit 1; }; rm -f $R/tmp/*.deb; mv $R/tmp/voorrang $R/etc/apt/preferences.d/anodizedos   # from here on Debian cannot put its own over them
 # our PDF reader (src/bureau/bouw-atril.sh) has no e-books, so nothing needs this web engine any more (155 MB), nor the formulas of mathjax (46 MB). Epiphany has its own, 6.0
 # a second browser (Epiphany) was only a reserve; Anode does it all now, and this saves 175 MB
 W=$(for p in epiphany-browser epiphany-browser-data libwebkitgtk-6.0-4 libjavascriptcoregtk-6.0-1; do c dpkg-query -W -f '${Package}\n' $p 2>/dev/null; done); [ -z "$W" ] || c dpkg --purge $W || echo '!! something still needs Epiphany or its parts'
@@ -66,7 +66,7 @@ c dconf update; c gtk-update-icon-cache -q -f /usr/share/icons/hicolor || :; for
 for i in plank rofi rofi-theme-selector yad-icon-browser display-im7.q16 mcedit thunar-bulk-rename xfce4-appfinder xfce4-file-manager xfce4-mail-reader xfce4-web-browser xfce4-terminal-emulator xfce4-run xfce4-clipman python3.14 anodizedos-launchpad anodizedos-zoek; do [ -f $R/usr/share/applications/$i.desktop ] && sed '/^NoDisplay=/d; s/^\[Desktop Entry\]$/&\nNoDisplay=true/' $R/usr/share/applications/$i.desktop > $R/usr/local/share/applications/$i.desktop; done
 python3 /work/rootfs/namen.py $R || echo '!! namen.py failed'   # plain names, no two the same; Midnight Commander out of the grid
 c update-desktop-database -q || :; c fc-cache -f || :
-c systemctl enable anodizedos-gpu.service anodizedos-gpufan.service anodizedos-gpudruk.service anodizedos-gpu-ok.timer anodizedos-live.service anodizedos-live-rest.service anodizedos-voorladen.service anodizedos-updates.timer ssh lightdm NetworkManager systemd-timesyncd avahi-daemon bluetooth 2>&1 | grep -v Created || :
+c systemctl enable anodizedos-gpu.service anodizedos-gpufan.service anodizedos-gpudruk.service anodizedos-gpu-ok.timer anodizedos-live.service anodizedos-live-rest.service anodizedos-voorladen.service anodizedos-voorlezen.service anodizedos-updates.timer anodizedos-firewall.service ssh lightdm NetworkManager systemd-timesyncd avahi-daemon bluetooth 2>&1 | grep -v Created || :
 c systemctl mask ksmbd.service
 # PipeWire switches the optical output off with every start of the sound; keep it on (diverted, so package updates leave it alone)
 A=/usr/share/alsa-card-profile/mixer/paths/analog-output.conf.common; c dpkg-divert --local --no-rename --divert $A.debian --add $A; cp $R$A $R$A.debian; sed -i '/^\[Element IEC958\]$/,/^switch/s/^switch = off/switch = on/' $R$A   # kernel file server that ksmbd-tools (pulled in by wsdd2) switches on by itself: nobody asked to share anything
@@ -90,4 +90,4 @@ chroot $R dpkg-query -W -f '${Installed-Size}\t${Package}\n' 2>/dev/null | sort 
 # public system and, with the owner's files laid over it, the private one
 mkdir -p /tmp/m /work/build/live-prive; cp $OUT/vmlinux $OUT/initrd.img /work/build/live-prive/; bash /work/rootfs/prive-boom.sh $R /tmp/m
 sq() { rm -f $2; mksquashfs $1 $2 -comp ${COMP:-zstd} -b 256K -noappend -quiet -no-progress -processors 6 -sort /tmp/start-sort.txt -e LEESMIJ.txt; }
-sq $R $OUT/filesystem.squashfs & sq /tmp/m /work/build/live-prive/filesystem.squashfs & wait; ls -la $OUT /work/build/live-prive
+sq $R $OUT/filesystem.squashfs & q=$!; sq /tmp/m /work/build/live-prive/filesystem.squashfs & wait $! && wait $q || { echo "!! mksquashfs failed"; exit 1; }; ls -la $OUT /work/build/live-prive

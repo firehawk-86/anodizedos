@@ -10,3 +10,5 @@ xfce4-screensaver
 eject
 # the small program udev asks whether a phone or player on USB speaks MTP; without it every start had a line of complaint
 libmtp-runtime
+# the firewall (anodizedos-firewall). In packages.list too, but the base is only made again now and then
+nftables

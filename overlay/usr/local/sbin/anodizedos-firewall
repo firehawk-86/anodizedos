@@ -1,0 +1,10 @@
+#!/bin/sh
+# anodizedos-firewall aan|uit|stand: the switch in First Steps. "aan" also reads your own rules again; a mistake in them changes nothing.
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin; R=/usr/share/anodizedos/firewall.nft; U=anodizedos-firewall.service
+case $1 in
+aan) nft -c -f $R || { echo "not changed: there is a mistake in a rule" >&2; exit 1; }
+ grep -qw boot=live /proc/cmdline || systemctl --quiet enable $U; systemctl --quiet reload-or-restart $U ;;
+uit) grep -qw boot=live /proc/cmdline || systemctl --quiet disable $U; systemctl --quiet stop $U ;;
+stand) systemctl is-active --quiet $U && echo aan || echo uit ;;
+*) echo "usage: anodizedos-firewall aan|uit|stand" >&2; exit 2 ;;
+esac

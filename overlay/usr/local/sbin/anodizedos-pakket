@@ -32,7 +32,11 @@ def apt(*a, moet=True, van_=0, tot=100):   # van_, tot: which part of the whole 
         with open(LOG, errors="replace") as f: f.seek(van); t = [l.strip() for l in f]
         t = [l for l in t if l.startswith(("E:", "Err:"))]; r = [l for l in t if "/anodizedos/releases/" not in l]
         if "update" in a and t and not r and any("does not have a Release file" in l for l in t): return   # our own source is not online (yet): everything else was fetched
-        schoon(); stop(next(iter(r or t), f"apt-get {p.returncode}"))
+        schoon(); stop("klok" if klok() else next(iter(r or t), f"apt-get {p.returncode}"))
+def klok():
+    """Is it earlier on this Mac than the day of our Debian set (an empty clock battery and no time from the network)? Then every signature and certificate is refused as not valid yet, and apt says that in a way nobody understands."""
+    try: return time.strftime("%Y%m%d") < re.search(r"debian-ports/(\d{8})T", open("/etc/apt/sources.list.d/anodizedos.sources").read())[1]
+    except (OSError, TypeError): return False
 def schoon(): subprocess.run(["apt-get", "clean"], env=ENV, stdin=subprocess.DEVNULL, capture_output=True)
 # room for the downloads, for the programs and something to spare: with a full disk apt itself stops working (on the stick the "disk" is memory)
 def ruimte(*a):
