@@ -1,0 +1,97 @@
+nv30: a clear of a whole buffer reaches the whole buffer
+
+nv30_clear_render_target and nv30_clear_depth_stencil set the target and the
+scissor, but not the clip that goes with a target. The card then keeps the
+clip of the last one. After the upload of a texture of 1024x1024 a new back
+buffer of 1920x1200 became black only in its first 1024x1024 points, and old
+video memory showed beside a game (OpenArena, 31 December 2026).
+
+They also change the target without telling the context that drew last, when
+another one asks for the clear. Now they take over first, as drawing does.
+
+diff -ru a/src/gallium/drivers/nouveau/nv30/nv30_clear.c b/src/gallium/drivers/nouveau/nv30/nv30_clear.c
+--- a/src/gallium/drivers/nouveau/nv30/nv30_clear.c	2026-12-31 10:55:30.546822800 +0100
++++ b/src/gallium/drivers/nouveau/nv30/nv30_clear.c	2026-12-31 14:52:52.910850619 +0100
+@@ -126,6 +126,19 @@
+    nv30->state.scissor_off = 0;
+ }
+ 
++/* A clear also stops at the clip of the last target, and that can be a
++ * smaller one: a texture that was just uploaded, for instance.
++ */
++static void
++nv30_clear_clip(struct nouveau_pushbuf *push, const struct nv30_surface *sf)
++{
++   BEGIN_NV04(push, NV30_3D(VIEWPORT_TX_ORIGIN), 4);
++   PUSH_DATA (push, 0);
++   PUSH_DATA (push, 0);
++   PUSH_DATA (push, (sf->width - 1) << 16);
++   PUSH_DATA (push, (sf->height - 1) << 16);
++}
++
+ /* Callers may pass a plain pipe_surface template, such as the one
+  * util_clear_texture_as_surface builds on the stack, rather than a surface
+  * made by nv30_miptree_surface_new. Reading nv30_surface fields from a
+@@ -145,6 +158,10 @@
+    const bool nv40 = nv30->screen->eng3d->oclass >= NV40_3D_CLASS;
+    uint32_t rt_format;
+ 
++   /* what is sent here is in the way of the context that drew last */
++   if (nv30->screen->cur_ctx != nv30)
++      nv30_state_context_switch(nv30);
++
+    nv30_miptree_surface_init(sf, ps->texture, ps);
+ 
+    rt_format = nv30_format(pipe->screen, ps->format)->hw;
+@@ -169,6 +186,7 @@
+    PUSH_RELOC(push, mt->base.bo, sf->offset, NOUVEAU_BO_LOW, 0, 0);
+    PUSH_RELOC(push, mt->base.bo, sf->offset & ~63, NOUVEAU_BO_LOW, 0, 0);
+    nv30_rt_size(push, nv40, sf->pitch, sf->pitch, sf->width, sf->height, rt_format);
++   nv30_clear_clip(push, sf);
+    BEGIN_NV04(push, NV30_3D(RT_ENABLE), 1);
+    PUSH_DATA (push, NV30_3D_RT_ENABLE_COLOR0);
+    BEGIN_NV04(push, NV30_3D(SCISSOR_HORIZ), 2);
+@@ -200,6 +218,10 @@
+    const bool nv40 = nv30->screen->eng3d->oclass >= NV40_3D_CLASS;
+    uint32_t rt_format, mode = 0;
+ 
++   /* what is sent here is in the way of the context that drew last */
++   if (nv30->screen->cur_ctx != nv30)
++      nv30_state_context_switch(nv30);
++
+    nv30_miptree_surface_init(sf, ps->texture, ps);
+ 
+    rt_format = nv30_format(pipe->screen, ps->format)->hw;
+@@ -229,6 +251,7 @@
+    PUSH_RELOC(push, mt->base.bo, sf->offset & ~63, NOUVEAU_BO_LOW, 0, 0);
+    PUSH_RELOC(push, mt->base.bo, sf->offset, NOUVEAU_BO_LOW, 0, 0);
+    nv30_rt_size(push, nv40, sf->pitch, sf->pitch, sf->width, sf->height, rt_format);
++   nv30_clear_clip(push, sf);
+    BEGIN_NV04(push, NV30_3D(SCISSOR_HORIZ), 2);
+    PUSH_DATA (push, (w << 16) | x);
+    PUSH_DATA (push, (h << 16) | y);
+diff -ru a/src/gallium/drivers/nouveau/nv30/nv30_context.h b/src/gallium/drivers/nouveau/nv30/nv30_context.h
+--- a/src/gallium/drivers/nouveau/nv30/nv30_context.h	2026-12-21 23:04:18.000000000 +0100
++++ b/src/gallium/drivers/nouveau/nv30/nv30_context.h	2026-12-31 14:52:52.910325114 +0100
+@@ -210,6 +210,9 @@
+                 unsigned drawid_offset,
+                 const struct pipe_draw_start_count_bias *draw);
+ 
++void
++nv30_state_context_switch(struct nv30_context *nv30);
++
+ bool
+ nv30_state_validate(struct nv30_context *nv30, uint32_t mask, bool hwtnl);
+ 
+diff -ru a/src/gallium/drivers/nouveau/nv30/nv30_state_validate.c b/src/gallium/drivers/nouveau/nv30/nv30_state_validate.c
+--- a/src/gallium/drivers/nouveau/nv30/nv30_state_validate.c	2026-12-31 10:55:30.993559688 +0100
++++ b/src/gallium/drivers/nouveau/nv30/nv30_state_validate.c	2026-12-31 14:52:52.909955098 +0100
+@@ -427,7 +427,7 @@
+     {}
+ };
+ 
+-static void
++void
+ nv30_state_context_switch(struct nv30_context *nv30)
+ {
+    struct nv30_context *prev = nv30->screen->cur_ctx;

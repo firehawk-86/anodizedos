@@ -23,6 +23,9 @@ for d in usr/share/xkeyboard-config-2/symbols usr/share/X11/xkb/symbols; do
 done
 for f in usr/share/X11/locale/*/; do case $f in */en_US.UTF-8/|*/C/) ;; *) rm -rf "$f";; esac; done
 for l in cairo pango pangocairo pangoft2 harfbuzz gio gobject glib gmodule X11 Xext Xrender Xau Xdmcp xcb xcb-render xcb-shm fontconfig freetype graphite2 pixman thai datrie fribidi expat brotlidec brotlicommon fuse3 ntfs-3g; do rm -f $L/lib$l.so.* $L/lib$l-[0-9]*.so.*; done
+# libraries that came along with programs removed above, or that systemd and libc only load for things a start never does (names with other alphabets, packed logs, downloads):
+# no program left in here needs them (anodizedos-initrd-pak keur checks that for every start file). Together 0.7 MB packed, 2 s of reading from a stick. libkmod stays: udev loads it by name.
+for l in unistring idn2 lz4 lzo2 bz2 popt ffi; do rm -f $L/lib$l.so.*; done
 # Starting from a disk: first only what a disk needs, and go on as soon as it is there. Debian waits for every device, and the USB part of an Apple Cinema display answers after 13 s
 # and keeps its hub busy until 36 s (seen on a real G5, 3 of 11 starts). Not with "udevadm settle --exit-if-exists": it only looks again when the queue is empty. The system itself looks at the USB devices again a moment later. No disk found this way (a USB disk): Debian's way.
 cat > "$DESTDIR/schijf-eerst" <<'S'

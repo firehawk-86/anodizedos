@@ -1,0 +1,93 @@
+nouveau: take the fifo lock in the interrupt of NV04 to NV4x
+
+Seen on the Quad, 31 December 2026: opening and closing channels with 0.5 ms more
+in chan_stop found the register at 0 seven times in 4328 stops without this, and
+not once in 4277 with it.
+
+nv04_fifo_intr() saves PFIFO_CACHES, writes 0, works on the CACHE1 registers and
+puts the old value back, without fifo->lock. nv04_chan_stop() does its work on the
+same registers with the lock. With more than one processor the interrupt can read
+the 0 of chan_stop and write it back after chan_stop has written 1. The card then
+never changes channels again: the X server waits for ever, the desktop is stuck.
+Seen on a GeForce 6600 in a PowerMac11,2 after a 3D program was killed; writing 1
+into the register by hand brought the desktop back.
+
+The interrupt takes the lock now, and reads its reasons inside it. chan_stop waits
+for the puller as nv04_fifo_pause() does, and drops an error of the channel that
+goes, or the interrupt would handle it with the registers of the empty context.
+On NV50 the event for waiting programs is sent after the lock is given back.
+
+--- a/drivers/gpu/drm/nouveau/nvkm/engine/fifo/nv04.c
++++ b/drivers/gpu/drm/nouveau/nvkm/engine/fifo/nv04.c
+@@ -59,6 +59,13 @@ nv04_chan_stop(struct nvkm_chan *chan)
+ 		nvkm_wr32(device, NV03_PFIFO_CACHE1_PUSH0, 0);
+ 		nvkm_mask(device, NV04_PFIFO_CACHE1_PULL0, 0x00000001, 0);
+ 
++		/* the puller may still be looking up a handle, see nv04_fifo_pause() */
++		nvkm_msec(device, 2000,
++			if (!(nvkm_rd32(device, NV04_PFIFO_CACHE1_PULL0) &
++			      NV04_PFIFO_CACHE1_PULL0_HASH_BUSY))
++				break;
++		);
++
+ 		c = chan->func->ramfc->layout;
+ 		nvkm_kmap(fctx);
+ 		do {
+@@ -75,8 +82,15 @@ nv04_chan_stop(struct nvkm_chan *chan)
+ 			nvkm_wr32(device, c->regp, 0x00000000);
+ 		} while ((++c)->bits);
+ 
++		nvkm_wr32(device, NV04_PFIFO_CACHE1_HASH, 0);
+ 		nvkm_wr32(device, NV03_PFIFO_CACHE1_GET, 0);
+ 		nvkm_wr32(device, NV03_PFIFO_CACHE1_PUT, 0);
++
++		/* an error of this channel that still waits must not be handled
++		 * with the registers of the null context */
++		nvkm_wr32(device, NV03_PFIFO_INTR_0, NV_PFIFO_INTR_CACHE_ERROR |
++						     NV_PFIFO_INTR_DMA_PUSHER);
++
+ 		nvkm_wr32(device, NV03_PFIFO_CACHE1_PUSH1, fifo->chid->mask);
+ 		nvkm_wr32(device, NV03_PFIFO_CACHE1_PUSH0, 1);
+ 		nvkm_wr32(device, NV04_PFIFO_CACHE1_PULL0, 1);
+@@ -408,9 +422,17 @@ nv04_fifo_intr(struct nvkm_inth *inth)
+ 	struct nvkm_fifo *fifo = container_of(inth, typeof(*fifo), engine.subdev.inth);
+ 	struct nvkm_subdev *subdev = &fifo->engine.subdev;
+ 	struct nvkm_device *device = subdev->device;
+-	u32 mask = nvkm_rd32(device, NV03_PFIFO_INTR_EN_0);
+-	u32 stat = nvkm_rd32(device, NV03_PFIFO_INTR_0) & mask;
+-	u32 reassign, chid, get, sem;
++	u32 mask, stat, reassign, chid, get, sem;
++	bool nonstall = false;
++	unsigned long flags;
++
++	/* Not while another processor starts, stops or pauses a channel: it has
++	 * PFIFO_CACHES at 0 then, and putting that 0 back at the end would stop
++	 * the switching between channels for good. */
++	spin_lock_irqsave(&fifo->lock, flags);
++
++	mask = nvkm_rd32(device, NV03_PFIFO_INTR_EN_0);
++	stat = nvkm_rd32(device, NV03_PFIFO_INTR_0) & mask;
+ 
+ 	reassign = nvkm_rd32(device, NV03_PFIFO_CACHES) & 1;
+ 	nvkm_wr32(device, NV03_PFIFO_CACHES, 0);
+@@ -450,7 +472,7 @@ nv04_fifo_intr(struct nvkm_inth *inth)
+ 
+ 		if (stat & 0x40000000) {
+ 			nvkm_wr32(device, 0x002100, 0x40000000);
+-			nvkm_event_ntfy(&fifo->nonstall.event, 0, NVKM_FIFO_NONSTALL_EVENT);
++			nonstall = true;
+ 			stat &= ~0x40000000;
+ 		}
+ 	}
+@@ -462,6 +484,11 @@ nv04_fifo_intr(struct nvkm_inth *inth)
+ 	}
+ 
+ 	nvkm_wr32(device, NV03_PFIFO_CACHES, reassign);
++	spin_unlock_irqrestore(&fifo->lock, flags);
++
++	/* NV50: outside the lock, g84_fifo_nonstall_allow() takes it too */
++	if (nonstall)
++		nvkm_event_ntfy(&fifo->nonstall.event, 0, NVKM_FIFO_NONSTALL_EVENT);
+ 	return IRQ_HANDLED;
+ }
+ 

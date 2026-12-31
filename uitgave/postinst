@@ -1,6 +1,7 @@
 #!/bin/sh
 # Bring this computer to the new version. Nothing here may stop the update halfway: every step reports and goes on.
 S=/var/lib/anodizedos; A=/usr/share/anodizedos; mkdir -p $S
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin; export PATH   # the update program starts apt without /usr/local, where our own tools are
 [ "$1" = configure ] || exit 0
 python3 -I $A/bijwerk-etc.py || echo "AnodizedOS: settings not brought up to date"
 grep -q anodizedos/bash.sh /etc/bash.bashrc || printf '\n[ -r /usr/share/anodizedos/bash.sh ] && . /usr/share/anodizedos/bash.sh   # AnodizedOS: prompt and greeting\n' >> /etc/bash.bashrc
@@ -22,8 +23,25 @@ L=/usr/share/doc/backintime-common; [ ! -d /usr/share/backintime ] || [ -s $L/LI
 update-alternatives --quiet --install /usr/share/icons/default/index.theme x-cursor-theme $A/cursor.theme 200 || echo "AnodizedOS: loading pointer not set"
 ldconfig; dconf update 2>/dev/null; update-desktop-database -q 2>/dev/null
 python3 -I $A/licht.py > $S/gi.stand.nieuw 2>/dev/null && [ "$(wc -w < $S/gi.stand.nieuw)" = 5 ] && install -m644 $S/gi.stand.nieuw $A/gi.stand; rm -f $S/gi.stand.nieuw
-# the start file only when something in it changed: it takes a G5 a while
+# on a disk inside the Mac the start file is packed with zstd, which the kernel unpacks in a fraction of the time; a USB or FireWire disk keeps xz (anodizedos-initrd-pak). Looked at again at every update: the disk may have moved
+P=; [ "$ANODIZEDOS_IMAGE" ] || [ "$(cat /etc/anodizedos-disk 2>/dev/null)" != installed ] || P=$(anodizedos-initrd-pak zet / 2>/dev/null) || echo "AnodizedOS: packing of the start file not chosen, it stays as it is"
+# A new start file never takes the place of one that works before it is looked at: it unpacks, the start script and the drivers are in it, every program in it finds its libraries.
+# One that fails goes away and the old one comes back. The files of other kernels ("Previous kernel") are not touched. Result 1 = not made, so the next update tries again.
+startbestand() {
+ for f in /boot/initrd.img-*.voor; do [ -e "$f" ] || continue; n=${f%.voor}   # left by an update that was cut off: the good one of the two stays
+  if ! anodizedos-initrd-pak keur "$n" >/dev/null 2>&1 && anodizedos-initrd-pak keur "$f" >/dev/null 2>&1; then mv -f "$f" "$n"; else rm -f "$f"; fi; done
+ for f in /boot/initrd.img-*; do case $f in *.nieuw|*.bak|*.old) continue;; esac; [ -s "$f" ] || continue
+  cp -p "$f" "$f.voor" || { rm -f /boot/initrd.img-*.voor; echo "AnodizedOS: no room for a copy of the start file, so it is not made again now"; return 1; }; done
+ # without the name of the package: with it Debian only takes a note and makes the file after this script, when nobody looks at it any more
+ r=0; DPKG_MAINTSCRIPT_PACKAGE= update-initramfs -u || { echo "AnodizedOS: start file not made again"; r=1; }
+ for f in /boot/initrd.img-*.voor; do [ -e "$f" ] || continue; n=${f%.voor}
+  if cmp -s "$f" "$n" || anodizedos-initrd-pak keur "$n"; then rm -f "$f"
+  else mv -f "$f" "$n"; [ ! -d /var/lib/initramfs-tools ] || sha1sum "$n" > "/var/lib/initramfs-tools/${n#/boot/initrd.img-}"; echo "AnodizedOS: the new start file was not good; the one that worked is back"; r=1; fi
+ done; return $r; }
+# made again only when something in it changed: it takes a G5 a while
 h=$(cat /etc/initramfs-tools/hooks/zz-anodizedos-klein /etc/initramfs-tools/conf.d/anodizedos /usr/lib/anodizedos/plymouth/script.so $(find /usr/share/plymouth/themes/anodizedos -type f | sort) 2>/dev/null | sha256sum)
-[ "$h" = "$(cat $S/initrd.stand 2>/dev/null)" ] || { [ -e $S/initrd.stand ] || [ "$ANODIZEDOS_IMAGE" ] || update-initramfs -u; [ -e $S/initrd.stand ] && update-initramfs -u; echo "$h" > $S/initrd.stand; }
+[ "$h" = "$(cat $S/initrd.stand 2>/dev/null)" ] || if [ -e $S/initrd.stand ] || [ -z "$ANODIZEDOS_IMAGE" ]; then startbestand; fi && echo "$h" > $S/initrd.stand
+# same contents, only packed the other way: the disk moved, or this file was made before the choice was there (the tool compares every byte before it replaces anything)
+i=$(readlink -f /initrd.img); case $P in zstd) anodizedos-initrd-pak zstd "$i";; xz) case $(anodizedos-initrd-pak kijk "$i") in zstd*) anodizedos-initrd-pak xz "$i";; esac;; esac
 [ -e /boot/grub/grub.cfg ] && update-grub
 exit 0

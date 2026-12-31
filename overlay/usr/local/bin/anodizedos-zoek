@@ -1,8 +1,10 @@
 #!/bin/sh
-# Spotlight-like search; "alles" shows all programs in a grid.
+# Spotlight-like search; "alles" shows all programs in a grid. "zoek TEXT" begins with that text.
+# "doe COMMAND" is what rofi runs on Enter: nothing by that name, then the search comes (back) with the text, settings too, instead of an English error
+if [ "$1" = doe ]; then shift; command -v "$1" >/dev/null 2>&1 && exec "$@"; set -- zoek "$*"; fi
 [ "$(cat ~/.config/anodizedos/actief 2>/dev/null)" = donker ] && v=donker i=dark || v=licht i=light
 case ${LANG:-en} in nl*) p=Zoeken;; de*) p=Suchen;; fr*) p=Rechercher;; es*) p=Buscar;; it*) p=Cerca;; pt*) p=Pesquisar;; *) p=Search;; esac
-set -- "$1" -show drun -sort -sorting-method fzf -show-icons -modi drun -icon-theme AnodizedOS-$i -theme-str "entry { placeholder: \"$p\"; }"
+set -- "$1" -filter "$2" -run-command "/usr/local/bin/anodizedos-zoek doe {cmd}" -show drun -sort -sorting-method fzf -show-icons -modi drun -icon-theme AnodizedOS-$i -theme-str "entry { placeholder: \"$p\"; }"
 m=$1; shift
 if [ "$m" = alles ]; then exec rofi "$@" -drun-exclude-categories "Settings,DesktopSettings,X-XFCE-SettingsDialog,X-XFCE-PersonalSettings,X-XFCE-HardwareSettings,Screensaver" -theme /usr/share/anodizedos/launchpad.rasi; fi
 exec rofi "$@" -theme /usr/share/anodizedos/spotlight-$v.rasi

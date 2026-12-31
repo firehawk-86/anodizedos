@@ -1,0 +1,64 @@
+Subject: drm/nouveau/fifo/nv40: a new channel must not run the methods of the last one
+
+When NV4x takes a channel out while methods still wait in CACHE1, it copies them to
+RAMIN 0x30000 + 0x1000 * channel (upper half of 0x2220) and puts 4 * their number in
+RAMFC + 0x48. At the next load it puts that many back. nouveau does not know that
+word: it is not in the layout, so neither the clear nor the write of RAMFC touches
+it. A channel that is removed while it runs leaves its old number behind, and the
+next channel with that id first runs the methods of the dead program: hundreds of
+CACHE_ERRORs, or worse, methods that do work.
+
+Clear the word for a new channel and when a running one is stopped. Also reserve the
+area for all 32 channels: from channel 16 on it lay outside the reserved memory.
+
+It needs a channel that goes out with a full CACHE1. That hardly happened as long as
+the time-out was lost (see the patch for that), and happens all the time with it.
+
+Measured on a GeForce 6600 in a Quad, 31 December 2026: a new channel loaded with
+0x764 in that word gave 473 errors (0x764 / 4), one with 0 none.
+
+--- a/drivers/gpu/drm/nouveau/nvkm/engine/fifo/nv04.c	2026-12-31 15:47:03.173174191 +0100
++++ b/drivers/gpu/drm/nouveau/nvkm/engine/fifo/nv04.c	2026-12-31 16:19:54.978380571 +0100
+@@ -75,6 +75,10 @@
+ 			u32 cv = (nvkm_ro32(fctx, c->ctxp + data) & ~cm);
+ 			nvkm_wo32(fctx, c->ctxp + data, cv | (rv << c->ctxs));
+ 		} while ((++c)->bits);
++		/* NV4x: this save is ours, not the card's, and CACHE1 is emptied
++		 * below; do not leave the count of the card's last copy of it */
++		if (device->card_type == NV_40)
++			nvkm_wo32(fctx, data + 0x48, 0x00000000);
+ 		nvkm_done(fctx);
+ 
+ 		c = chan->func->ramfc->layout;
+--- a/drivers/gpu/drm/nouveau/nvkm/engine/fifo/nv40.c	2026-12-23 22:37:13.061433156 +0100
++++ b/drivers/gpu/drm/nouveau/nvkm/engine/fifo/nv40.c	2026-12-31 16:19:54.978821187 +0100
+@@ -55,6 +55,12 @@
+ #endif
+ 				      NV_PFIFO_CACHE1_DMA_FETCH_MAX_REQS_8);
+ 	nvkm_wo32(ramfc, base + 0x3c, 0x0001ffff);
++	/* 0x48 is not in the layout above: the card keeps there how much of
++	 * CACHE1 it copied to RAMIN (upper half of 0x2220, 0x1000 a channel)
++	 * when it last took the channel out with methods still waiting, and
++	 * puts that many back at the next load.  The last owner of this id
++	 * may have left a number, and its methods would run in this channel. */
++	nvkm_wo32(ramfc, base + 0x48, 0x00000000);
+ 	nvkm_done(ramfc);
+ 	return 0;
+ }
+--- a/drivers/gpu/drm/nouveau/nvkm/subdev/instmem/nv40.c	2026-12-29 20:25:41.985746447 +0100
++++ b/drivers/gpu/drm/nouveau/nvkm/subdev/instmem/nv40.c	2026-12-31 16:19:54.986556008 +0100
+@@ -200,9 +200,12 @@
+ 		return ret;
+ 
+ 	/* 0x20000-0x21000: reserve for RAMFC
+-	 * 0x21000-0x40000: padding and some unknown crap
++	 * 0x21000-0x30000: padding
++	 * 0x30000-0x50000: 0x1000 for each of the 32 channels, where the card
++	 * copies the methods that still wait in CACHE1 when it takes a channel
++	 * out (upper half of 0x2220, see nv40_fifo_init())
+ 	 */
+-	ret = nvkm_memory_new(device, NVKM_MEM_TARGET_INST, 0x20000, 0, true,
++	ret = nvkm_memory_new(device, NVKM_MEM_TARGET_INST, 0x30000, 0, true,
+ 			      &imem->base.ramfc);
+ 	if (ret)
+ 		return ret;

@@ -85,6 +85,10 @@ wait $LOC; ls -d $R/usr/lib/locale/*/ | wc -l; umount -l $R/run $R/dev $R/sys $R
 # all caches are fresh: without these stamps systemd runs ldconfig at every live start (24 s from USB on a real G5)
 # and the other things a live start did again every time: home folder, font caches, console; plus the order of the files on the stick
 bash /work/rootfs/start-klaar.sh $R
+# Last of all, after every package that may have made the start file again. The firmware of the Mac reads the stick at 0.35 MB per second, so every MB of kernel and start file costs 3 s. The kernel file loses its ELF table of names (6 MB that neither the
+# boot loader nor the kernel reads; the kernel's own list is inside; packages made after src/kernel-kaal.sh come without it already), and the start file is packed again with xz's PowerPC filter (1 MB less).
+# On a disk inside the Mac the installer packs that file with zstd instead (anodizedos-initrd-pak).
+powerpc64-linux-gnu-strip --strip-all $R/boot/vmlinux-$K; python3 -I /work/overlay/usr/local/sbin/anodizedos-initrd-pak xz $R/boot/initrd.img-$K; python3 -I /work/overlay/usr/local/sbin/anodizedos-initrd-pak keur $R/boot/initrd.img-$K || { echo "!! the start file is not good"; exit 1; }
 du -sh $R | cut -f1; cp -L $R/vmlinux $OUT/vmlinux; cp -L $R/initrd.img $OUT/initrd.img; c() { :; }
 chroot $R dpkg-query -W -f '${Installed-Size}\t${Package}\n' 2>/dev/null | sort -rn | head -12
 # public system and, with the owner's files laid over it, the private one

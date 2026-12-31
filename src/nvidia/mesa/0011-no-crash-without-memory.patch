@@ -1,0 +1,37 @@
+nouveau, glthread: no crash when there is no memory left for a buffer
+
+nouveau_mm_allocate() went on with an empty list when no new slab could be made;
+_mesa_glthread_upload() used an upload buffer that was not there. In both cases
+the callers do look at the result. Found by reading.
+
+--- a/src/gallium/drivers/nouveau/nouveau_mm.c
++++ b/src/gallium/drivers/nouveau/nouveau_mm.c
+@@ -194,8 +194,13 @@ nouveau_mm_allocate(struct nouveau_mman
+    if (!list_is_empty(&bucket->used)) {
+       slab = list_entry(bucket->used.next, struct mm_slab, head);
+    } else {
+-      if (list_is_empty(&bucket->free)) {
+-         mm_slab_new(cache, bucket, MAX2(mm_get_order(size), MM_MIN_ORDER));
++      if (list_is_empty(&bucket->free) &&
++          mm_slab_new(cache, bucket,
++                      MAX2(mm_get_order(size), MM_MIN_ORDER)) != PIPE_OK) {
++         /* No memory: *bo stays as it was (NULL) and tells the caller. */
++         simple_mtx_unlock(&bucket->lock);
++         FREE(alloc);
++         return NULL;
+       }
+       slab = list_entry(bucket->free.next, struct mm_slab, head);
+ 
+--- a/src/mesa/main/glthread_bufferobj.c
++++ b/src/mesa/main/glthread_bufferobj.c
+@@ -134,6 +134,10 @@ _mesa_glthread_upload(struct gl_context
+       glthread->upload_offset = 0;
+       offset = start_offset;
+ 
++      /* No memory: the caller sees that *out_buffer is still NULL. */
++      if (unlikely(!glthread->upload_buffer))
++         return;
++
+       /* Since atomic operations are very very slow when 2 threads are not
+        * sharing one L3 cache (which can happen on AMD Zen), prevent using
+        * atomics as follows:

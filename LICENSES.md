@@ -21,7 +21,7 @@ Every change is in this repository; the original source is the version named in 
 | GTK 3, GLib | LGPL-2.1+ | deb.debian.org | `src/bureau/gtk-*.patch`, `src/bureau/glib-*.patch` |
 | xfwm4 | GPL-2.0+ | deb.debian.org | `src/bureau/xfwm4-*.patch` |
 | xfdesktop (wallpaper) | GPL-2.0+ | deb.debian.org | `src/bureau/xfdesktop-*.patch`, build: `src/bureau/bouw-xfdesktop.sh` |
-| X driver for GeForce cards (xserver-xorg-video-nouveau) | MIT | deb.debian.org | `src/nvidia/xserver-present.patch`, build: `src/nvidia/bouw-nouveau.sh` |
+| X driver for GeForce cards (xserver-xorg-video-nouveau) | MIT | deb.debian.org | `src/nvidia/xserver-present.patch` and `src/nvidia/nouveau-*.patch`, build: `src/nvidia/bouw-nouveau.sh` |
 | btop | Apache-2.0 | deb.debian.org | `src/btop/btop-kaart.patch`, build: `src/btop/bouw-btop.sh` |
 | Menus in the bar (xfce4-appmenu-plugin) | LGPL-3.0+ | deb.debian.org | `src/balk/appmenu-bureaublad.patch`, build: `src/balk/bouw-appmenu.sh` |
 | Volume menu in the bar (xfce4-pulseaudio-plugin) | GPL-2.0+ | deb.debian.org | `src/balk/geluid-pictogram.patch`, build: `src/balk/bouw-geluid.sh` |

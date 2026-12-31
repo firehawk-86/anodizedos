@@ -1,0 +1,369 @@
+glthread: let the thread do the buffer swap too
+
+glXSwapBuffers waited until the thread had done the whole picture, so that the
+application and the driver took turns. The swap is now a job in the same queue.
+The application gets one picture ahead at most. Everything in the X11 loader that
+looks at the result of a swap waits for it first, and so does glFinish or a
+change of context. Only for a plain swap of a window on one card.
+The X server says once that a window is gone. That is remembered now: a swap that
+was still in the queue would wait for ever for its next event. An X error for
+such a late swap is dropped, it would end the application.
+
+--- a/src/gallium/frontends/dri/dri_drawable.c
++++ b/src/gallium/frontends/dri/dri_drawable.c
+@@ -622,6 +622,21 @@ notify_before_flush_cb(void* _args)
+    pipe->flush_resource(pipe, args->drawable->textures[ST_ATTACHMENT_BACK_LEFT]);
+ }
+ 
++/** Give a swap to glthread; false: do it here (see _mesa_glthread_swap). */
++bool
++dri_swap_in_glthread(struct dri_context *ctx,
++                     void (*func)(void *, void *, unsigned),
++                     void *data, unsigned flags)
++{
++   return _mesa_glthread_swap(ctx->st->ctx, func, ctx, data, flags);
++}
++
++void
++dri_finish_glthread_swap(struct dri_context *ctx)
++{
++   _mesa_glthread_finish_swap(ctx->st->ctx);
++}
++
+ /**
+  * DRI2 flush extension, the flush_with_flags function.
+  *
+--- a/src/gallium/frontends/dri/dri_util.h
++++ b/src/gallium/frontends/dri/dri_util.h
+@@ -147,6 +147,14 @@ dri_flush(struct dri_context *cPriv,
+ PUBLIC void
+ dri_invalidate_drawable(struct dri_drawable *drawable);
+ 
++bool
++dri_swap_in_glthread(struct dri_context *ctx,
++                     void (*func)(void *, void *, unsigned),
++                     void *data, unsigned flags);
++
++void
++dri_finish_glthread_swap(struct dri_context *ctx);
++
+ PUBLIC int
+ dri2GalliumConfigQueryb(struct dri_screen *sPriv, const char *var,
+                         unsigned char *val);
+--- a/src/gallium/frontends/dri/loader_dri3_helper.c
++++ b/src/gallium/frontends/dri/loader_dri3_helper.c
+@@ -45,6 +45,23 @@
+ #include "dri_util.h"
+ 
+ /**
++ * Set while glthread does a swap: the context it belongs to.
++ * GLX and EGL only know the current context of the application's own thread.
++ */
++static thread_local struct dri_context *glthread_swap_ctx;
++
++/* For calls of the application that look at or change what a swap changes. */
++static void
++dri3_finish_glthread_swap(struct loader_dri3_drawable *draw)
++{
++   struct dri_context *ctx =
++      glthread_swap_ctx ? NULL : draw->vtable->get_dri_context(draw);
++
++   if (ctx)
++      dri_finish_glthread_swap(ctx);
++}
++
++/**
+  * A cached blit context.
+  */
+ struct loader_dri3_blit_context {
+@@ -310,6 +327,7 @@ loader_dri3_set_swap_interval(struct loa
+     * PS. changing from value A to B and A < B won't cause swap out of order but
+     * may still gets wrong target_msc value at the beginning.
+     */
++   dri3_finish_glthread_swap(draw);
+    if (draw->swap_interval != interval)
+       loader_dri3_swapbuffer_barrier(draw);
+ 
+@@ -360,6 +378,7 @@ loader_dri3_drawable_fini(struct loader_
+ {
+    int i;
+ 
++   dri3_finish_glthread_swap(draw);
+    driDestroyDrawable(draw->dri_drawable);
+ 
+    for (i = 0; i < ARRAY_SIZE(draw->buffers); i++)
+@@ -409,6 +428,7 @@ loader_dri3_drawable_init(xcb_connection
+    draw->queries_buffer_age = false;
+ 
+    draw->have_back = 0;
++   draw->window_destroyed = false;
+    draw->have_fake_front = 0;
+    draw->first_init = true;
+    draw->adaptive_sync = false;
+@@ -489,6 +509,7 @@ dri3_handle_present_event(struct loader_
+    case XCB_PRESENT_EVENT_CONFIGURE_NOTIFY: {
+       xcb_present_configure_notify_event_t *ce = (void *) ge;
+       if (ce->pixmap_flags & PresentWindowDestroyed) {
++         draw->window_destroyed = true;
+          free(ge);
+          return false;
+       }
+@@ -581,6 +602,11 @@ dri3_wait_for_event_locked(struct loader
+    xcb_generic_event_t *ev;
+    xcb_present_generic_event_t *ge;
+ 
++   /* This is told once. glthread may have swaps left for a window that the
++    * application has destroyed: no event will ever come for those. */
++   if (draw->window_destroyed)
++      return false;
++
+    xcb_flush(draw->conn);
+ 
+    /* Only have one thread waiting for events at a time */
+@@ -619,6 +645,7 @@ loader_dri3_wait_for_msc(struct loader_d
+                          int64_t divisor, int64_t remainder,
+                          int64_t *ust, int64_t *msc, int64_t *sbc)
+ {
++   dri3_finish_glthread_swap(draw);
+    xcb_void_cookie_t cookie = xcb_present_notify_msc(draw->conn,
+                                                      draw->drawable,
+                                                      draw->eid,
+@@ -662,6 +689,7 @@ loader_dri3_wait_for_sbc(struct loader_d
+     *      swaps requested with glXSwapBuffersMscOML for that window have
+     *      completed."
+     */
++   dri3_finish_glthread_swap(draw);
+    mtx_lock(&draw->mtx);
+    if (!target_sbc)
+       target_sbc = draw->send_sbc;
+@@ -827,7 +855,8 @@ loader_dri3_flush(struct loader_dri3_dra
+                   enum __DRI2throttleReason throttle_reason)
+ {
+    /* NEED TO CHECK WHETHER CONTEXT IS NULL */
+-   struct dri_context *dri_context = draw->vtable->get_dri_context(draw);
++   struct dri_context *dri_context =
++      glthread_swap_ctx ? glthread_swap_ctx : draw->vtable->get_dri_context(draw);
+ 
+    if (dri_context) {
+       dri_flush(dri_context, draw->dri_drawable, flags, throttle_reason);
+@@ -998,6 +1027,15 @@ dri3_flush_present_events(struct loader_
+    }
+ }
+ 
++/* The swap, done by glthread. */
++static void
++dri3_swap_in_glthread(void *ctx, void *data, unsigned flush_flags)
++{
++   glthread_swap_ctx = ctx;
++   loader_dri3_swap_buffers_msc(data, 0, 0, 0, flush_flags, NULL, 0, false);
++   glthread_swap_ctx = NULL;
++}
++
+ /** loader_dri3_swap_buffers_msc
+  *
+  * Make the current back buffer visible using the present extension
+@@ -1041,7 +1079,26 @@ loader_dri3_swap_buffers_msc(struct load
+    if (!draw->have_back || draw->type == LOADER_DRI3_DRAWABLE_PIXMAP)
+       return ret;
+ 
+-   draw->vtable->flush_drawable(draw, flush_flags);
++   if (glthread_swap_ctx) {
++      loader_dri3_flush(draw, flush_flags, __DRI2_THROTTLE_SWAPBUFFER);
++   } else {
++      /* A plain glXSwapBuffers of the window of the current context (that is
++       * what __DRI2_FLUSH_CONTEXT says) can go to glthread. */
++      if (target_msc == 0 && divisor == 0 && remainder == 0 &&
++          n_rects == 0 && !force_copy &&
++          (flush_flags & __DRI2_FLUSH_CONTEXT) &&
++          draw->type == LOADER_DRI3_DRAWABLE_WINDOW &&
++          !draw->have_fake_front &&
++          draw->dri_screen_render_gpu == draw->dri_screen_display_gpu) {
++         struct dri_context *ctx = draw->vtable->get_dri_context(draw);
++
++         if (ctx && dri_swap_in_glthread(ctx, dri3_swap_in_glthread, draw,
++                                         flush_flags))
++            return draw->send_sbc + 1;
++      }
++
++      draw->vtable->flush_drawable(draw, flush_flags);
++   }
+ 
+    back = dri3_find_back_alloc(draw);
+    /* Could only happen when error case, like display is already closed. */
+@@ -1192,21 +1249,25 @@ loader_dri3_swap_buffers_msc(struct load
+          xcb_xfixes_set_region(draw->conn, region, n_rects, xcb_rects);
+       }
+ 
+-      xcb_present_pixmap(draw->conn,
+-                         draw->drawable,
+-                         back->pixmap,
+-                         (uint32_t) draw->send_sbc,
+-                         0,                                    /* valid */
+-                         region,                               /* update */
+-                         0,                                    /* x_off */
+-                         0,                                    /* y_off */
+-                         None,                                 /* target_crtc */
+-                         None,
+-                         back->sync_fence,
+-                         options,
+-                         target_msc,
+-                         divisor,
+-                         remainder, 0, NULL);
++      xcb_void_cookie_t cookie =
++         xcb_present_pixmap_checked(draw->conn,
++                                    draw->drawable,
++                                    back->pixmap,
++                                    (uint32_t) draw->send_sbc,
++                                    0,                         /* valid */
++                                    region,                    /* update */
++                                    0,                         /* x_off */
++                                    0,                         /* y_off */
++                                    None,                      /* target_crtc */
++                                    None,
++                                    back->sync_fence,
++                                    options,
++                                    target_msc,
++                                    divisor,
++                                    remainder, 0, NULL);
++      /* With a swap in glthread the application may have destroyed the window
++       * by now: no reason for an X error, which would end the application. */
++      xcb_discard_reply(draw->conn, cookie.sequence);
+    } else {
+       /* This can only be reached by double buffered GLXPbuffer. */
+       assert(draw->type == LOADER_DRI3_DRAWABLE_PBUFFER);
+@@ -1294,6 +1355,7 @@ loader_dri3_swap_buffers_msc(struct load
+ int
+ loader_dri3_query_buffer_age(struct loader_dri3_drawable *draw)
+ {
++   dri3_finish_glthread_swap(draw);
+    struct loader_dri3_buffer *back = dri3_find_back_alloc(draw);
+    int ret = 0;
+ 
+--- a/src/gallium/frontends/dri/loader_dri3_helper.h
++++ b/src/gallium/frontends/dri/loader_dri3_helper.h
+@@ -186,6 +186,7 @@ struct loader_dri3_drawable {
+    cnd_t event_cnd;
+    unsigned last_special_event_sequence;
+    bool has_event_waiter;
++   bool window_destroyed;
+ };
+ 
+ PUBLIC void
+--- a/src/mesa/main/glthread.c
++++ b/src/mesa/main/glthread.c
+@@ -245,6 +245,7 @@ _mesa_glthread_init(struct gl_context *c
+    glthread->next_batch = &glthread->batches[glthread->next];
+    glthread->used = 0;
+    glthread->stats.queue = &glthread->queue;
++   util_queue_fence_init(&glthread->swap_fence);
+ 
+    _mesa_glthread_init_call_fence(&glthread->LastProgramChangeBatch);
+    _mesa_glthread_init_call_fence(&glthread->LastDListChangeBatchIndex);
+@@ -283,6 +284,7 @@ _mesa_glthread_destroy(struct gl_context
+ 
+       for (unsigned i = 0; i < MARSHAL_MAX_BATCHES; i++)
+          util_queue_fence_destroy(&glthread->batches[i].fence);
++      util_queue_fence_destroy(&glthread->swap_fence);
+ 
+       _mesa_DeinitHashTable(&glthread->VAOs, free_vao, NULL);
+       _mesa_glthread_release_upload_buffer(ctx, false);
+@@ -411,6 +413,12 @@ _mesa_glthread_finish(struct gl_context
+       synced = true;
+    }
+ 
++   /* A swap comes after the last batch in the queue. */
++   if (!util_queue_fence_is_signalled(&glthread->swap_fence)) {
++      util_queue_fence_wait(&glthread->swap_fence);
++      synced = true;
++   }
++
+    glthread_apply_thread_sched_policy(ctx, false);
+ 
+    if (glthread->used) {
+@@ -433,6 +441,58 @@ _mesa_glthread_finish(struct gl_context
+       p_atomic_inc(&glthread->stats.num_syncs);
+ }
+ 
++static void
++glthread_do_swap(void *job, void *gdata, int thread_index)
++{
++   struct glthread_state *glthread = &((struct gl_context *)job)->GLThread;
++
++   glthread->swap_func(glthread->swap_ctx, glthread->swap_data,
++                       glthread->swap_flags);
++}
++
++/**
++ * Let the thread do the buffer swap, after all calls before
++ * it, so that the application can go on with its next picture. It gets one
++ * picture ahead at most: it waits here for the swap before this one.
++ *
++ * Returns false if the caller has to do the swap itself.
++ */
++bool
++_mesa_glthread_swap(struct gl_context *ctx,
++                    void (*func)(void *, void *, unsigned),
++                    void *swap_ctx, void *swap_data, unsigned swap_flags)
++{
++   struct glthread_state *glthread = &ctx->GLThread;
++
++   if (!glthread->enabled ||
++       u_thread_is_self(glthread->queue.threads[0]))
++      return false;
++
++   _mesa_glthread_flush_batch(ctx);
++   if (!glthread->enabled)
++      return false; /* the context was lost */
++
++   util_queue_fence_wait(&glthread->swap_fence);
++
++   glthread->swap_func = func;
++   glthread->swap_ctx = swap_ctx;
++   glthread->swap_data = swap_data;
++   glthread->swap_flags = swap_flags;
++   util_queue_add_job(&glthread->queue, ctx, &glthread->swap_fence,
++                      glthread_do_swap, NULL, 0);
++   return true;
++}
++
++/** Wait until the thread has done the last swap (not for calls after it). */
++void
++_mesa_glthread_finish_swap(struct gl_context *ctx)
++{
++   struct glthread_state *glthread = &ctx->GLThread;
++
++   if (glthread->enabled && !u_thread_is_self(glthread->queue.threads[0]))
++      util_queue_fence_wait(&glthread->swap_fence);
++}
++
+ void
+ _mesa_glthread_finish_before(struct gl_context *ctx, const char *func)
+ {
+--- a/src/mesa/main/glthread.h
++++ b/src/mesa/main/glthread.h
+@@ -232,6 +232,14 @@ struct glthread_state
+    /** Number of uint64_t elements filled already. */
+    unsigned used;
+ 
++   /** A buffer swap that the thread does. The fence is
++    * signalled when there is none under way. */
++   struct util_queue_fence swap_fence;
++   void (*swap_func)(void *swap_ctx, void *swap_data, unsigned swap_flags);
++   void *swap_ctx;
++   void *swap_data;
++   unsigned swap_flags;
++
+    /** Upload buffer. */
+    struct gl_buffer_object *upload_buffer;
+    uint8_t *upload_ptr;
+@@ -329,6 +337,10 @@ void _mesa_glthread_enable(struct gl_con
+ void _mesa_glthread_disable(struct gl_context *ctx);
+ void _mesa_glthread_flush_batch(struct gl_context *ctx);
+ void _mesa_glthread_finish(struct gl_context *ctx);
++bool _mesa_glthread_swap(struct gl_context *ctx,
++                         void (*func)(void *, void *, unsigned),
++                         void *swap_ctx, void *swap_data, unsigned swap_flags);
++void _mesa_glthread_finish_swap(struct gl_context *ctx);
+ void _mesa_glthread_finish_before(struct gl_context *ctx, const char *func);
+ bool _mesa_glthread_invalidate_zsbuf(struct gl_context *ctx);
+ void _mesa_glthread_release_upload_buffer(struct gl_context *ctx, bool async_release);

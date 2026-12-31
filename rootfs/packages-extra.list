@@ -12,3 +12,10 @@ eject
 libmtp-runtime
 # the firewall (anodizedos-firewall). In packages.list too, but the base is only made again now and then
 nftables
+# we install without Debian's recommendations, and nobody had gone through what that leaves out until 2026-12-31 (tests/aanbevolen.py lists them). These are missed by ordinary users:
+# ping for a normal user, and links in /tmp that cannot be misused (the kernel's own values are off)
+linux-sysctl-defaults
+# sound over Bluetooth; films on a Windows share in VLC; scanners on the network; iPhone and iPod touch in Files; logging in to more kinds of mail server
+libspa-0.2-bluetooth vlc-plugin-samba sane-airscan usbmuxd libsasl2-modules
+# VLC, mail and the network settings in the languages of the welcome window: Debian keeps these translations in packages of their own
+vlc-l10n claws-mail-i18n network-manager-l10n

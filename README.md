@@ -108,6 +108,8 @@ Debian runs on a G5, but is not tuned for one. These are our main changes, measu
 - **The fan of the X1900 follows the temperature** of the card, where it would otherwise run at full speed: about 2000 turns a minute at rest, 2900 after four minutes of 3D (58 °C).
 - *Safe graphics* has the right colours and is fast. Linux took these cards for a much older kind.
 - **Films without tearing on the GeForce 6600 LE**, also on the full screen: two repairs of ours, in the kernel and in the graphics driver. Since 1.0.26 the stripes at the start and at the login screen are gone too.
+- **Starting or ending a 3D program on a GeForce no longer stops the desktop for good** (since 1.1.32): 360 of 360 tries went well on a GeForce 6600 in a Quad. After a full-screen program, the screensaver or another screen size the picture comes back too.
+- **3D on the GeForce 6600 is faster** (since 1.1.32): the card fetches its own drawing data, and some games, like OpenArena and Doom 3, can use the second processor. OpenArena at 640x400 went from 43 to 77 pictures a second. Doom 3 is still slow with it.
 - Programs that use 3D no longer open an empty window or swap their colours, and need about 50 MB less memory each.
 - The kernel leaves out what a G5 has no use for. Once Linux itself starts, the desktop is there in about 20 seconds, from a USB stick.
 - A USB device that does not answer no longer holds up the start. The USB part of an Apple Cinema display did that now and then on my G5: 45 seconds before, 17 after (seen once each).
@@ -142,7 +144,10 @@ Debian runs on a G5, but is not tuned for one. These are our main changes, measu
 <summary><b>Desktop:</b> type in a new window at once, light to dark in a second</summary>
 
 - Hold Option while the Mac starts, and the disk with AnodizedOS shows our own A.
+- **AnodizedOS on a second disk, next to Mac OS X:** a new start line (since 1.1.32) repairs a Mac where it did not start. Installed before that? See *Two hard disks* in Help.
 - The eject key of the keyboard opens and closes the drive.
+- **CDs and DVDs that were made only for the Mac open on the desktop** (since 1.1.32), always read-only. Linux did not see anything on them before.
+- **Print Screen, or F13 on an Apple keyboard, takes a picture of the screen** (since 1.1.32): a part, a window or everything. It is saved and on the clipboard at once. ⌘ ⇧ 4 and ⌘ ⇧ 3 work as on a Mac.
 - You can type in a new window at once. Before, you often had to click it first, because the window manager misread its time.
 - Changing between light and dark takes about 1 second instead of 3, with a soft transition. The first time after a start it takes a little longer.
 - The dock and the toolkit under the programs are lighter: Settings and Terminal open a quarter faster.
@@ -166,7 +171,7 @@ All changes and their patches: [BUILDING.md](BUILDING.md).
 | Radeon X1900 for the Mac, or a PC card flashed as one | **Tested** on a flashed X1950 XT, 3D works without extra files |
 | GeForce 6600 LE, Apple's own card for this Mac | **Tested**, 3D works, with repairs of our own. Another owner finds 3D games far too slow with it; that is being looked into |
 | Radeon 9600, 9800, X600, X800 | Not tested, the driver supports them |
-| GeForce 6600 | **Works**, 3D too, seen in the Quad |
+| GeForce 6600 | **Works**, 3D too, tested in the Quad. Heavy games like Doom 3 are slow |
 | Quadro FX 4500 | **Works** in another owner's Quad: desktop, browser and YouTube. Films on the full screen stutter, 3D games not heard of yet |
 | GeForce 6800, 7800 GT | Not tested, same driver as the 6600 LE |
 | Other NVIDIA cards | Not tested, the open driver is known to be weak on these Macs |
@@ -185,7 +190,7 @@ You need 2 GB of memory (4 GB or more is better) and, to install, a disk of at l
 
 **Rather a DVD?** Nothing to type then. Burn the ISO (`…-g5.iso`) to a disc, put it in the G5, start it while holding **Option (⌥)** and choose the disc with our A on it. On my G5, with a DVD+RW, the desktop was there after about five minutes. The drive keeps reading for a while after that; that is meant to be so. Installing from the disc has not been tried on a real Mac yet.
 
-New here? **Help** in the A menu, at the top left, is a short handbook in English and Dutch. It is in the system, so it also works without the internet.
+New here? **Help** in the A menu, at the top left, is a short handbook in English and Dutch that you can search. It is in the system, so it also works without the internet, and since 1.1.32 it is a window of its own that opens in about two seconds.
 
 > [!CAUTION]
 > **Installing erases the whole disk you choose.** Other disks are left alone, so a second disk with Mac OS X stays as it is.
@@ -205,13 +210,13 @@ You install once. After that *Programs and Updates* brings everything: a new ker
 
 - Settings you changed stay as you made them.
 - Your Mac refuses to shut down or restart while programs are being installed, so an update is not cut off halfway.
-- The previous kernel stays in the start menu: *Previous kernel, if the new one does not start*.
+- The previous kernel stays in the start menu: *Previous kernel, if the new one does not start*. Hold the down arrow after the start sound to get that menu.
 - Debian's part is frozen on the day a version was tested, because Debian changes daily for this processor. Repairs from Debian therefore arrive with our next version, not the same day.
 
 How it works inside: [uitgave/README.md](uitgave/README.md).
 
 ## If something goes wrong
-- No picture or a garbled one: restart and choose **Safe graphics, if the screen stays black** in the start menu.
+- No picture or a garbled one: restart, hold the down arrow after the start sound and choose **Safe graphics, if the screen stays black** in the start menu.
 - Once AnodizedOS is on a disk, a failed start with 3D is remembered and the next start uses safe graphics by itself. The stick and the DVD cannot remember that: choose it there yourself.
 - Want to tell how it goes on your Mac? *About This Mac*, then *Copy Summary*: a short text without serial numbers, network addresses or names, to paste on [MacRumors](https://forums.macrumors.com/threads/2497474/), Reddit or another forum, or to mail to anodizedos@proton.me. It works from the stick or DVD too, and nothing is sent by itself.
 - Still stuck? Open an [issue](https://github.com/firehawk-86/anodizedos/issues): what you did, what you saw, which Mac and which card.
@@ -243,7 +248,7 @@ AnodizedOS is mainly built by an AI, and steered and tested by me. I would rathe
 
 What that means for you:
 
-- **What is tested:** AnodizedOS runs on my own G5, installed on its disk and started from a stick, and the numbers on this page were measured there. Scripts also start, install and update every version in an emulated G5. Version 1.1.31 was put on as an update in a Quad with a GeForce 6600, where the desktop, the firewall window, Files, Doom 3 and OpenArena were tried. The same disk then ran in the Dual Core with the Radeon X1950 XT, with 1080p films of 24, 25 and 30 pictures a second. The stick with 1.1.31 has only been started in the emulator so far; the one with 1.1.30 was started on the real G5. With 1.1.30 the firewall was switched on there as well: a test port was closed from outside, while remote login, the folders of the NAS, finding other computers and the internet kept working. Doom 3 was started twenty times on the real G5 with the faster clocks and the driver that this version still has, without a fault. Installing from the stick was last done on the real G5 with 1.0.26, and with 1.1.30 in the emulator. On the GeForce 6600 LE the new browser and hibernation were tried on the real card, just before 1.1.29 was finished. Version 1.1.27 has also run on a Quad 2.5 with a GeForce 6600, from the same disk: the desktop, 3D, sound, films in 720p and 1080p, and all four cores at work for 44 seconds. That was at 1.25 GHz, because the liquid cooling of that Mac is worn out. At 2.5 GHz it froze within seconds with all four cores at work. It has frozen under Mac OS X at full speed too, so the cooling is the likely cause. The DVD was tried with an earlier version.
+- **What is tested:** AnodizedOS runs on my own G5, installed on its disk and started from a stick, and the numbers on this page were measured there. Scripts also start, install and update every version in an emulated G5. Version 1.1.32 was put on as an update in the Dual Core with the Radeon X1950 XT and started there three times; Help, the screenshot keys and First Steps were tried. It also ran in the Quad with a GeForce 6600, the only GeForce its repairs were tested on: a match in OpenArena, Doom 3, and the screen off and on again. The last changes, for the desktop icons, OpenArena and the start menu, were tried there one by one, not yet as the finished version. Version 1.1.31 was put on as an update in that Quad with a GeForce 6600, where the desktop, the firewall window, Files, Doom 3 and OpenArena were tried. The same disk then ran in the Dual Core with the Radeon X1950 XT, with 1080p films of 24, 25 and 30 pictures a second. The stick with 1.1.31 has only been started in the emulator so far; the one with 1.1.30 was started on the real G5. With 1.1.30 the firewall was switched on there as well: a test port was closed from outside, while remote login, the folders of the NAS, finding other computers and the internet kept working. Doom 3 was started twenty times on the real G5 with the faster clocks and the driver that this version still has, without a fault. Installing from the stick was last done on the real G5 with 1.0.26, and with 1.1.30 in the emulator. On the GeForce 6600 LE the new browser and hibernation were tried on the real card, just before 1.1.29 was finished. Version 1.1.27 has also run on a Quad 2.5 with a GeForce 6600, from the same disk: the desktop, 3D, sound, films in 720p and 1080p, and all four cores at work for 44 seconds. That was at 1.25 GHz, because the liquid cooling of that Mac is worn out. At 2.5 GHz it froze within seconds with all four cores at work. It has frozen under Mac OS X at full speed too, so the cooling is the likely cause. The DVD was tried with an earlier version.
 - **What is not:** no human has reviewed our code line by line, and no kernel or graphics specialist has looked at the patches. Installing erases a whole disk, so make a backup of what matters to you first, and do not use this as your only computer.
 - **Look for yourself:** every patch, script and test is in this repository. If you find a mistake, please open an [issue](https://github.com/firehawk-86/anodizedos/issues).
 

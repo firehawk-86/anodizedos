@@ -1,0 +1,27 @@
+nouveau: vblank_mode can be set for this driver alone
+
+Mesa reads vblank_mode (wait for the screen or not) from the settings files under the
+name "dri2", the same for every card. A line for a game under <device driver="nouveau">
+did nothing. With the option among those of the driver itself it works, and other cards
+do not see it. Nothing changes without such a line.
+
+For OpenArena on a GeForce 6600, full screen at 1024x768 (Quad, 31 December 2026): 16
+uneven pictures per second with a seam without waiting, 30 even ones without a seam with
+vblank_mode=3.
+
+--- a/src/gallium/auxiliary/target-helpers/drm_helper.h	2026-12-31 17:32:38.104620637 +0100
++++ b/src/gallium/auxiliary/target-helpers/drm_helper.h	2026-12-31 17:32:38.112193132 +0100
+@@ -131,7 +131,12 @@
+    screen = nouveau_drm_screen_create(fd);
+    return screen ? debug_screen_wrap(screen) : NULL;
+ }
+-DRM_DRIVER_DESCRIPTOR(nouveau, NULL, 0)
++const driOptionDescription nouveau_driconf[] = {
++   DRI_CONF_SECTION_PERFORMANCE
++      DRI_CONF_VBLANK_MODE(DRI_CONF_VBLANK_DEF_INTERVAL_1)
++   DRI_CONF_SECTION_END
++};
++DRM_DRIVER_DESCRIPTOR(nouveau, nouveau_driconf, ARRAY_SIZE(nouveau_driconf))
+ 
+ #else
+ DRM_DRIVER_DESCRIPTOR_STUB(nouveau)

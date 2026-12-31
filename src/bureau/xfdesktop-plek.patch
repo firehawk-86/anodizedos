@@ -1,0 +1,122 @@
+--- a/src/xfdesktop-icon-position-configs.c
++++ b/src/xfdesktop-icon-position-configs.c
+@@ -1240,7 +1240,9 @@
+ 
+     for (GList *l = configs->configs; l != NULL; l = l->next) {
+         XfdesktopIconPositionConfig *a_config = l->data;
+-        if (a_config != config && a_config->level >= config->level) {
++        // AnodizedOS: only configs of monitors that are there. While the screen changes its size there is none for a moment, or a
++        // make-believe one, and a place given there must not wipe the place on the real one.
++        if (a_config != config && a_config->level >= config->level && g_hash_table_lookup(configs->config_to_monitor, a_config) != NULL) {
+             DBG("removing icon from higher or equal prio config");
+             // XXX: Do we want to do this for all configs, or only assigned
+             // configs?  I could make an argument either way.
+--- a/src/xfdesktop-icon-view.c
++++ b/src/xfdesktop-icon-view.c
+@@ -3998,6 +3998,13 @@
+     return FALSE;
+ }
+ 
++void
++xfdesktop_icon_view_get_grid_size(XfdesktopIconView *icon_view, gint *nrows, gint *ncols) {
++    g_return_if_fail(XFDESKTOP_IS_ICON_VIEW(icon_view));
++    *nrows = icon_view->nrows;
++    *ncols = icon_view->ncols;
++}
++
+ gboolean
+ xfdesktop_icon_view_get_next_free_grid_position(XfdesktopIconView *icon_view,
+                                                 gint row,
+--- a/src/xfdesktop-icon-view.h
++++ b/src/xfdesktop-icon-view.h
+@@ -175,6 +175,10 @@
+ void xfdesktop_icon_view_sort_icons(XfdesktopIconView *icon_view,
+                                     GtkSortType sort_type);
+ 
++void xfdesktop_icon_view_get_grid_size(XfdesktopIconView *icon_view,
++                                       gint *nrows,
++                                       gint *ncols);
++
+ gboolean xfdesktop_icon_view_get_next_free_grid_position(XfdesktopIconView *icon_view,
+                                                          gint row,
+                                                          gint col,
+--- a/src/xfdesktop-file-icon-manager.c
++++ b/src/xfdesktop-file-icon-manager.c
+@@ -2293,8 +2293,23 @@
+     }
+ }
+ 
++// AnodizedOS: has this icon a place of its own on this monitor that the grid of now does not have? Then a game or a player made the
++// screen smaller for a while: the icon stands somewhere else for as long as that takes, and its own place stays in the file.
+ static gboolean
+-update_icon_position(MonitorData *mdata, XfdesktopFileIcon *icon, gint row, gint col) {
++pushed_aside(MonitorData *mdata, XfdesktopFileIcon *icon, gint nrows, gint ncols) {
++    XfwMonitor *monitor = NULL;
++    gint row = -1, col = -1;
++    return xfdesktop_icon_position_configs_lookup(mdata->fmanager->position_configs,
++                                                  xfdesktop_icon_peek_identifier(XFDESKTOP_ICON(icon)),
++                                                  &monitor,
++                                                  &row,
++                                                  &col)
++           && monitor == xfce_desktop_get_monitor(xfdesktop_icon_view_holder_get_desktop(mdata->holder))
++           && row >= 0 && col >= 0 && (row >= nrows || col >= ncols);
++}
++
++static gboolean
++update_icon_position_full(MonitorData *mdata, XfdesktopFileIcon *icon, gint row, gint col, gboolean remember) {
+     XfceDesktop *desktop = xfdesktop_icon_view_holder_get_desktop(mdata->holder);
+     XfwMonitor *monitor = xfce_desktop_get_monitor(desktop);
+     gboolean changed = xfdesktop_icon_set_monitor(XFDESKTOP_ICON(icon), monitor);
+@@ -2303,12 +2318,14 @@
+     if (changed) {
+         const gchar *identifier = xfdesktop_icon_peek_identifier(XFDESKTOP_ICON(icon));
+         guint64 last_seen = XFDESKTOP_IS_VOLUME_ICON(icon) ? g_get_real_time() : 0;
+-        xfdesktop_icon_position_configs_set_icon_position(mdata->fmanager->position_configs,
+-                                                          mdata->position_config,
+-                                                          identifier,
+-                                                          row,
+-                                                          col,
+-                                                          last_seen);
++        if (remember) {
++            xfdesktop_icon_position_configs_set_icon_position(mdata->fmanager->position_configs,
++                                                              mdata->position_config,
++                                                              identifier,
++                                                              row,
++                                                              col,
++                                                              last_seen);
++        }
+ 
+         GtkTreeIter iter;
+         if (xfdesktop_file_icon_model_get_icon_iter(mdata->fmanager->model, icon, &iter)) {
+@@ -2321,6 +2338,11 @@
+     return changed;
+ }
+ 
++static gboolean
++update_icon_position(MonitorData *mdata, XfdesktopFileIcon *icon, gint row, gint col) {
++    return update_icon_position_full(mdata, icon, row, col, TRUE);
++}
++
+ static void
+ clear_icon_position(MonitorData *mdata, XfdesktopFileIcon *icon) {
+     xfdesktop_icon_set_position(XFDESKTOP_ICON(icon), -1, -1);
+@@ -2366,6 +2388,8 @@
+                 if (pos >= 0) {
+                     update_icon_position(mdata, icon, row, col);
+                     g_hash_table_insert(placed_icons, GINT_TO_POINTER(pos), icon);
++                } else if (pushed_aside(mdata, icon, new_rows, new_cols)) {
++                    xfdesktop_icon_set_position(XFDESKTOP_ICON(icon), -1, -1);
+                 } else {
+                     clear_icon_position(mdata, icon);
+                 }
+@@ -3753,7 +3777,9 @@
+ 
+     XfdesktopFileIcon *icon = xfdesktop_file_icon_model_filter_get_icon(source_mdata->filter, source_iter);
+     if (G_LIKELY(icon != NULL)) {
+-        update_icon_position(mdata, icon, dest_row, dest_col);
++        gint nrows, ncols;
++        xfdesktop_icon_view_get_grid_size(icon_view, &nrows, &ncols);
++        update_icon_position_full(mdata, icon, dest_row, dest_col, !pushed_aside(mdata, icon, nrows, ncols));
+     }
+ }
+ 

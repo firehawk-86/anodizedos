@@ -1,0 +1,12 @@
+--- a/src/xfdesktop-volume-icon.c
++++ b/src/xfdesktop-volume-icon.c
+@@ -515,7 +515,8 @@
+     GError *error = NULL;
+ 
+     if(!g_volume_mount_finish(volume, result, &error)) {
+-        if(error->domain != G_IO_ERROR || error->code != G_IO_ERROR_FAILED_HANDLED) {
++        /* AnodizedOS: a disc takes seconds to open; a second double click meanwhile is not a failure, the first one opens the window */
++        if(error->domain != G_IO_ERROR || (error->code != G_IO_ERROR_FAILED_HANDLED && error->code != G_IO_ERROR_PENDING)) {
+             gchar *volume_name = g_volume_get_name(volume);
+             gchar *primary = g_markup_printf_escaped(_("Failed to mount \"%s\""),
+                                                      volume_name);

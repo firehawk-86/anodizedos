@@ -1,0 +1,39 @@
+Subject: drm/nouveau/fifo/nv40: keep the time-out of the channels when one is removed
+
+nv40_fifo_init() writes 0x2101ffff to PFIFO_DMA_TIMESLICE: 128K cycles, and bit 24,
+the time-out. On NV4x the low 17 bits are part of the channel (RAMFC + 0x3c), the
+others are not. nv04_chan_stop() clears every register of the channel layout as a
+whole, so the first time that the running channel is removed, the time-out is gone
+for all channels until the next start. After that a channel keeps the card until it
+has nothing left to do, and a game that always has the next picture ready hardly
+lets the X server and the page flips through.
+
+Seen on a GeForce 6600 in a Quad, 31 December 2026: the register was 0001ffff right
+after the login. With bit 24 set by hand it stays set over channel switches, and
+OpenArena at 1024x768 goes from 4 to 13 new pictures per second on the screen when
+the window manager composes, and from 38 in pairs (2 and 47 ms) to 45, each 22 or
+23 ms, when the game goes straight to the screen. On NV04 to NV3x the time slice is
+not in the layout, so nothing changes there.
+
+Tested as a build on 31 December 2026, together with the patch for the saved CACHE1
+(nouveau-forget-the-saved-cache), which it needs: with this one alone, starting and
+killing programs gives hundreds of CACHE_ERRORs. With both, 360 of 360 rounds good,
+0 errors, and the register still 2101ffff afterwards.
+
+--- a/drivers/gpu/drm/nouveau/nvkm/engine/fifo/nv04.c	2026-12-31 14:38:31.145620673 +0100
++++ b/drivers/gpu/drm/nouveau/nvkm/engine/fifo/nv04.c	2026-12-31 15:47:03.173174191 +0100
+@@ -79,7 +79,13 @@
+ 
+ 		c = chan->func->ramfc->layout;
+ 		do {
+-			nvkm_wr32(device, c->regp, 0x00000000);
++			/* On NV4x the time slice is part of the channel, but bit 24
++			 * of the same register is not: the time-out, for all of them.
++			 * Without it a busy channel never lets another one through. */
++			if (c->regp == NV04_PFIFO_DMA_TIMESLICE)
++				nvkm_mask(device, c->regp, (1U << c->bits) - 1, 0);
++			else
++				nvkm_wr32(device, c->regp, 0x00000000);
+ 		} while ((++c)->bits);
+ 
+ 		nvkm_wr32(device, NV04_PFIFO_CACHE1_HASH, 0);

@@ -14,7 +14,7 @@ S=/tmp/m/s; mkdir -p $S; tar xf /work/build/ffsrc/sysroot.tar -C $S; ln -sfn usr
 for p in libxcb-dri2-0-dev libxcb-dri3-dev libxcb-present-dev libxcb-sync-dev libxcb-glx0-dev libxcb-randr0-dev libxcb-xfixes0-dev libxcb-shape0-dev libxcb-keysyms1-dev libxshmfence-dev libxxf86vm-dev libglvnd-core-dev libglvnd-dev libudev-dev libxcb-dri2-0 libxcb-dri3-0 libxcb-present0 libxcb-sync1 libxcb-glx0 libxcb-randr0 libxcb-xfixes0 libxcb-shape0 libxcb-keysyms1 libxshmfence1 libxxf86vm1; do
  f=$(awk -v RS= -v p="$p" '$0 ~ "^Package: "p"\n"' /work/build/Packages-sid | sed -n 's/^Filename: //p' | head -1); [ -n "$f" ] || { echo "not found: $p"; continue; }; curl -sfL http://ftp.ports.debian.org/debian-ports/$f -o p.deb && dpkg-deb -x p.deb $S; done
 tar xf $X/mesa_$V.orig.tar.xz; cd mesa-$V; tar xf $X/mesa_$V-1.debian.tar.xz; for p in $(grep -v '^#' debian/patches/series); do patch -s -p1 < debian/patches/$p; done
-[ $W != nv30 ] || for p in /work/src/nvidia/mesa/*.patch; do patch -s -p1 < $p; done
+[ $W != nv30 ] || for p in /work/src/nvidia/mesa/*.patch /work/src/mesa/glthread-overlap.patch; do patch -s -p1 < $p; done
 for p in $PATCHES; do patch -s -p1 < /work/$p; done   # for a trial: PATCHES="src/mesa/x.patch" UIT=mesa-NAME
 # Plain -O2 as Debian uses it, no AltiVec: GCC 16.2 with -O3 -maltivec translates the swizzle loops in nir_lower_vec_to_regs.c wrongly (const[0].xz became .xx), which garbled the whole
 # desktop on the real G5 (2026-12-25). tests/shaderproef.sh catches it without the card.

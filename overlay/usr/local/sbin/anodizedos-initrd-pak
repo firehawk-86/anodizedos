@@ -1,0 +1,136 @@
+#!/usr/bin/python3
+"""anodizedos-initrd-pak: the start file (initrd) packed the way that suits where it is read from.
+  anodizedos-initrd-pak zstd|xz FILE...   pack FILE again, same contents; replaces it only when the new one unpacks to exactly the same bytes
+  anodizedos-initrd-pak kijk FILE         how it is packed now (xz, xz+powerpc, zstd, gzip), its size and the size unpacked
+  anodizedos-initrd-pak keur FILE         can a Mac start from it: it unpacks, /init and drivers are there, every program in it finds its libraries
+  anodizedos-initrd-pak kies [DISK]       "zstd" for a disk inside the computer, "xz" for everything else (without DISK: the disk the system is on)
+  anodizedos-initrd-pak zet ROOT [DISK]   write that choice where update-initramfs reads it (ROOT/etc/initramfs-tools/conf.d/anodizedos-schijf); prints it
+Why two ways: the firmware of a Power Mac reads a stick, a DVD and a USB or FireWire disk at a crawl (0.35 MB per second from a stick), so there the smallest file wins: xz.
+A disk inside the Mac is read at 10 MB per second, and there the unpacking counts: xz takes a G5 about 2 seconds, in which the kernel stands still with the disk already there
+(measured 29 December 2026); zstd is unpacked in a few tenths. The kernel reads both, so a disk that moves from a USB case into the Mac, or back, starts either way.
+The first piece of the file (drivers, already packed one by one) is left as it is."""
+import hashlib, os, struct, subprocess, sys
+PAK = {"xz": ["xz", "-T1", "--check=crc32", "--powerpc", "--lzma2=preset=9e,dict=16MiB,lc=1,lp=2"], "zstd": ["zstd", "-q", "-15", "-T0"]}
+UIT = {b"\xfd7zXZ\0": ("xz", ["xz", "-dc"]), b"\x28\xb5\x2f\xfd": ("zstd", ["zstd", "-dc", "-q"]), b"\x1f\x8b": ("gzip", ["gzip", "-dc"])}
+BINNEN = ("sata", "ata", "nvme", "sas", "virtio")   # what lsblk calls a disk on a connection inside the computer
+CONF = "etc/initramfs-tools/conf.d/anodizedos-schijf"
+def stop(t): raise SystemExit("anodizedos-initrd-pak: " + t)
+def cpio(b, i=0, per=None):
+    """walk one cpio archive from i; returns the place after its end mark (and its padding), or None when it is cut off"""
+    while b[i:i + 6] in (b"070701", b"070702"):
+        try: mode, size, n = int(b[i + 14:i + 22], 16), int(b[i + 54:i + 62], 16), int(b[i + 94:i + 102], 16)
+        except ValueError: return None
+        name = b[i + 110:i + 109 + n].decode(errors="replace"); i = (i + 110 + n + 3) // 4 * 4; d = b[i:i + size]
+        if len(d) < size: return None
+        i = (i + size + 3) // 4 * 4
+        if name == "TRAILER!!!":
+            while i < len(b) and b[i] == 0: i += 1
+            return i
+        if per: per(name, mode, d)
+    return None
+def delen(b):
+    """(place where the packed part begins, how it is packed, the command that unpacks it)"""
+    i = 0
+    while b[i:i + 6] in (b"070701", b"070702"):
+        i = cpio(b, i)
+        if i is None: stop("the first piece is damaged")
+    for m, (naam, cmd) in UIT.items():
+        if b[i:i + len(m)] == m: return i, naam, cmd
+    stop("no packed part found (at byte %d of %d)" % (i, len(b)))
+def filter(b, i):
+    """"xz+powerpc" when the xz stream at i runs its first block through the filter for PowerPC code, else the plain name"""
+    try:
+        j = i + 12; n = (b[j + 1] & 3) + 1; vast = b[j + 1] & 0xC0; j += 2
+        def vli():
+            nonlocal j; v = k = 0
+            while True:
+                v |= (b[j] & 0x7F) << k; k += 7; j += 1
+                if not b[j - 1] & 0x80: return v
+        if vast & 0x40: vli()
+        if vast & 0x80: vli()
+        return "xz+powerpc" if n > 1 and vli() == 5 else "xz"
+    except IndexError: return "xz"
+def loop(cmd, data):
+    r = subprocess.run(cmd, input=data, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if r.returncode: stop("%s failed: %s" % (cmd[0], r.stderr.decode(errors="replace").strip()[-200:]))
+    return r.stdout
+def nodig(d):
+    """the libraries a program names (ELF, both byte orders, 32 and 64 bit); nothing for a file that is no program"""
+    if d[:4] != b"\x7fELF" or len(d) < 64 or d[4] not in (1, 2) or d[5] not in (1, 2): return []
+    e = "<" if d[5] == 1 else ">"; w = d[4] == 2
+    try:
+        phoff, = struct.unpack_from(e + ("Q" if w else "I"), d, 32 if w else 28); phentsize, phnum = struct.unpack_from(e + "HH", d, 54 if w else 42)
+        laden, dyn = [], None
+        for k in range(phnum):
+            o = phoff + k * phentsize
+            if w: t, _, off, va, _, fsz = struct.unpack_from(e + "IIQQQQ", d, o)
+            else: t, off, va, _, fsz = struct.unpack_from(e + "IIIII", d, o)
+            if t == 1: laden.append((va, off, fsz))
+            if t == 2: dyn = (off, fsz)
+        if not dyn: return []
+        plek = lambda v: next((off + v - va for va, off, fsz in laden if va <= v < va + fsz), None)
+        st, namen, stap, f = None, [], 16 if w else 8, e + ("qQ" if w else "iI")
+        for o in range(dyn[0], dyn[0] + dyn[1], stap):
+            tag, val = struct.unpack_from(f, d, o)
+            if tag == 0: break
+            if tag == 1: namen.append(val)
+            if tag == 5: st = plek(val)
+        return [d[st + v:d.index(b"\0", st + v)].decode(errors="replace") for v in namen] if st is not None else []
+    except (struct.error, ValueError): return []
+def keur(b):
+    """what is wrong with this start file, as a list of lines; empty = a Mac can start from it"""
+    i, naam, cmd = delen(b); r = subprocess.run(cmd, input=b[i:], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if r.returncode: return ["the packed part does not unpack (%s)" % naam]
+    namen, vraag = set(), {}
+    def per(name, mode, d):
+        namen.add(name); namen.add(os.path.basename(name))
+        if mode & 0o170000 == 0o100000:
+            for n in nodig(d): vraag.setdefault(n, name)
+    vroeg = set(); k = 0
+    while b[k:k + 6] in (b"070701", b"070702"): k = cpio(b, k, lambda n, m, d: vroeg.add(n))
+    if cpio(r.stdout, 0, per) is None: return ["the list of files inside is cut off"]
+    fout = ["missing: " + n for n in ("init", "scripts/init-top/udev", "usr/bin/kmod", "usr/bin/udevadm") if n not in namen]
+    if not any("/modules/" in n and n.endswith((".ko", ".ko.zst", ".ko.xz", ".ko.gz")) for n in namen | vroeg): fout.append("no drivers inside")
+    return fout + ["%s asks for %s, which is not inside" % (wie, n) for n, wie in sorted(vraag.items()) if n not in namen]
+def herpak(hoe, pad):
+    b = open(pad, "rb").read(); i, naam, cmd = delen(b)
+    if naam == "xz": naam = filter(b, i)
+    if naam == {"zstd": "zstd", "xz": "xz+powerpc"}[hoe]: print(f"{pad}: is {naam} already"); return
+    kaal = loop(cmd, b[i:]); nieuw = loop(PAK[hoe], kaal)
+    if hashlib.sha256(loop(UIT[nieuw[:6] if hoe == "xz" else nieuw[:4]][1], nieuw)).digest() != hashlib.sha256(kaal).digest(): stop(pad + ": the new one does not unpack to the same bytes, left as it was")
+    if hoe == "xz" and len(nieuw) >= len(b) - i: print(f"{pad}: xz, not smaller this way, left as it was"); return
+    t = pad + ".nieuw"; s = os.stat(pad)
+    with open(t, "wb") as f: f.write(b[:i]); f.write(nieuw); f.flush(); os.fsync(f.fileno())
+    os.chmod(t, s.st_mode & 0o7777); os.replace(t, pad)
+    # update-initramfs keeps a checksum of every file it made: keep it true, or a later update could take the file for somebody else's
+    v = os.path.basename(pad)[len("initrd.img-"):]; st = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(pad))), "var/lib/initramfs-tools", v)
+    if os.path.basename(pad).startswith("initrd.img-") and os.path.isfile(st):
+        with open(st, "w") as f: f.write(hashlib.sha1(b[:i] + nieuw).hexdigest() + "  /boot/initrd.img-" + v + "\n")
+    print(f"{pad}: {naam} {len(b)} -> {hoe} {i + len(nieuw)} bytes ({len(kaal)} unpacked)")
+def kies(disk=None):
+    try:
+        if not disk: disk = subprocess.run(["findmnt", "-no", "SOURCE", "/"], capture_output=True, text=True).stdout.strip()
+        disk = disk.split("[")[0]   # findmnt adds the subvolume of a btrfs: /dev/sda4[/@]
+        if not disk.startswith("/dev/"): return "xz"
+        t = subprocess.run(["lsblk", "-sno", "TRAN", disk], capture_output=True, text=True).stdout.split()   # the disk itself and what it sits on: one of them names the connection
+        return "zstd" if t and all(x in BINNEN for x in t) else "xz"
+    except OSError: return "xz"
+if __name__ == "__main__":
+    a = sys.argv[1:]
+    if len(a) >= 2 and a[0] in PAK:
+        for p in a[1:]: herpak(a[0], p)
+    elif len(a) == 2 and a[0] == "kijk":
+        b = open(a[1], "rb").read(); i, naam, cmd = delen(b); print(filter(b, i) if naam == "xz" else naam, len(b), i + len(loop(cmd, b[i:])))
+    elif len(a) == 2 and a[0] == "keur":
+        f = keur(open(a[1], "rb").read())
+        for l in f: print(a[1] + ": " + l)
+        sys.exit(1 if f else 0)
+    elif a[:1] == ["kies"] and len(a) <= 2: print(kies(*a[1:]))
+    elif a[:1] == ["zet"] and 2 <= len(a) <= 3:
+        k = kies(*a[2:]); c = os.path.join(a[1], CONF)
+        if k == "zstd":
+            os.makedirs(os.path.dirname(c), exist_ok=True)
+            with open(c, "w") as f: f.write("# written by anodizedos-initrd-pak: this system is on a disk inside the computer, where unpacking counts more than size\nCOMPRESS=zstd\nCOMPRESSLEVEL=15\n")
+        elif os.path.exists(c): os.remove(c)
+        print(k)
+    else: print(__doc__); sys.exit(2)

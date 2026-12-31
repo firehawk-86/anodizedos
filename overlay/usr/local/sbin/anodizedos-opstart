@@ -1,7 +1,11 @@
 #!/bin/sh
 # anodizedos-opstart BOOTPARTITION ROOT-UUID: (re)write the partition Open Firmware starts from. Erases BOOTPARTITION.
-# HFS with a blessed folder and a "tbxi" file, the same recipe as the installation stick.
-set -e; B=$1; U=$2; [ -b "$B" ] && [ -n "$U" ] || { echo "usage: anodizedos-opstart /dev/sdX2 ROOT-UUID"; exit 1; }
+# HFS with a blessed folder and a "tbxi" file, the same recipe as the installation stick. The type tbxj is for the picture of our name: without it the Option screen shows the A without a name (2026-12-31).
+# anodizedos-opstart again: the same for the system that runs now, with the start files of the newest version.
+set -e; B=$1; U=$2
+if [ "$1" = again ]; then R=$(findmnt -nvo SOURCE /); U=$(findmnt -no UUID /); B=${R%4}2
+ [ "$B" != "$R" ] && [ "$B" != "${R}2" ] && [ "$(blkid -o value -s LABEL "$B")" = AnodizedOS ] && [ "$(blkid -o value -s TYPE "$B")" = hfs ] || { echo "anodizedos-opstart: no start partition of AnodizedOS found, nothing changed"; exit 1; }; fi
+[ -b "$B" ] && [ -n "$U" ] || { echo "usage: anodizedos-opstart /dev/sdX2 ROOT-UUID"; exit 1; }
 S=/usr/share/anodizedos/boot; M=/usr/lib/grub/powerpc-ieee1275; T=$(mktemp -d); export HOME=$T; trap 'rm -rf $T' EXIT; C=:System:Library:CoreServices
 # look first on the disk this GRUB came from: without the hint it opens every bay and drive, and the firmware of the G5 waits minutes for a disk that does not answer (2026-12-25)
 N=$(cat /sys/class/block/$(basename "$(readlink -f /dev/disk/by-uuid/$U 2>/dev/null || blkid -U $U)")/partition 2>/dev/null || echo 4)
@@ -15,4 +19,4 @@ mkdir -p /boot/grub/powerpc-ieee1275; cp $M/*.mod $M/*.lst /boot/grub/powerpc-ie
 SCHIJF=1 anodizedos-grubkern $M $T/early.cfg /boot/grub $T/grub.elf   # GRUB with the graphical menu inside
 hformat -f -l AnodizedOS "$B" >/dev/null; hmount "$B" >/dev/null; hmkdir :System; hmkdir :System:Library; hmkdir $C
 hcopy -r $T/grub.elf $C:grub.elf; for f in BootX SystemVersion.plist .disk_label; do hcopy -r $S/$f $C:$f; done; hcopy -r $S/BootX :ofboot.b; hcopy -r $T/grub.elf :grub.elf
-hattrib -t tbxi -c chrp $C:BootX; hattrib -t tbxi -c chrp :ofboot.b; hattrib -b $C; hls -la $C; humount; sync
+hattrib -t tbxi -c chrp $C:BootX; hattrib -t tbxi -c chrp :ofboot.b; hattrib -t tbxj -c chrp $C:.disk_label; hattrib -b $C; hls -la $C; humount; sync

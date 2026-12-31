@@ -1,0 +1,70 @@
+nv30: do not set up a texture unit again when nothing changed
+
+Mesa binds all textures again when one of them changes. Each unit then cost ten
+words for the card and a look at the buffer (nvc0 has the same check).
+Units are now marked explicitly where Mesa's calls did that by accident: after
+another context has drawn, after a sampler state is deleted and after a buffer
+got other storage.
+
+--- a/src/gallium/drivers/nouveau/nv30/nv30_context.c
++++ b/src/gallium/drivers/nouveau/nv30/nv30_context.c
+@@ -126,6 +126,7 @@ nv30_invalidate_resource_storage(struct
+       for (i = 0; i < nv30->fragprog.num_textures; ++i) {
+          if (nv30->fragprog.textures[i] &&
+              nv30->fragprog.textures[i]->texture == res) {
++            nv30->fragprog.dirty_samplers |= (1 << i);
+             nv30->dirty |= NV30_NEW_FRAGTEX;
+             nouveau_bufctx_reset(nv30->bufctx, BUFCTX_FRAGTEX(i));
+             if (!--ref)
+--- a/src/gallium/drivers/nouveau/nv30/nv30_fragtex.c
++++ b/src/gallium/drivers/nouveau/nv30/nv30_fragtex.c
+@@ -158,6 +158,8 @@ nv30_fragtex_sampler_states_bind(struct
+    unsigned i;
+ 
+    for (i = 0; i < nr; i++) {
++      if (nv30->fragprog.samplers[i] == hwcso[i])
++         continue;
+       nv30->fragprog.samplers[i] = hwcso[i];
+       nv30->fragprog.dirty_samplers |= (1 << i);
+    }
+@@ -180,6 +182,9 @@ nv30_fragtex_set_sampler_views(struct pi
+    unsigned i;
+ 
+    for (i = 0; i < nr; i++) {
++      /* the same texture: the unit and the reference in bufctx stay valid */
++      if (nv30->fragprog.textures[i] == views[i])
++         continue;
+       nouveau_bufctx_reset(nv30->bufctx, BUFCTX_FRAGTEX(i));
+       pipe_sampler_view_reference(&nv30->fragprog.textures[i], views[i]);
+       nv30->fragprog.dirty_samplers |= (1 << i);
+--- a/src/gallium/drivers/nouveau/nv30/nv30_state_validate.c
++++ b/src/gallium/drivers/nouveau/nv30/nv30_state_validate.c
+@@ -435,6 +435,9 @@ nv30_state_context_switch(struct nv30_co
+    if (prev)
+       nv30->state = prev->state;
+    nv30->dirty = NV30_NEW_ALL;
++   /* The units hold the textures of the other context, also units that this
++    * one does not use (there are 16). */
++   nv30->fragprog.dirty_samplers = 0xffff;
+ 
+    if (!nv30->vertex)
+       nv30->dirty &= ~(NV30_NEW_VERTEX | NV30_NEW_ARRAYS);
+--- a/src/gallium/drivers/nouveau/nv30/nv30_texture.c
++++ b/src/gallium/drivers/nouveau/nv30/nv30_texture.c
+@@ -183,6 +183,16 @@ nv30_sampler_state_create(struct pipe_co
+ static void
+ nv30_sampler_state_delete(struct pipe_context *pipe, void *hwcso)
+ {
++   struct nv30_context *nv30 = nv30_context(pipe);
++
++   /* A new state may get the same address: it must not look unchanged. */
++   for (unsigned i = 0; i < nv30->fragprog.num_samplers; i++) {
++      if (nv30->fragprog.samplers[i] == hwcso) {
++         nv30->fragprog.samplers[i] = NULL;
++         nv30->fragprog.dirty_samplers |= (1 << i);
++         nv30->dirty |= NV30_NEW_FRAGTEX;
++      }
++   }
+    FREE(hwcso);
+ }
+ 

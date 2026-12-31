@@ -1,0 +1,92 @@
+glthread: keep the thread off the processor of the application
+
+Processors that share no cache (PowerPC 970MP): the kernel does not look for an
+idle one when it wakes the thread, and both can stay on the same processor for a
+long time. With one processor there is no second thread at all.
+
+--- a/src/mesa/main/glthread.c
++++ b/src/mesa/main/glthread.c
+@@ -184,6 +184,42 @@ glthread_apply_thread_sched_policy(struc
+    }
+ }
+ 
++/**
++ * Keep the thread off the processor the application runs on.
++ *
++ * Where processors share no cache (PowerPC 970MP) the kernel does not look for
++ * an idle one when it wakes the thread. Once both threads are on the same
++ * processor they take turns there until the load balancer moves one of them.
++ */
++static void
++glthread_keep_apart(struct glthread_state *glthread)
++{
++   uint32_t mask[2];
++   int cpu = util_get_current_cpu();
++   if (cpu < 0 || cpu >= 64 || cpu == glthread->apart_cpu)
++      return;
++
++   if (glthread->apart_cpu < 0) {
++      /* The first time: which processors may it use at all? */
++      mask[0] = mask[1] = ~0u;
++      if (!util_set_thread_affinity(glthread->queue.threads[0], mask,
++                                    glthread->apart_allowed, 64))
++         return;
++   }
++
++   mask[0] = glthread->apart_allowed[0];
++   mask[1] = glthread->apart_allowed[1];
++   mask[cpu / 32] &= ~(1u << (cpu % 32));
++   if (!mask[0] && !mask[1]) {
++      /* Only one processor allowed: put it back. */
++      util_set_thread_affinity(glthread->queue.threads[0],
++                               glthread->apart_allowed, NULL, 64);
++   } else {
++      util_set_thread_affinity(glthread->queue.threads[0], mask, NULL, 64);
++   }
++   glthread->apart_cpu = cpu;
++}
++
+ static void
+ glthread_thread_initialization(void *job, void *gdata, int thread_index)
+ {
+@@ -214,6 +250,10 @@ _mesa_glthread_init(struct gl_context *c
+    struct glthread_state *glthread = &ctx->GLThread;
+    assert(!glthread->enabled);
+ 
++   /* With one processor the thread only costs time, also when it is asked for. */
++   if (util_get_cpu_caps()->nr_cpus < 2)
++      return;
++
+    if (!screen->caps.map_unsynchronized_thread_safe ||
+        !screen->caps.allow_mapped_buffers_during_execution)
+       return;
+@@ -245,6 +285,7 @@ _mesa_glthread_init(struct gl_context *c
+    glthread->next_batch = &glthread->batches[glthread->next];
+    glthread->used = 0;
+    glthread->stats.queue = &glthread->queue;
++   glthread->apart_cpu = -1;
+    util_queue_fence_init(&glthread->swap_fence);
+ 
+    _mesa_glthread_init_call_fence(&glthread->LastProgramChangeBatch);
+@@ -372,6 +413,7 @@ _mesa_glthread_flush_batch(struct gl_con
+       return; /* the batch is empty */
+ 
+    glthread_apply_thread_sched_policy(ctx, false);
++   glthread_keep_apart(glthread);
+    glthread_finalize_batch(glthread, &glthread->stats.num_offloaded_items);
+ 
+    struct glthread_batch *next = glthread->next_batch;
+--- a/src/mesa/main/glthread.h
++++ b/src/mesa/main/glthread.h
+@@ -213,6 +213,11 @@ struct glthread_state
+    unsigned ListBase;
+    unsigned ListCallDepth;
+ 
++   /** The processor the thread is kept away from, or -1,
++    * and the processors it was allowed to use before. */
++   int apart_cpu;
++   uint32_t apart_allowed[2];
++
+    /** For L3 cache pinning. */
+    unsigned pin_thread_counter;
+    unsigned thread_sched_state;

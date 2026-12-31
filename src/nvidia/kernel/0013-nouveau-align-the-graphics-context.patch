@@ -1,0 +1,32 @@
+Subject: drm/nouveau/gr/nv40: put the graphics context on 16 bytes
+
+The card gets the address of a graphics context divided by 16, here and in
+RAMFC. nvkm_cgrp_ectx_get() asks for no alignment (0), and the instance memory
+of NV40 hands out the first free place from byte 0 on. The context of an NV43
+is 0x106a8 bytes, so the place right behind another context is 8 bytes off:
+the card then reads and saves everything two words shifted. The 3D state of
+the new program is never loaded, it draws with that of the X server, and a
+clear can run far beyond its buffer. With a tile region PGRAPH stops there
+(LIMIT_ZETA, PROTECTION_FAULT) and the desktop hangs.
+
+Needs a 3D program that starts while an older one is still being cleaned up.
+
+Seen on a Quad with a GeForce 6600, 31 December 2026: without this 7 hangs, after
+3 to 81 rounds of starting one program while another is killed; with it 300 of
+300 rounds good, and 60 of 60 with the older Mesa library.
+
+--- a/drivers/gpu/drm/nouveau/nvkm/engine/gr/nv40.c
++++ b/drivers/gpu/drm/nouveau/nvkm/engine/gr/nv40.c
+@@ -76,8 +76,11 @@
+ {
+ 	struct nv40_gr_chan *chan = nv40_gr_chan(object);
+ 	struct nv40_gr *gr = chan->gr;
++	/* The card gets the address >> 4 (here and in RAMFC), so the context has
++	 * to start on 16 bytes. The caller asks for 0, which means any byte.
++	 */
+ 	int ret = nvkm_gpuobj_new(gr->base.engine.subdev.device, gr->size,
+-				  align, true, parent, pgpuobj);
++				  max(align, 16), true, parent, pgpuobj);
+ 	if (ret == 0) {
+ 		chan->inst = (*pgpuobj)->addr;
+ 		nvkm_kmap(*pgpuobj);

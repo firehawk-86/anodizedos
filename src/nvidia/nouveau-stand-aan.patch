@@ -1,0 +1,24 @@
+nouveau (X driver): after a change of the screen mode the screen is on
+
+When a program or xrandr changes the mode, the X server first switches the screen off
+through dpms(off) and then sets the new mode, without dpms(on). The driver kept "off",
+so Present thought that nothing is shown: every synchronised picture came at 1 per
+second (present_fake.c), and full-screen pictures were copied instead of swapped, until
+the next login or "xset dpms force on".
+
+Measured on a GeForce 6600 in a Quad (2026-12-31), glxgears with vblank_mode=3:
+no picture in 6 s after a change, 59 per second after "xset dpms force on".
+
+--- a/src/drmmode_display.c
++++ b/src/drmmode_display.c
+@@ -419,6 +419,10 @@
+ 		return FALSE;
+ 	}
+ 
++	/* The kernel has switched the screen on.  The X server may have called
++	 * dpms(off) before this, and does not call dpms(on) after it. */
++	drmmode_crtc->dpms_mode = DPMSModeOn;
++
+ 	/* Work around some xserver stupidity */
+ 	for (i = 0; i < xf86_config->num_output; i++) {
+ 		xf86OutputPtr output = xf86_config->output[i];

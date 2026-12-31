@@ -167,6 +167,7 @@ AnodizedOS 1.1
 00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
 </OS-BADGE-ICONS>
 <BOOT-SCRIPT>
-boot &device;:&partition;,\System\Library\CoreServices\grub.elf
+load &device;:&partition;,\System\Library\CoreServices\grub.elf
+go
 </BOOT-SCRIPT>
 </CHRP-BOOT>

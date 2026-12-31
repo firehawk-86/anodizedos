@@ -1,4 +1,137 @@
-#!/bin/sh
-# the handbook in the system, in the language of the desktop; every language other than Dutch gets English
-case "${LC_ALL:-${LC_MESSAGES:-$LANG}}" in nl*) l=nl;; *) l=en;; esac
-exec firefox "file:///usr/share/anodizedos/help/$l.html"
+#!/usr/bin/python3
+"""Help: the handbook of AnodizedOS in a window of our own. It used to open in the browser, which takes a G5 far too long for one page.
+The text is help/en.md or help/nl.md: ordinary Markdown, so that the same file can be shown on the website and on GitHub. What this window knows: ## chapter, ### heading, lists, tables, ``` lines to type, **bold**, `code` and [links](address).
+A bold name of one of our own programs (APPS) opens that program."""
+import sys; sys.path.insert(0, "/usr/share/anodizedos"); import licht   # first: a quicker gi
+import gi, os, re, unicodedata
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gtk, Gdk, Gio, GLib, Pango
+L = (os.environ.get("LC_ALL") or os.environ.get("LC_MESSAGES") or os.environ.get("LANG") or "en")[:2] == "nl"; t = lambda nl, en: nl if L else en
+MAP = os.environ.get("ANODIZEDOS_HULP", "/usr/share/anodizedos/help")
+APPS = {"First Steps": "anodizedos-begin", "Eerste stappen": "anodizedos-begin", "Programs and Updates": "anodizedos-programmas", "Programma's en updates": "anodizedos-programmas", "About This Mac": "anodizedos-over", "Over deze Mac": "anodizedos-over",
+        "Graphics Card": "anodizedos-videokaart", "Videokaart": "anodizedos-videokaart", "Firewall": "anodizedos-vuurmuur", "Appearance": "anodizedos-uiterlijk", "Uiterlijk": "anodizedos-uiterlijk", "Connect to Server": "anodizedos-verbind", "Verbind met server": "anodizedos-verbind",
+        "Create Report": "anodizedos-rapport", "Rapport maken": "anodizedos-rapport", "Terminal": "xfce4-terminal", "Cathode": "cathode"}
+def app(naam):
+    try: return Gio.DesktopAppInfo.new(APPS[naam] + ".desktop")
+    except (KeyError, TypeError): return None   # not one of ours, or not installed
+kaal = lambda x: "".join(c for c in unicodedata.normalize("NFD", x.lower()) if not unicodedata.combining(c))
+anker = lambda x: re.sub(r"[^\w -]", "", x.lower()).replace(" ", "-")   # as GitHub does it
+def lees(tekst):
+    """the chapters: [title, blocks, everything in it to search in]"""
+    uit, code = [], None
+    for r in tekst.splitlines():
+        if r.startswith("```"):
+            if code is None: code = []
+            else: uit[-1][1].append(("code", "\n".join(code))); code = None
+        elif code is not None: code.append(r)
+        elif r.startswith("## "): uit.append([r[3:], [], ""])
+        elif not uit or not r.strip(): uit and uit[-1][1].append(("", ""))
+        elif r.startswith("### "): uit[-1][1].append(("kop", r[4:]))
+        elif r.startswith("|"):
+            c = [x.strip().replace("\\|", "|") for x in re.split(r"(?<!\\)\|", r)[1:-1]]; b = uit[-1][1]
+            if b and b[-1][0] == "tabel": set("".join(c)) <= set("-: ") or b[-1][1].append(c)
+            else: b.append(("tabel", [c]))
+        elif m := re.match(r"(-|\d+\.) (.*)", r): uit[-1][1].append(("punt", ("•" if m[1] == "-" else m[1], m[2])))
+        else: uit[-1][1].append(("alinea", r))
+        if uit: uit[-1][2] += " " + kaal(re.sub(r"\]\([^)]*\)|[*`\[]", "", r))
+    return uit
+def mooi(x, zoek=()):
+    """one line of Markdown as Pango markup, with the words that are looked for marked"""
+    x = GLib.markup_escape_text(x).replace("&apos;", "'").replace("&#39;", "'"); los = []
+    def bewaar(m): los.append(m[1]); return "\0%d\0" % (len(los) - 1)
+    x = re.sub(r"`([^`]+)`", bewaar, x)   # what is between ` ` stays as it is
+    x = re.sub(r"\*\*(.+?)\*\*", lambda m: '<a href="app:%s"><b>%s</b></a>' % (m[1], m[1]) if app(m[1]) else "<b>%s</b>" % m[1], x)
+    x = re.sub(r"\[(.+?)\]\((.+?)\)", r'<a href="\2">\1</a>', x)
+    x = re.sub(r"\0(\d+)\0", lambda m: "<tt>%s</tt>" % los[int(m[1])], x)
+    if zoek: x = "".join(d if d[:1] in "<&" else re.sub("|".join(map(re.escape, zoek)), lambda m: '<span background="#ffd54a" foreground="#1d1d1f">%s</span>' % m[0], d, flags=re.I) for d in re.split(r"(<[^>]*>|&\w+;)", x))
+    return x
+# the look of First Steps and Programs and Updates: frames with round corners, a bold name with softer text under it
+CSS = b""".kop{font-size:22px;font-weight:700}.titel{font-weight:600}.zacht{opacity:.7}.groep{border-radius:10px;border:1px solid alpha(currentColor,.13);background:alpha(currentColor,.035)}.groep separator{opacity:.5}
+.zij{background:alpha(currentColor,.035)}.zij list{background:none}.zij row{border-radius:7px;margin:1px 8px;padding:6px 10px}.toets{border-radius:5px;border:1px solid alpha(currentColor,.22);background:alpha(currentColor,.07);padding:1px 7px;font-weight:600}.ruit{background:currentColor;min-width:5px;min-height:5px}"""
+IC = "user-desktop input-keyboard system-software-install folder drive-harddisk video-x-generic audio-x-generic document-open-recent network-server security-high utilities-terminal dialog-warning dialog-question action-unavailable".split()   # one for every chapter, in their order
+def apple():
+    """is there a keyboard of Apple? Then ⌘ and ⌥, otherwise the keys as they are printed on a keyboard for Windows (there the Windows key does what ⌘ does: altwin:ctrl_win)"""
+    try: d = open("/proc/bus/input/devices").read().split("\n\n")
+    except OSError: return True
+    k = [x for x in d if "sysrq" in x and "kbd" in x]; return not k or any("Vendor=05ac" in x for x in k)
+def ruit():
+    """the four panes on the Windows key, in the colour of the text"""
+    g = Gtk.Grid(row_spacing=1, column_spacing=1, valign=Gtk.Align.CENTER, halign=Gtk.Align.CENTER); [g.attach(klas(Gtk.Box(), "ruit"), i % 2, i // 2, 1, 1) for i in range(4)]; return g
+def klas(w, *k): [w.get_style_context().add_class(x) for x in k]; return w
+class Venster(Gtk.ApplicationWindow):
+    def __init__(s, a, hoofdstukken):
+        super().__init__(application=a, title=t("Hulp", "Help"), icon_name="help-browser", window_position=Gtk.WindowPosition.CENTER); s.h = hoofdstukken; s.nu = None; s.win = not apple()
+        g = s.get_display(); g = (g.get_primary_monitor() or g.get_monitor(0)).get_workarea(); s.set_default_size(min(880, g.width - 40), min(640, g.height - 60))
+        p = Gtk.CssProvider(); p.load_from_data(CSS); Gtk.StyleContext.add_provider_for_screen(s.get_screen(), p, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        b = Gtk.Box(); s.add(b); li = klas(Gtk.Box(orientation=Gtk.Orientation.VERTICAL), "zij"); b.pack_start(li, False, False, 0); b.pack_start(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL), False, False, 0)
+        s.zoek = Gtk.SearchEntry(placeholder_text=t("Zoek in de hulp", "Search the help"), margin=12, width_chars=24); li.pack_start(s.zoek, False, False, 0)
+        s.lijst = Gtk.ListBox(selection_mode=Gtk.SelectionMode.BROWSE); r = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, margin_bottom=8); r.add(s.lijst); li.pack_start(r, True, True, 0)
+        for i, x in enumerate(s.h): r = Gtk.Box(spacing=10); r.pack_start(Gtk.Image.new_from_icon_name((IC[i] if i < len(IC) else "text-x-generic") + "-symbolic", Gtk.IconSize.MENU), False, False, 0); r.pack_start(Gtk.Label(label=x[0], xalign=0), True, True, 0); s.lijst.add(r)
+        s.rol = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER); b.pack_start(s.rol, True, True, 0)
+        s.lijst.set_filter_func(lambda r: s.raak(r.get_index())); s.lijst.connect("row-selected", lambda _, r: r and s.toon(r.get_index())); s.zoek.connect("search-changed", s.zoeken); s.connect("key-press-event", s.toets)
+        s.lijst.select_row(s.lijst.get_row_at_index(0)); s.lijst.get_row_at_index(0).grab_focus(); s.show_all()
+    def woorden(s): return kaal(s.zoek.get_text()).split()
+    def raak(s, i): return all(w in s.h[i][2] for w in s.woorden())
+    def zoeken(s, *_):
+        s.lijst.invalidate_filter(); g = [i for i in range(len(s.h)) if s.raak(i)]
+        if not g: s.nu = None; s.lijst.unselect_all(); s.vul([("alinea", t("Niets gevonden. Probeer een ander woord, of kijk bij [Hulp vragen](#hulp-vragen).", "Nothing found. Try another word, or see [Ask for help](#ask-for-help)."))]); return
+        i = s.nu if s.nu in g else g[0]; s.nu = None; r = s.lijst.get_row_at_index(i); s.lijst.select_row(r) if r is not s.lijst.get_selected_row() else s.toon(i)
+    def toon(s, i):
+        if i != s.nu: s.nu = i; s.vul([("titel", s.h[i][0])] + s.h[i][1])
+    def mooi(s, x, z): return mooi(x if not s.win or "Windows" in x else x.replace("⌘", "⊞").replace("⌥", "Alt").replace("⇧", "Shift").replace("F13", "Print Screen"), z)   # a line about both keyboards stays as it is
+    def label(s, x, **w): l = Gtk.Label(xalign=0, yalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR, **w); l.set_markup(x); l.connect("activate-link", s.link); return l
+    def vul(s, blokken):
+        """a chapter: its name, loose text, and frames. In a frame: the items of a list, the rows of a table, or a ### name with what belongs to it"""
+        z = s.woorden(); v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=24); g = None; vorig = ""; hok = None
+        def rij(w, nieuw):   # one line in a frame, with a thin line above it when it is not the first
+            nonlocal g
+            if nieuw: g = klas(Gtk.Box(orientation=Gtk.Orientation.VERTICAL), "groep"); v.pack_start(g, False, False, 0)
+            else: g.pack_start(Gtk.Separator(margin_start=14), False, False, 0)
+            w.set_property("margin", 10); w.set_margin_start(14); w.set_margin_end(14); g.pack_start(w, False, False, 0)
+        for k, x in blokken:
+            if not k: continue
+            if k == "titel":
+                r = Gtk.Box(spacing=12); r.pack_start(klas(s.label(s.mooi(x, z)), "kop"), True, True, 0); v.pack_start(r, False, False, 0)
+                if s.nu is not None and IC[s.nu:s.nu + 1] == ["input-keyboard"]: r.pack_end(s.kiezer(), False, False, 0)
+            elif k == "kop": hok = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2); hok.pack_start(klas(s.label(s.mooi(x, z)), "titel"), False, False, 0); rij(hok, vorig not in ("kop", "hok"))
+            elif k == "punt": rij(s.label(s.mooi(x[1] if x[0] == "•" else x[0] + "  " + x[1], z)), vorig != "punt")
+            elif k == "tabel":
+                m = Gtk.SizeGroup(mode=Gtk.SizeGroupMode.HORIZONTAL)
+                for n, (c, d) in enumerate(x[1:]):
+                    r = Gtk.Box(spacing=20); l = s.toetsen(c) if re.match(r"[⌘⌥]|F\d", c) else s.label(s.mooi(c, z), selectable=True); m.add_widget(l); r.pack_start(l, False, False, 0); e = klas(s.label(s.mooi(d, z)), "zacht"); e.set_valign(Gtk.Align.CENTER if re.match(r"[⌘⌥]|F\d", c) else Gtk.Align.START); r.pack_start(e, True, True, 0)
+                    if hok: r.set_margin_top(8 if n == 0 else 4); hok.pack_start(r, False, False, 0)
+                    else: rij(r, not n)
+            elif k == "code": rij(s.label("<tt>%s</tt>" % GLib.markup_escape_text(x), selectable=True), True); hok = None
+            elif hok: hok.pack_start(klas(s.label(s.mooi(x, z)), "zacht"), False, False, 0)
+            else: v.pack_start(s.label(s.mooi(x, z)), False, False, 0)
+            vorig = "hok" if hok else k
+        if o := s.rol.get_child(): o.destroy()
+        s.rol.add(v); s.rol.get_vadjustment().set_value(0); v.show_all()
+    def toetsen(s, x):
+        b = Gtk.Box(spacing=4, valign=Gtk.Align.CENTER)
+        for k in x.split():
+            k = {"⌘": "", "⌥": "Alt", "⇧": "Shift", "F13": "PrtSc"}.get(k, k) if s.win else k; h = klas(Gtk.Box(), "toets"); h.pack_start(Gtk.Label(label=k) if k else ruit(), True, True, 0); b.pack_start(h, False, False, 0)
+        return b
+    def kiezer(s):
+        """Apple or Windows, as Light and Dark in First Steps"""
+        b = klas(Gtk.Box(valign=Gtk.Align.CENTER), "linked"); eerst = None
+        for naam, win in (("Apple", False), ("Windows", True)):
+            k = Gtk.RadioButton.new_from_widget(eerst); k.set_mode(False); eerst = eerst or k; h = Gtk.Box(spacing=7); h.pack_start(ruit() if win else Gtk.Label(label="⌘"), False, False, 0); h.pack_start(Gtk.Label(label=naam), False, False, 0); k.add(h); b.pack_start(k, False, False, 0)
+            k.set_active(s.win == win); k.connect("toggled", lambda k, win: k.get_active() and s.wissel(win), win)
+        return b
+    def wissel(s, win): s.win = win; i = s.nu; s.nu = None; GLib.idle_add(s.toon, i)   # after the click is done: the button itself is drawn anew
+    def link(s, _, u):
+        if u.startswith("#"):
+            i = next((i for i, x in enumerate(s.h) if anker(x[0]) == u[1:]), 0); s.zoek.set_text(""); s.lijst.invalidate_filter(); s.lijst.select_row(s.lijst.get_row_at_index(i)); return True
+        if not u.startswith("app:"): return False   # GTK opens the address
+        try: app(u[4:]).launch([], s.get_display().get_app_launch_context())
+        except (GLib.Error, AttributeError) as e: print("anodizedos-hulp:", u, e, file=sys.stderr)
+        return True
+    def toets(s, _, e):
+        if e.keyval == Gdk.KEY_Escape: s.zoek.set_text("") if s.zoek.get_text() else s.destroy(); return True
+        if e.state & Gdk.ModifierType.CONTROL_MASK and e.keyval in (Gdk.KEY_f, Gdk.KEY_F): s.zoek.grab_focus(); return True
+        return not s.zoek.has_focus() and not isinstance(s.get_focus(), Gtk.Label) and s.zoek.handle_event(e)   # just start typing
+def begin(a):
+    if a.get_windows(): a.get_windows()[0].present(); return
+    Venster(a, lees(open(f"{MAP}/{'nl' if L else 'en'}.md", encoding="utf-8").read())).present()
+if __name__ == "__main__": a = Gtk.Application(application_id="org.anodizedos.Help"); a.connect("activate", begin); sys.exit(a.run([]))

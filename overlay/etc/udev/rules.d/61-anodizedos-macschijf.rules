@@ -1,0 +1,7 @@
+# A disc made for the Mac alone (games, system discs of the time) begins with a table of parts and has no file system at its start. The kernel makes no partitions
+# on a disc drive, so nothing says what is on such a disc: no icon, and "mount" gives up. macschijf.py looks inside the Mac part and says it in the words of blkid.
+# (Not with IMPORT{builtin}="blkid --offset=...": udev runs that one once for each event, and 60-persistent-storage.rules has done so already.)
+ACTION!="remove", KERNEL=="sr[0-9]*", ENV{ID_FS_TYPE}=="", ENV{ID_PART_TABLE_TYPE}=="mac", IMPORT{program}="/usr/share/anodizedos/macschijf.py $devnode"
+# Never write on a disc with a Mac file system: Linux can write on a DVD+RW as if it were a disk, and only opening it already changes its first block (seen on a real G5, 2026-12-31)
+KERNEL=="sr[0-9]*", ENV{ID_FS_TYPE}=="hfsplus", ENV{UDISKS_MOUNT_OPTIONS_HFSPLUS_DEFAULTS}!="?*", ENV{UDISKS_MOUNT_OPTIONS_HFSPLUS_DEFAULTS}="ro"
+KERNEL=="sr[0-9]*", ENV{ID_FS_TYPE}=="hfs", ENV{UDISKS_MOUNT_OPTIONS_HFS_DEFAULTS}!="?*", ENV{UDISKS_MOUNT_OPTIONS_HFS_DEFAULTS}="ro"

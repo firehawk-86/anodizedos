@@ -1,0 +1,23 @@
+nouveau (X driver): do not read the monitor again for every question about it
+
+After a change of the screen mode every program on the desktop asks X for the name of
+the monitor. The driver read the monitor itself (EDID) for each question about a
+property, on both connectors, and the X server does nothing else in that time. On a
+GeForce 6600 in a Quad: 94 times 0.068 s after one change, the whole desktop stood
+still for 6 seconds (2026-12-31). The values that the kernel keeps are the right ones;
+looking for screens that were plugged in or out goes another way and is not changed.
+The drivers for Radeon cards and the modesetting driver read nothing here either.
+
+--- a/src/drmmode_display.c
++++ b/src/drmmode_display.c
+@@ -1094,8 +1094,9 @@
+ 
+ 	if (output->scrn->vtSema) {
+ 		drmModeFreeConnector(drmmode_output->mode_output);
++		/* only the values: do not read the monitor again */
+ 		drmmode_output->mode_output =
+-			drmModeGetConnector(drmmode->fd, drmmode_output->output_id);
++			drmModeGetConnectorCurrent(drmmode->fd, drmmode_output->output_id);
+ 	}
+ 
+ 	if (!drmmode_output->mode_output)

@@ -13,5 +13,5 @@ if [ ! -d "$D" ]; then
 fi
 cp "$D/.config" "$H/config.oud"
 nice -n 12 podman run --rm --cpus ${CPU:-7} --name pwr-kernelbij -v $PWD:/work localhost/poweros-build bash -c "set -e; export ARCH=powerpc CROSS_COMPILE=powerpc64-linux-gnu- KBUILD_BUILD_USER=anodizedos KBUILD_BUILD_HOST=anodizedos LOCALVERSION= DEB_BUILD_PROFILES=pkg.linux-upstream.nokernelheaders; cd /work/$D
-scripts/config --set-str LOCALVERSION -$NAAM; make -s olddefconfig; echo 'settings that differ:'; diff /work/$H/config.oud .config || :; make -j${CPU:-7} bindeb-pkg KDEB_PKGVERSION=$N-1anodizedos${REV} KDEB_COMPRESS=zstd DPKG_FLAGS=-d; mv -f /work/build/linux-image-$N-${NAAM}_$N-1anodizedos${REV}_ppc64.deb /work/build/kernel-vlot/; rm -f /work/build/linux-libc-dev_$N-*.deb /work/build/linux-upstream_$N-*"
+scripts/config --set-str LOCALVERSION -$NAAM; make -s olddefconfig; echo 'settings that differ:'; diff /work/$H/config.oud .config || :; make -j${CPU:-7} bindeb-pkg KDEB_PKGVERSION=$N-1anodizedos${REV} KDEB_COMPRESS=zstd DPKG_FLAGS=-d; bash /work/src/kernel-kaal.sh /work/build/linux-image-$N-${NAAM}_$N-1anodizedos${REV}_ppc64.deb; mv -f /work/build/linux-image-$N-${NAAM}_$N-1anodizedos${REV}_ppc64.deb /work/build/kernel-vlot/; rm -f /work/build/linux-libc-dev_$N-*.deb /work/build/linux-upstream_$N-*"
 ls -la build/kernel-vlot/linux-image-$N-*

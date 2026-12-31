@@ -1,0 +1,118 @@
+nouveau (X driver): always answer when Present wants the normal picture back
+
+When a full-screen picture ends (a game, the screensaver, the window manager itself),
+the X server asks the driver to go back to the screen pixmap and waits for the answer
+before it swaps anything again. The driver did that with a page flip only. When no
+screen can flip at that moment, because it is off during a change of mode, there was no
+flip and no answer: from then on every full-screen picture waited for ever. The window
+manager stood still after one picture, so the desktop stayed black, cut in two or on
+the last picture of the screensaver, until X was started again.
+
+Now the screen pixmap is set directly in that case, and the answer always comes, as in
+the modesetting driver of the X server. Seen on a GeForce 6600 in a Quad (2026-12-31).
+
+A screen that is off to save energy cannot get the screen pixmap at that moment, and the
+kernel switches a CRTC off for good when the framebuffer it shows is removed. So the
+driver remembers it (need_modeset, as the modesetting driver does) and sets the mode
+again when the screen is switched on.
+
+--- a/src/drmmode_display.c
++++ b/src/drmmode_display.c
+@@ -65,6 +65,7 @@
+     Bool cursor_visible;
+     int scanout_pixmap_x;
+     int dpms_mode;
++    Bool need_modeset; /* its framebuffer went while it was off */
+ } drmmode_crtc_private_rec, *drmmode_crtc_private_ptr;
+ 
+ typedef struct {
+@@ -329,6 +330,13 @@
+ {
+ 	drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
+ 	drmmode_crtc->dpms_mode = mode;
++
++	/* drmmode_show_screen() took the framebuffer away while the screen was
++	 * off, and the kernel switches the CRTC off with it: the DPMS property
++	 * alone does not bring the picture back. */
++	if (mode == DPMSModeOn && drmmode_crtc->need_modeset && crtc->enabled)
++		crtc->funcs->set_mode_major(crtc, &crtc->mode, crtc->rotation,
++					    crtc->x, crtc->y);
+ }
+ 
+ void
+@@ -422,6 +430,7 @@
+ 	/* The kernel has switched the screen on.  The X server may have called
+ 	 * dpms(off) before this, and does not call dpms(on) after it. */
+ 	drmmode_crtc->dpms_mode = DPMSModeOn;
++	drmmode_crtc->need_modeset = FALSE;
+ 
+ 	/* Work around some xserver stupidity */
+ 	for (i = 0; i < xf86_config->num_output; i++) {
+@@ -1391,6 +1400,38 @@
+ 	return 1;
+ }
+ 
++/* Let every CRTC that is on show the screen pixmap again, without a page flip.  A
++ * CRTC that is off gets it with its next mode. */
++void
++drmmode_show_screen(ScrnInfoPtr scrn)
++{
++	xf86CrtcConfigPtr config = XF86_CRTC_CONFIG_PTR(scrn);
++	drmmode_ptr drmmode = drmmode_from_scrn(scrn);
++	uint32_t old = drmmode->fb_id;
++	int i;
++
++	/* the framebuffer of the last flip; drmmode_set_mode_major() makes a
++	 * new one for the screen pixmap */
++	drmmode->fb_id = 0;
++
++	for (i = 0; i < config->num_crtc; i++) {
++		xf86CrtcPtr crtc = config->crtc[i];
++
++		if (xf86_crtc_on(crtc))
++			drmmode_set_mode_major(crtc, &crtc->mode,
++					       crtc->rotation, crtc->x, crtc->y);
++		else if (crtc->enabled) {
++			drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
++
++			/* off to save energy: see drmmode_crtc_dpms() */
++			drmmode_crtc->need_modeset = TRUE;
++		}
++	}
++
++	if (old)
++		drmModeRmFB(drmmode->fd, old);
++}
++
+ static Bool
+ drmmode_xf86crtc_resize(ScrnInfoPtr scrn, int width, int height)
+ {
+--- a/src/nouveau_present.c
++++ b/src/nouveau_present.c
+@@ -261,7 +261,15 @@
+ {
+ 	PixmapPtr pixmap = screen->GetScreenPixmap(screen);
+ 	ScrnInfoPtr scrn = xf86ScreenToScrn(screen);
+-	nouveau_present_flip_exec(scrn, event_id, 0, 0, pixmap, TRUE);
++
++	if (nouveau_present_flip_exec(scrn, event_id, 0, 0, pixmap, TRUE))
++		return;
++
++	/* No swap was possible, the screen is off for a change of mode for
++	 * example.  Present waits for the answer to this event before it swaps
++	 * anything again, so it must always come. */
++	drmmode_show_screen(scrn);
++	present_event_notify(event_id, 0, 0);
+ }
+ 
+ void
+--- a/src/nv_proto.h
++++ b/src/nv_proto.h
+@@ -16,6 +16,7 @@
+ Bool xf86_crtc_on(xf86CrtcPtr crtc);
+ int  drmmode_head(xf86CrtcPtr crtc);
+ void drmmode_swap(ScrnInfoPtr, uint32_t, uint32_t *);
++void drmmode_show_screen(ScrnInfoPtr);
+ 
+ void *drmmode_event_queue(ScrnInfoPtr, uint64_t name, unsigned size,
+ 			  void (*)(void *, uint64_t, uint64_t, uint32_t),

@@ -1,0 +1,20 @@
+nv30: allow Mesa's second thread (glthread)
+
+The application thread may then map new upload buffers while the driver thread
+is at work. What it touches is ready for that: a transfer is made with malloc,
+nouveau_mm and BO_MAP have locks, reference counts are atomic.
+This only makes it possible. It is used where mesa_glthread asks for it.
+OpenArena 640x400, GeForce 6600, two processors at 1.25 GHz: 43 -> 77 frames.
+
+--- a/src/gallium/drivers/nouveau/nv30/nv30_screen.c
++++ b/src/gallium/drivers/nouveau/nv30/nv30_screen.c
+@@ -127,6 +127,9 @@ nv30_init_screen_caps(struct nv30_screen
+    caps->buffer_map_persistent_coherent = true;
+    caps->clear_scissored = true;
+    caps->allow_mapped_buffers_during_execution = true;
++   /* glthread may map its own upload buffers: a transfer comes from malloc,
++    * nouveau_mm and BO_MAP have locks and reference counts are atomic. */
++   caps->map_unsynchronized_thread_safe = true;
+    caps->query_memory_info = true;
+    caps->polygon_stipple = true;
+    caps->vertex_input_alignment = PIPE_VERTEX_INPUT_ALIGNMENT_4BYTE;

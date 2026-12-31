@@ -1,0 +1,62 @@
+Subject: drm/nouveau: offer smaller sizes on digital monitors before G80
+
+Many flat monitors list only their own size (an Apple Cinema Display 23": 1920x1200
+and nothing else). A full-screen game that asks for 1024x768 then gets a window of
+1920x1200 and plays in a corner of it. The driver already offers smaller sizes, made
+by the card itself, on the panel of a laptop; the scaler is in the same place for a
+DVI monitor. So offer them there too, and let the card enlarge the picture in the
+right proportion (the property "scaling mode" still changes that). A size that the
+monitor offers itself at another rate goes out unchanged.
+
+Seen on a GeForce 6600 in a Quad with that monitor, 31 December 2026, with the mode
+and the property set by hand (xrandr): OpenArena at 1024x768 fills the height of the
+screen, with black borders left and right.
+
+Tested as a build on 31 December 2026: the monitor offers nine sizes from 800x600 to
+1920x1080, and OpenArena at 1024x768 fills the height of the screen by itself. 640x480
+is not among them yet.
+
+diff -ru a/drivers/gpu/drm/nouveau/dispnv04/dfp.c b/drivers/gpu/drm/nouveau/dispnv04/dfp.c
+--- a/drivers/gpu/drm/nouveau/dispnv04/dfp.c	2026-12-31 15:54:18.763299637 +0100
++++ b/drivers/gpu/drm/nouveau/dispnv04/dfp.c	2026-12-31 15:54:18.772053945 +0100
+@@ -190,7 +190,11 @@
+ 	if (!nv_connector->native_mode ||
+ 	    nv_connector->scaling_mode == DRM_MODE_SCALE_NONE ||
+ 	    mode->hdisplay > nv_connector->native_mode->hdisplay ||
+-	    mode->vdisplay > nv_connector->native_mode->vdisplay) {
++	    mode->vdisplay > nv_connector->native_mode->vdisplay ||
++	    /* a monitor may offer its own size at more than one rate */
++	    (nv_encoder->dcb->type == DCB_OUTPUT_TMDS &&
++	     mode->hdisplay == nv_connector->native_mode->hdisplay &&
++	     mode->vdisplay == nv_connector->native_mode->vdisplay)) {
+ 		nv_encoder->mode = *adjusted_mode;
+ 
+ 	} else {
+diff -ru a/drivers/gpu/drm/nouveau/nouveau_connector.c b/drivers/gpu/drm/nouveau/nouveau_connector.c
+--- a/drivers/gpu/drm/nouveau/nouveau_connector.c	2026-12-31 15:54:18.762650724 +0100
++++ b/drivers/gpu/drm/nouveau/nouveau_connector.c	2026-12-31 15:54:18.771987956 +0100
+@@ -1024,7 +1024,9 @@
+ 
+ 	if (nv_connector->type == DCB_CONNECTOR_LVDS ||
+ 	    nv_connector->type == DCB_CONNECTOR_LVDS_SPWG ||
+-	    nv_connector->type == DCB_CONNECTOR_eDP)
++	    nv_connector->type == DCB_CONNECTOR_eDP ||
++	    (nv_encoder->dcb->type == DCB_OUTPUT_TMDS &&
++	     nouveau_display(dev)->disp.object.oclass < NV50_DISP))
+ 		ret += nouveau_connector_scaler_modes_add(connector);
+ 
+ 	return ret;
+@@ -1466,7 +1468,12 @@
+ 		nv_connector->scaling_mode = DRM_MODE_SCALE_NONE;
+ 		break;
+ 	default:
+-		nv_connector->scaling_mode = DRM_MODE_SCALE_NONE;
++		/* Before G80 smaller modes are offered on every digital screen, see
++		 * nouveau_connector_get_modes(); the card enlarges them. */
++		if (disp->disp.object.oclass < NV50_DISP)
++			nv_connector->scaling_mode = DRM_MODE_SCALE_ASPECT;
++		else
++			nv_connector->scaling_mode = DRM_MODE_SCALE_NONE;
+ 		break;
+ 	}
+ 

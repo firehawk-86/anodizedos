@@ -38,7 +38,7 @@ All of them have the same 64-bit processor family, and the kernel has the driver
 | Radeon X800 XT | AGP models | radeon | the driver knows Apple's card by name. 3D should work, not tested |
 | Radeon X850 XT | sold separately | radeon | as the 9800: chip supported, not tested |
 | Radeon 9600 in the iMac G5 (2005), X600 in the iMac with iSight | built in | radeon | the iMac with iSight is known by name, the other is not. Not tested |
-| GeForce 6600 LE, 6600 | Late 2005 | nouveau | **6600 LE tested, 3D works** (NV43, OpenGL 2.1), with repairs of our own. Slower than the X1900. Another owner reports 1 picture a second or less in the Doom 3 demo; that is being looked into. The 6600 works too, seen in a Quad |
+| GeForce 6600 LE, 6600 | Late 2005 | nouveau | **6600 LE tested, 3D works** (NV43, OpenGL 2.1), with repairs of our own. Slower than the X1900. Another owner reports 1 picture a second or less in the Doom 3 demo; that is being looked into. The 6600 is tested in a Quad at half speed: with 1.1.32 OpenArena runs at about 58 pictures a second at 1024x768, Doom 3 at 15 to 20 |
 | GeForce 7800 GT, Quadro FX 4500 | Late 2005 | nouveau | same driver family as the 6600. **The FX 4500 works in another owner's Quad:** desktop, browser and YouTube, though films on the full screen stutter; nothing heard about 3D games yet. Wrong 3D pictures have been reported by others |
 | GeForce 6800 GT / Ultra DDL | AGP models | nouveau | same driver family. Not tested |
 | GeForce FX 5200 Ultra | AGP models, iMac G5 | nouveau | an old chip with little memory (64 MB): expect a plain desktop, no more. Not tested |
@@ -46,4 +46,4 @@ All of them have the same 64-bit processor family, and the kernel has the driver
 
 **Two different connectors on the card?** Many cards of the AGP models have one DVI and one ADC, the connector of Apple's own displays of that time. Use DVI: others got no picture from ADC under Linux on these Macs. Not tested by us.
 
-If a card does not work, choose **Safe graphics, if the screen stays black** in the start menu: the plain screen that the Mac's own firmware leaves. Once AnodizedOS is on a disk, the next start after a failed one does this by itself; the stick and the DVD cannot remember it.
+If a card does not work, choose **Safe graphics, if the screen stays black** in the start menu (hold the down arrow after the start sound): the plain screen that the Mac's own firmware leaves. Once AnodizedOS is on a disk, the next start after a failed one does this by itself; the stick and the DVD cannot remember it.

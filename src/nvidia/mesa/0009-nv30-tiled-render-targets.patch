@@ -1,0 +1,91 @@
+nv30: large render targets in tiles (NV40 class)
+
+The kernel has the tile regions, Mesa never asked for one. GeForce 6600: fill rate
+514 -> 931, with depth 308 -> 679 million points a second. No depth compression.
+
+--- a/src/gallium/winsys/nouveau/drm/nouveau.h	2026-12-30 20:22:16.972237804 +0100
++++ b/src/gallium/winsys/nouveau/drm/nouveau.h	2026-12-30 20:22:16.988026919 +0100
+@@ -62,6 +62,10 @@
+ 
+ union nouveau_bo_config {
+    struct {
++      uint32_t surf_flags;
++      uint32_t surf_pitch;
++   } nv04;
++   struct {
+       uint32_t memtype;
+       uint32_t tile_mode;
+    } nv50;
+--- a/src/gallium/winsys/nouveau/drm/nouveau.c	2026-12-30 20:22:16.973577821 +0100
++++ b/src/gallium/winsys/nouveau/drm/nouveau.c	2026-12-30 20:22:16.988134768 +0100
+@@ -599,8 +599,8 @@
+                    (info->tile_flags & 0x30000) >> 9;
+       bo->config.nv50.tile_mode = info->tile_mode << 4;
+    } else {
+-      //bo->config.nv04.surf_flags = info->tile_flags & 7;
+-      //bo->config.nv04.surf_pitch = info->tile_mode;
++      bo->config.nv04.surf_flags = info->tile_flags & 7;
++      bo->config.nv04.surf_pitch = info->tile_mode;
+    }
+ }
+ 
+@@ -715,6 +715,9 @@
+          info->tile_flags = (config->nv50.memtype & 0x07f) << 8 |
+                             (config->nv50.memtype & 0x180) << 9;
+          info->tile_mode  = config->nv50.tile_mode >> 4;
++      } else {
++         info->tile_flags = config->nv04.surf_flags & 7;
++         info->tile_mode  = config->nv04.surf_pitch;
+       }
+    }
+ 
+--- a/src/gallium/drivers/nouveau/nv30/nv30_miptree.c	2026-12-30 20:22:16.974948448 +0100
++++ b/src/gallium/drivers/nouveau/nv30/nv30_miptree.c	2026-12-30 20:22:16.988203337 +0100
+@@ -441,6 +441,17 @@
+    d = (pt->target == PIPE_TEXTURE_3D) ? pt->depth0 : 1;
+    blocksz = util_format_get_blocksize(pt->format);
+ 
++   /* Large render targets go in a tile region of the memory controller: about
++    * twice the fill rate. There are only 12 regions, so small ones stay linear;
++    * without a free region the kernel leaves the buffer linear as well.
++    */
++   bool tile = nv30_screen(pscreen)->eng3d->oclass >= NV40_3D_CLASS &&
++               pt->last_level == 0 && (blocksz == 2 || blocksz == 4) &&
++               w * h >= 512 * 384 &&
++               (pt->target == PIPE_TEXTURE_2D || pt->target == PIPE_TEXTURE_RECT) &&
++               (pt->bind & (PIPE_BIND_SCANOUT | PIPE_BIND_RENDER_TARGET |
++                            PIPE_BIND_DEPTH_STENCIL));
++
+    if ((pt->target == PIPE_TEXTURE_RECT) ||
+        (pt->bind & PIPE_BIND_SCANOUT) ||
+        !util_is_power_of_two_or_zero(pt->width0) ||
+@@ -449,7 +460,7 @@
+        mt->ms_mode) {
+       mt->uniform_pitch = util_format_get_nblocksx(pt->format, w) * blocksz;
+       mt->uniform_pitch = align(mt->uniform_pitch, 64);
+-      if (pt->bind & PIPE_BIND_SCANOUT) {
++      if ((pt->bind & PIPE_BIND_SCANOUT) || tile) {
+          struct nv30_screen *screen = nv30_screen(pscreen);
+          int pitch_align = MAX2(
+                screen->eng3d->oclass >= NV40_3D_CLASS ? 1024 : 256,
+@@ -494,7 +505,19 @@
+       size = mt->layer_size * 6;
+    }
+ 
+-   ret = nouveau_bo_new(dev, NOUVEAU_BO_VRAM, 256, size, NULL, &mt->base.bo);
++   union nouveau_bo_config cfg = {};
++   tile = tile && mt->uniform_pitch && !mt->swizzled;
++   if (tile) {
++      cfg.nv04.surf_pitch = mt->uniform_pitch;
++      if (util_format_is_depth_or_stencil(pt->format))
++         /* ZETA without 32BPP: with it the kernel turns on depth compression,
++          * and an NV43 then draws garbage without reporting any error.
++          */
++         cfg.nv04.surf_flags = 4;
++      else
++         cfg.nv04.surf_flags = blocksz == 4 ? 2 : 1;
++   }
++   ret = nouveau_bo_new(dev, NOUVEAU_BO_VRAM, 256, size, tile ? &cfg : NULL, &mt->base.bo);
+    if (ret) {
+       FREE(mt);
+       return NULL;

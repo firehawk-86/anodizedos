@@ -14,7 +14,7 @@ N = {  # file: (English, Dutch[, icon])
     "org.xfce.ristretto": ("Pictures", "Foto's"), "org.gnome.FileRoller": ("Archives", "Archieven"), "xfburn": ("Burn Discs", "Schijfjes branden"), "backintime-qt": ("Backups", "Reservekopieën"), "org.xfce.mousepad": ("Text Editor", "Teksteditor"),
     "libreoffice-writer": ("Writer", "Writer"), "libreoffice-calc": ("Calc", "Calc"), "libreoffice-draw": ("Draw", "Draw"), "libreoffice-impress": ("Impress", "Impress"),   # the full names were cut off alike in the grid
     "gimp": ("GIMP", "GIMP"), "mpv": ("mpv", "mpv"), "vlc": ("VLC", "VLC"), "system-config-printer": ("Printers", "Printers")}
-HIDE = ("mc", "mcedit", "synaptic", "backintime-qt-root")   # Synaptic: our own window Programs and Updates took its place; terminal tools without a use in the grid; still there as a command. htop stays: the owner's wish
+HIDE = ("mc", "mcedit", "synaptic", "backintime-qt-root", "blueman-adapters", "xfce4-color-settings")   # Synaptic: our own window Programs and Updates took its place; terminal tools without a use in the grid; still there as a command. htop stays: the owner's wish. Bluetooth Adapters does nothing at all without Bluetooth, and the Bluetooth window has a way to it (found by tests/klik-venster.sh). Colour Profiles needs colord, which we leave out (tests/aanbevolen.weg): the window never shows a device
 os.makedirs(DST, exist_ok=True); n = 0; miss = []
 for f, v in [*N.items(), *((h, None) for h in HIDE)]:
     p = f"{SRC}/{f}.desktop"

@@ -136,6 +136,13 @@ def vullen(a, sq, b, s, r, pw):
     for f in glob.glob(T + "/etc/ssh/ssh_host_*"): os.remove(f)
     w("/etc/machine-id", ""); w("/etc/anodizedos-disk", "image\n" if a.image else "installed\n")
     for m in ("proc", "sys", "dev", "run"): sh("mount", "--rbind", "/" + m, f"{T}/{m}"); sh("mount", "--make-rslave", f"{T}/{m}")
+    # A disk inside the Mac is read quickly by the boot loader, and there the unpacking of the start file counts: xz keeps the kernel of a G5 waiting for 2 s at every start, zstd a few tenths.
+    # The copied file is packed again while the disk writes and the answers come; a stick, a USB or FireWire disk and an image for somebody else keep xz, the firmware reads those at a crawl.
+    kern = [f[len(T + "/boot/vmlinux-"):] for f in glob.glob(T + "/boot/vmlinux-*")]
+    maak = bool(extra) or not kern or not all(os.path.exists(f"{T}/boot/initrd.img-{k}") and os.path.getsize(f"{T}/boot/initrd.img-{k}") > 1 << 20 for k in kern)
+    try: zstd = not a.image and sh("anodizedos-initrd-pak", "zet", T, a.disk, check=False, out=True).strip() == "zstd"
+    except OSError: zstd = False
+    herpak = subprocess.Popen(["nice", "anodizedos-initrd-pak", "zstd", *sorted(glob.glob(T + "/boot/initrd.img-*"))]) if zstd and not maak else None
     c = lambda *x, **k: sh("chroot", T, *x, **k)
     c("ssh-keygen", "-A"); c("sh", "-c", "make-ssl-cert generate-default-snakeoil --force-overwrite && mkdir -p /var/lib/anodizedos && : > /var/lib/anodizedos/snakeoil.eigen", check=False)   # keys of its own for every computer
     c("rm", "-rf", "/home/power"); c("userdel", "power", check=False)
@@ -158,10 +165,10 @@ def vullen(a, sq, b, s, r, pw):
     a.autologin and w("/etc/lightdm/lightdm.conf.d/60-autologin.conf", f"[Seat:*]\nautologin-user={a.user}\nautologin-user-timeout=0\n")
     a.ssh or c("systemctl", "disable", "ssh.service", "ssh.socket", check=False)
     # the start file (initramfs) that came with the system fits every computer and holds nothing of this one; making it again took a G5 almost a minute. Only after improvements that were put on the stick later.
-    kern = [f[len(T + "/boot/vmlinux-"):] for f in glob.glob(T + "/boot/vmlinux-*")]
-    if extra or not kern or not all(os.path.exists(f"{T}/boot/initrd.img-{k}") and os.path.getsize(f"{T}/boot/initrd.img-{k}") > 1 << 20 for k in kern): step(76, "Opstartbestanden maken"); c("update-initramfs", "-u", "-k", "all")
+    if maak: step(76, "Opstartbestanden maken"); c("update-initramfs", "-u", "-k", "all")
     if not a.image: nvram(a.disk, b)
     # what still waits in memory: with progress, because this is a third of the work when the answers came quickly
+    if herpak and herpak.wait(): print("let op: the start file stays packed with xz", flush=True)   # not fatal: the file that was copied starts the Mac as well
     mis = schrijf.wait(); p = subprocess.Popen(["sync", "-f", T]); v0 = max(vuil(), 1)
     while p.poll() is None: step(78 + int(18 * max(0, min(1, 1 - vuil() / v0))), "Alles naar de schijf schrijven"); time.sleep(.4)
     if mis or p.returncode: stop("schrijven naar de schijf mislukt")   # sync reports what the disk refused; unsquashfs only filled the memory

@@ -1,0 +1,12 @@
+# macdeel.sh NAME DISC: DISC in the drive from the start, the desktop before and after our rule for Mac-only discs
+cd ~/Work/poweros; V=~/Work/poweros-v32; export VU=$(cut -d: -f1 tests/testaccount) VM=pwr-$1; W=$(cut -d: -f2- tests/testaccount); N=pwr-$1; r() { printf '%s\n' "$W" | timeout 40 tests/vssh "sudo -S -p '' $1"; }
+podman run --rm -v $PWD:/work localhost/poweros-build qemu-img create -q -f qcow2 -b /work/tests/run/doel31.qcow2 -F qcow2 /work/tests/run/laag-$N.qcow2
+podman run -d --rm --name $N -e MON=mon-$N -e RES=1280x800 -v $PWD:/work localhost/poweros-build bash /work/tests/vm.sh -drive file=/work/tests/run/laag-$N.qcow2,format=qcow2,if=ide,index=0 -drive id=cd,if=ide,index=2,media=cdrom,format=raw,file=/work/tests/run/dvd/$2.iso -boot c >/dev/null
+[ -n "$ALLEEN" ] || true; for i in $(seq 90); do timeout 6 tests/vssh 'systemctl is-active lightdm >/dev/null' 2>/dev/null && break; sleep 3; done; sleep 8; bash tests/typ.sh $N password ret; for i in $(seq 30); do timeout 6 tests/vssh 'pgrep -x plank >/dev/null' 2>/dev/null && break; sleep 3; done; sleep 10
+cat > /tmp/kijk-$1.sh <<'K'
+udevadm info -q property /dev/sr0 | grep -E "^ID_(FS_TYPE|FS_LABEL|PART_TABLE_TYPE|CDROM_MEDIA)=|MACDEEL" | xargs; runuser -u $(id -nu 1000) -- env LC_ALL=C.UTF-8 XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus sh -c 'echo "desktop: $(gio mount -l | grep -E "^ *(Volume|Mount)\(" | xargs -d"\n")"'
+LC_ALL=C; mount /dev/sr0 /mnt 2>&1 | head -2; findmnt -no FSTYPE,OPTIONS /mnt | cut -c1-90; umount /mnt 2>/dev/null; udisksctl mount -b /dev/sr0 2>&1 | cut -c1-150; T=$(findmnt -no TARGET /dev/sr0); [ -z "$T" ] || { ls "$T" | xargs; cat "$T/leesmij.txt"; md5sum "$T/Map/groot.bin" | cut -c1-12; udisksctl unmount -b /dev/sr0; }; dmesg | grep -iE "hfs|sr0.*(err|fail)" | tail -4
+K
+tests/vssh 'cat > /tmp/kijk.sh' < /tmp/kijk-$1.sh; echo "=== $2, 1.1.31 as it is"; r 'sh /tmp/kijk.sh'
+tests/vssh 'cat > /tmp/r.rules' < $V/overlay/etc/udev/rules.d/61-anodizedos-macschijf.rules; tests/vssh 'cat > /tmp/m.py' < $V/overlay/usr/share/anodizedos/macschijf.py
+r 'sh -c "install -m755 /tmp/m.py /usr/share/anodizedos/macschijf.py; install -m644 /tmp/r.rules /etc/udev/rules.d/61-anodizedos-macschijf.rules; udevadm control --reload; udevadm trigger --action=change /dev/sr0; udevadm settle"'; sleep 4; echo "=== $2, with the rule"; r 'sh /tmp/kijk.sh'; echo "$N DONE $(date +%T)"

@@ -1,0 +1,95 @@
+dri3: a new back buffer starts black
+
+nouveau gives out video memory as the last user left it. A game that draws
+1024x768 on a screen that only has 1920x1200 shows that memory around its
+picture. The card fills a new buffer now, before anything is copied into it.
+
+--- a/src/gallium/frontends/dri/dri2.c
++++ b/src/gallium/frontends/dri/dri2.c
+@@ -35,6 +35,7 @@
+ #include "util/disk_cache.h"
+ #include "util/u_memory.h"
+ #include "util/u_inlines.h"
++#include "util/u_surface.h"
+ #include "util/format/u_format.h"
+ #include "util/u_debug.h"
+ #include "util/libsync.h"
+@@ -1439,6 +1440,26 @@ dri2_query_compression_modifiers(struct
+    return true;
+ }
+ 
++/** Make a new image black. */
++void
++dri2_clear_image(struct dri_context *ctx, struct dri_image *img, int flush_flag)
++{
++   struct pipe_context *pipe = ctx->st->pipe;
++   const union pipe_color_union black = {{0}};
++   struct pipe_surface surf;
++
++   _mesa_glthread_finish(ctx->st->ctx);
++
++   u_surface_default_template(&surf, img->texture);
++   pipe->clear_render_target(pipe, &surf, &black, 0, 0, img->texture->width0,
++                             img->texture->height0, false);
++
++   if (flush_flag == __BLIT_FLAG_FLUSH) {
++      pipe->flush_resource(pipe, img->texture);
++      st_context_flush(ctx->st, 0, NULL, NULL, NULL);
++   }
++}
++
+ void
+ dri2_blit_image(struct dri_context *ctx, struct dri_image *dst, struct dri_image *src,
+                 int dstx0, int dsty0, int dstwidth, int dstheight,
+--- a/src/gallium/frontends/dri/dri_util.h
++++ b/src/gallium/frontends/dri/dri_util.h
+@@ -225,6 +225,9 @@ dri2_from_dma_bufs(struct dri_screen *sc
+                     uint32_t dri_flags,
+                     unsigned *error,
+                     void *loaderPrivate);
++void
++dri2_clear_image(struct dri_context *ctx, struct dri_image *img, int flush_flag);
++
+ PUBLIC void
+ dri2_blit_image(struct dri_context *ctx, struct dri_image *dst, struct dri_image *src,
+                 int dstx0, int dsty0, int dstwidth, int dstheight,
+--- a/src/gallium/frontends/dri/loader_dri3_helper.c
++++ b/src/gallium/frontends/dri/loader_dri3_helper.c
+@@ -260,6 +260,24 @@ loader_dri3_blit_image(struct loader_dri
+    return dri_context != NULL;
+ }
+ 
++/* Make a new back buffer black. */
++static void
++loader_dri3_clear_image(struct loader_dri3_drawable *draw,
++                        struct dri_image *image)
++{
++   struct dri_context *ctx = draw->vtable->get_dri_context(draw);
++
++   if (ctx && draw->vtable->in_current_context(draw)) {
++      dri2_clear_image(ctx, image, 0);
++      return;
++   }
++
++   ctx = loader_dri3_blit_context_get(draw);
++   if (ctx)
++      dri2_clear_image(ctx, image, __BLIT_FLAG_FLUSH);
++   loader_dri3_blit_context_put();
++}
++
+ static inline void
+ dri3_fence_reset(xcb_connection_t *c, struct loader_dri3_buffer *buffer)
+ {
+@@ -2126,6 +2144,12 @@ dri3_get_buffer(struct dri_drawable *dri
+       if (!new_buffer)
+          return NULL;
+ 
++      /* What was in that memory before is of no concern to anybody. It shows
++       * where the application does not draw: a game in a lower resolution on a
++       * screen that has one resolution only. */
++      if (buffer_type == loader_dri3_buffer_back)
++         loader_dri3_clear_image(draw, new_buffer->image);
++
+       /* When resizing, copy the contents of the old buffer, waiting for that
+        * copy to complete using our fences before proceeding
+        */
