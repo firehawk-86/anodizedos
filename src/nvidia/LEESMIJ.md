@@ -11,6 +11,11 @@ Nothing here has run on a Mac yet. Kernel patches: `src/kernel-nvidia.sh` builds
 | `kernel/0004-nouveau-relocations-after-failure` | wrong addresses after an interrupted wait | 3D |
 | `mesa/0001-nv30-pushbuf-space` | crash in every textured 3D program, reported for this Mac and card | 3D |
 | `mesa/0002-nv30-big-endian-l8a8` | transparent white shows as black (seen on NV34) | 3D |
+| `mesa/0003-nv30-big-endian-blit-program` | a picture that Mesa moves inside the card came out empty: Doom 3 had no light, the level was black (GeForce 6600 in a Quad, 2026-12-30; own work) | 3D |
+| `mesa/0004-nv30-big-endian-fence-value` | the counter with which the card reports how far it is was read with two bytes swapped, so memory was given out again too early: walls and doors in Doom 3 in the colour of another light, or black, and flickering (GeForce 6600 in a Quad, 2026-12-30; own work) | 3D |
+| `mesa/0005-nv30-fragment-program-reference` | a program that is bound again before a draw was no longer marked as in use; found by reading, goes with 0004 (own work) | 3D |
+| `mesa/0006-nv30-target-size-and-address` | with a full memory the card could stop, and the whole desktop with it (LIMIT_ZETA in the log): a copy or a clear set a new size while the old depth buffer was still in place (same Mac, seen twice with Doom 3 in a large window; own work) | 3D |
+| `mesa/0007-nv30-big-endian-clear-colour` | clearing a picture of 16 bits per pixel gave a wrong colour (same Mac; own work) | 3D |
 | `scripts/anodizedos-gpu` | names the X driver (nouveau, EXA, DRI2), `anodizedos.x=noaccel` works, and when a driver (radeon too) fails after the firmware screen is gone, the next start is the safe one | all |
 | `scripts/anodizedos-sessie` | window manager without OpenGL on nouveau | desktop |
 | `scripts/anodizedos-rapport`, `scripts/grub` | card registers in the report; menu line "No acceleration, full colour" | handy |

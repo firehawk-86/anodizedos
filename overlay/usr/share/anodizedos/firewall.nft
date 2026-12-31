@@ -1,17 +1,17 @@
 #!/usr/sbin/nft -f
 # The firewall of AnodizedOS: whoever you connect to may answer, nobody else gets in unasked. On or off: First steps, or
-# "sudo anodizedos-firewall aan|uit". What you allow yourself goes in /etc/anodizedos/firewall.d/NAME.nft, one rule a line, for example
+# "sudo anodizedos-firewall on|off|allow PORT|block PORT". What you allow yourself goes in /etc/anodizedos/firewall.d/NAME.nft, one rule a line, for example
 #     tcp dport 8080 accept
 # Only our own table: those of Tailscale or a virtual machine are left alone.
 table inet anodizedos
 delete table inet anodizedos
 table inet anodizedos {
-	# Files asks the whole network at once who is there (Windows computers and many a NAS, media servers). The answers come from addresses nobody asked by name,
+	# Files asks the whole network at once who is there (Windows computers and many a NAS, media servers), and the search for printers does the same. The answers come from addresses nobody asked by name,
 	# so they do not count as answers by themselves: remember for ten seconds from which port we asked, and let answers in there
 	set gevraagd { type inet_service; flags dynamic,timeout; timeout 10s; size 256; }
 	chain uit {
 		type filter hook output priority filter; policy accept;
-		udp dport { 137, 1900, 3702 } update @gevraagd { udp sport }
+		udp dport { 137, 161, 1900, 3702 } update @gevraagd { udp sport }
 	}
 	chain in {
 		type filter hook input priority filter; policy drop;
@@ -22,7 +22,7 @@ table inet anodizedos {
 		udp sport 67 udp dport 68 accept comment "an address from the router"
 		ip6 saddr fe80::/10 udp dport 546 accept
 		udp dport 5353 accept comment "finding printers and other computers"
-		udp sport { 137, 1900, 3702 } udp dport @gevraagd accept comment "answers to who is there"
+		udp sport { 137, 161, 1900, 3702 } udp dport @gevraagd accept comment "answers to who is there"
 		udp dport 41641 accept comment "Tailscale without a detour"
 		tcp dport 22 accept comment "remote login: only answers when it is switched on"
 		include "/etc/anodizedos/firewall.d/*.nft"

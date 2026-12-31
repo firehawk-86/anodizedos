@@ -8,6 +8,6 @@ cp /work/iso/grub-live.cfg $W/boot/grub/grub.cfg; tar cf $W/boot/grub/menu.tar -
 # our own picture on the Option screen instead of the GNU head
 python3 /work/src/opstartplaatje/maak.py --neem /work/overlay/usr/share/anodizedos/boot/BootX /tmp/g/usr/lib/grub/powerpc-ieee1275/grub.chrp
 grub-mkrescue --version; ls /tmp/g/usr/lib/grub
-grub-mkrescue -d /tmp/g/usr/lib/grub/powerpc-ieee1275 --product-name=AnodizedOS --product-version=1.1 -o /work/build/AnodizedOS-1.1-g5${SUF}.iso $W -- -volid ANODIZEDOS 2>&1 | tail -6
+grub-mkrescue -d /tmp/g/usr/lib/grub/powerpc-ieee1275 --product-name=AnodizedOS --product-version=1.1 -o /work/build/AnodizedOS-1.1-g5${SUF}.iso $W -- -volid ANODIZEDOS > /tmp/mk.txt 2>&1 || { tail -20 /tmp/mk.txt; echo '!! no disc image'; exit 1; }; tail -6 /tmp/mk.txt
 # a plain ELF image too, for "boot cd:,\boot\grub\powerpc.elf"
 xorriso -indev /work/build/AnodizedOS-1.1-g5${SUF}.iso -find / -maxdepth 5 -not -path '*/powerpc-ieee1275/*' 2>/dev/null | grep -v '/boot/grub/fonts\|locale' | head -40; ls -la /work/build/*.iso

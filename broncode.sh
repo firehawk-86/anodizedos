@@ -3,7 +3,8 @@
 # build/broncode/debian is filled and checked by broncode.py and kept for the next release; build/broncode/eigen holds what does not come from Debian. Our own changes are in the repository itself.
 set -e; cd "$(dirname "$0")/.."; T=$1; B=build/broncode; E=$B/eigen; mkdir -p $B/debian $E; python3 -I publiek/broncode.py "$T/SOURCES.txt" $B/debian
 K=$(sed -n 's/^linux-upstream \([0-9.]*\)-.*/\1/p' "$T/SOURCES.txt"); F=$(sed -n 's/^firefox \([0-9a-z.]*\)-.*/\1/p' "$T/SOURCES.txt"); rm -rf $E/.nu; mkdir $E/.nu
-[ -s $E/linux-$K.tar.xz ] || { curl -sSf -o $E/linux-$K.tar.xz https://cdn.kernel.org/pub/linux/kernel/v${K%%.*}.x/linux-$K.tar.xz; curl -sSf https://cdn.kernel.org/pub/linux/kernel/v${K%%.*}.x/sha256sums.asc | grep " linux-$K.tar.xz$" | (cd $E; sha256sum -c -); }
+[ -s $E/linux-$K.tar.xz ] || { mkdir -p $E/.deel; curl -sSf -o $E/.deel/linux-$K.tar.xz https://cdn.kernel.org/pub/linux/kernel/v${K%%.*}.x/linux-$K.tar.xz; curl -sSf -o $E/.deel/sums.asc https://cdn.kernel.org/pub/linux/kernel/v${K%%.*}.x/sha256sums.asc
+ (cd $E/.deel; grep " linux-$K.tar.xz$" sums.asc | sha256sum -c -) || { echo "the source of the kernel does not have the right checksum"; exit 1; }; mv $E/.deel/linux-$K.tar.xz $E/; }   # its own name only after the check: what broke off halfway is not taken for good the next time
 ln $E/linux-$K.tar.xz $E/.nu/; cp build/linux-vlot-$K/.config $E/.nu/linux-$K-anodizedos.config; cp --reflink=auto build/ff153/dl/firefox-$F.source.tar.xz build/ffmpeg/ffmpeg-*.tar.xz $E/.nu/
 git -C build/doom3/dhewm3 archive --prefix=dhewm3/ HEAD | xz -T0 > $E/.nu/dhewm3-$(git -C build/doom3/dhewm3 log -1 --format=%h).tar.xz
 tar -cJf $E/.nu/whitesur.tar.xz --exclude=.git --sort=name --owner=0 --group=0 theme

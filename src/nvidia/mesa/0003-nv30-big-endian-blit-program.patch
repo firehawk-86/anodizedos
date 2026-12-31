@@ -1,0 +1,25 @@
+nv30: swap the blit fragment program on big-endian
+
+nv30_transfer_rect_blit() writes its small fragment program as plain 32-bit
+words. The card wants the 16-bit halves swapped on a big-endian machine, as
+nv30_fragprog_upload() does. Without it a copy between two textures with the
+3D engine comes out empty. Doom 3 builds its light cube level by level, so Mesa
+moves it once: the cube stayed black and the whole level with it.
+Seen on a GeForce 6600 in a Power Mac G5.
+
+--- a/src/gallium/drivers/nouveau/nv30/nv30_transfer.c	2026-12-30 19:41:51.900177530 +0100
++++ b/src/gallium/drivers/nouveau/nv30/nv30_transfer.c	2026-12-30 19:41:51.907609589 +0100
+@@ -133,6 +133,13 @@
+             map[5] = 0x1c9dc800;
+             map[6] = 0x0001c800;
+             map[7] = 0x0001c800;
++#if UTIL_ARCH_BIG_ENDIAN
++            /* fragment programs are read as pairs of 16-bit words, the same as
++             * in nv30_fragprog_upload()
++             */
++            for (unsigned i = 0; i < 8; i++)
++               map[i] = (map[i] >> 16) | (map[i] << 16);
++#endif
+             pipe_buffer_unmap(pipe, transfer);
+          }
+ 

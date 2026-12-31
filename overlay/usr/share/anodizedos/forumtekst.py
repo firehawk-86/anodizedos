@@ -28,7 +28,12 @@ def stuur():
     """the driver of each graphics card: without 3D that is the first question"""
     return " + ".join(sorted({os.path.basename(os.path.realpath(x)) for x in glob.glob(W + "/sys/class/drm/card[0-9]*/device/driver") if "-" not in x.split("/")[-3]})) or "none"
 def scherm(): return " + ".join(f"{b} on {a}" for a, b in re.findall(r"^(\S+) connected (?:primary )?(\d+x\d+)\+", doe("xrandr", "--current"), re.M)) or "unknown"
-def geluid(): return " + ".join(re.findall(r"^ *\d+ \[(\S+) *\]", lees("/proc/asound/cards"), re.M)) or "none found"
+def geluid():   # the kernel calls the sound of the Mac itself SoundByLayout, or PMac with the name of the chip: say what it is. A name somebody can give to a device (the second line) stays out
+    r = []
+    for k, d in re.findall(r"^ *\d+ \[(\S+) *\]: *(\S+)", lees("/proc/asound/cards"), re.M):
+        n = "built-in" if k == "SoundByLayout" or d == "SoundByLayout" or k.startswith("PMac") or d.startswith("PMac") else "USB device" if d == "USB-Audio" else k
+        r.append(n) if n not in r else None
+    return " + ".join(r) or "none found"
 def netwerk():
     """only the state: the name of an interface can hold its address"""
     n = [d for d in glob.glob(W + "/sys/class/net/*") if os.path.exists(d + "/device")]; op = lambda l: any(lees(d[len(W):] + "/operstate") == "up" for d in l); wl = [d for d in n if os.path.isdir(d + "/wireless")]; dr = [d for d in n if d not in wl]

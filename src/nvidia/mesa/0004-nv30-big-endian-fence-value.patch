@@ -1,0 +1,34 @@
+nv30: read the fence value the right way round on big-endian
+
+The card reports how far it is with a counter in the notifier. It writes that
+counter the way it writes a colour, so on a big-endian machine bytes 0 and 2
+arrive swapped: 1 is read as 0x00010000 and 0x301 as 0x00010300. Such a value
+matches no fence, and _nouveau_fence_update() then takes every fence as
+signalled. So memory was given out again while the card still needed it. In
+Doom 3 doors and walls got the colour of another light or turned black, and
+flickered: a fragment program was overwritten by the next one before the card
+had fetched it. In a test of draws that each have their own colour, every 65th
+draw was wrong; now none.
+Seen on a GeForce 6600 in a Power Mac G5.
+
+--- a/src/gallium/drivers/nouveau/nv30/nv30_screen.c	2026-12-30 22:25:19.729053239 +0100
++++ b/src/gallium/drivers/nouveau/nv30/nv30_screen.c	2026-12-30 22:25:19.747652750 +0100
+@@ -424,7 +424,17 @@
+ {
+    struct nv30_screen *screen = nv30_screen(pscreen);
+    struct nv04_notify *fence = screen->fence->data;
+-   return *(uint32_t *)((char *)screen->notify->map + fence->offset);
++   uint32_t sequence =
++      *(volatile uint32_t *)((char *)screen->notify->map + fence->offset);
++
++#if UTIL_ARCH_BIG_ENDIAN
++   /* The card writes this value the way it writes a colour: bytes 0 and 2
++    * change places, 0x00000301 arrives as 0x00010300.
++    */
++   sequence = (sequence & 0xff00ff00) |
++              ((sequence >> 16) & 0xff) | ((sequence & 0xff) << 16);
++#endif
++   return sequence;
+ }
+ 
+ static void

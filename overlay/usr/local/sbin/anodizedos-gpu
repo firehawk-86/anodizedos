@@ -97,5 +97,7 @@ esac
 echo $use > /run/anodizedos-gpu
 # mpv (its mpv.conf reads this file): on a GeForce the video part of the card, 3D is a detour there; and always through the window manager, which waits for the screen (6600 LE, 2026-12-26)
 # xv-adaptor=1: the sharper way of enlarging, only a little nicer in his eyes; not on the old FX cards (10de:03xx), they are too slow for more work
-{ [ "$use:$accel" = nouveau:exa ] && { printf 'vo=xv,gpu,x11\nx11-bypass-compositor=never\n'; case "$CARDS" in *10de:03*) ;; *) echo xv-adaptor=1;; esac; }; :; } > /run/anodizedos-mpv.conf
+{ [ "$use:$accel" = nouveau:exa ] && { printf 'vo=xv,gpu,x11\nx11-bypass-compositor=never\n'; case "$CARDS" in *10de:03*) ;; *) echo xv-adaptor=1;; esac; }
+  # X1900 and X1950: every picture at a refresh of the screen. By the clock of the sound, film and screen slide along each other: minutes without a fault, then a stretch where 1 picture in 5 stays too long or too short (X1950 XT, 1080p, 2026-12-30)
+  case "$use:$accel:$CARDS" in radeon:noaccel:*) ;; radeon:*1002:724*) echo video-sync=display-resample;; esac; :; } > /run/anodizedos-mpv.conf
 exit 0

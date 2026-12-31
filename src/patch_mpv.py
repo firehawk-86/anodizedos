@@ -35,3 +35,11 @@ for a, b in (('.max_size = cmd->args[2].v.i,', '.max_size = cmd->args[2].v.i64,'
     assert s.count(a) == 1, a
     s = s.replace(a, b)
 open(f, 'w').write(s); print('patched subprocess')
+# the thread that shows the pictures goes before the work of unpacking them (limits.d/90-poweros.conf allows it). With 1080p on the dual 2.0 it was waiting for a
+# processor nearly as long as it worked, and pictures came late. Where it is not allowed, nothing happens.
+f = d + '/video/out/vo.c'; s = open(f).read()
+for a, b in (('    mp_thread_set_name("vo");\n', '    mp_thread_set_name("vo");\n#ifdef __linux__\n    setpriority(PRIO_PROCESS, syscall(SYS_gettid), -10);\n#endif\n'),
+             ('#include <math.h>\n', '#include <math.h>\n#ifdef __linux__\n#include <sys/resource.h>\n#include <sys/syscall.h>\n#include <unistd.h>\n#endif\n')):
+    assert s.count(a) == 1, a
+    s = s.replace(a, b)
+open(f, 'w').write(s); print('patched the priority of the vo thread')

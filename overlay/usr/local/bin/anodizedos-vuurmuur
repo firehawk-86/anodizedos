@@ -1,0 +1,33 @@
+#!/usr/bin/python3
+"""Firewall: the switch, what still gets in, and how to let a program of your own through. In Settings and in the search; the same switch is in First Steps."""
+import sys; sys.path.insert(0, "/usr/share/anodizedos"); import licht   # first: a quicker gi
+import gi, os, subprocess
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gtk, GLib
+import vuur
+L = (os.environ.get("LC_ALL") or os.environ.get("LC_MESSAGES") or os.environ.get("LANG") or "en")[:2] == "nl"; t = lambda nl, en: nl if L else en
+actief = lambda *u: any(not subprocess.run(["systemctl", "is-active", "--quiet", x]).returncode for x in u)
+def tekst(x, **w): return Gtk.Label(label=x, xalign=0, wrap=True, max_width_chars=54, **w)
+def venster(app):
+    if app.get_windows(): app.get_windows()[0].present(); return   # looks again by itself, see kijk
+    w = Gtk.ApplicationWindow(application=app, title="Firewall", window_position=Gtk.WindowPosition.CENTER, icon_name="anodizedos-firewall", resizable=False); w.set_default_size(500, -1)
+    v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, margin=24); w.add(v); h = Gtk.Box(spacing=16); v.pack_start(h, False, False, 0)
+    i = Gtk.Image.new_from_icon_name("anodizedos-firewall", Gtk.IconSize.DIALOG); i.set_pixel_size(64); h.pack_start(i, False, False, 0); k = Gtk.Label(xalign=0, wrap=True, max_width_chars=38); h.pack_start(k, True, True, 0)
+    def stand(aan, mis=False):
+        z = t("Er ging iets mis. Er is niets veranderd.", "Something went wrong. Nothing was changed.") if mis else t("Aan, maar zonder een of meer van je eigen regels: in een bestand in /etc/anodizedos/firewall.d staat een fout.", "On, but without one or more rules of your own: there is a mistake in a file in /etc/anodizedos/firewall.d.") if aan and vuur.fout() else t("Aan: verbindingen waar je niet om hebt gevraagd blijven buiten.", "On: connections you did not ask for stay out.") if aan else t("Uit: andere computers in je netwerk kunnen bij elk programma dat op verbindingen wacht.", "Off: other computers on your network can reach every program that waits for connections.")
+        k.set_markup("<big><b>Firewall</b></big>\n" + GLib.markup_escape_text(z))
+    s = vuur.schakelaar(stand); h.pack_end(s, False, False, 0); stand(s.get_active())
+    v.pack_start(Gtk.Separator(), False, False, 0)
+    def wat(): ssh = actief("ssh.service", "ssh.socket"); return "\n  •  ".join([t("Dit blijft werken als hij aanstaat:", "These keep working when it is on:"),
+           t("Inloggen op afstand (SSH). Dat staat nu aan.", "Remote login (SSH). That is on now.") if ssh else t("Inloggen op afstand (SSH), als je dat aanzet in Eerste stappen", "Remote login (SSH), if you switch it on in First Steps"),
+           t("Printers, servers en andere computers in je netwerk zoeken", "Finding printers, servers and other computers on your network")] + ([t("Je eigen apparaten in Tailscale", "Your own devices in Tailscale")] if os.path.exists("/usr/sbin/tailscaled") else []))
+    b2 = tekst(wat()); v.pack_start(b2, False, False, 0)
+    def kijk(*_):
+        if w.is_active(): s.kijk(); b2.set_text(wat())
+    w.connect("notify::is-active", kijk)   # changed in First Steps or in Terminal while this window was open
+    e = Gtk.Expander(label=t("Een eigen programma doorlaten", "Let a program of your own through")); b = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin_top=8, margin_start=14); e.add(b); v.pack_start(e, False, False, 0)
+    def regel(uitleg, cmd): c = Gtk.Label(xalign=0, selectable=True, margin_start=12); c.set_markup("<tt>" + cmd + "</tt>"); b.pack_start(tekst(uitleg), False, False, 0); b.pack_start(c, False, False, 0)
+    regel(t("Moeten anderen bij een programma op deze Mac kunnen, zoals een eigen server op poort 8080? Typ dan dit in Terminal:", "Do others have to reach a program on this Mac, such as a server of your own on port 8080? Then type this in Terminal:"), "sudo anodizedos-firewall allow 8080")
+    regel(t("Weer dichtzetten:", "To close it again:"), "sudo anodizedos-firewall block 8080")
+    w.connect("key-press-event", lambda _, ev: ev.keyval == 65307 and w.destroy()); w.show_all(); s.grab_focus(); w.present()
+app = Gtk.Application(application_id="org.anodizedos.Firewall"); app.connect("activate", venster); sys.exit(app.run([]))

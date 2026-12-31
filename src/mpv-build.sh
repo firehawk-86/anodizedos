@@ -11,5 +11,5 @@ grep -q "Dlua=" $D/debian/rules && sed -i "s/-Dlua=[a-z0-9.]*/-Dlua=lua5.2/" $D/
 export DEB_BUILD_OPTIONS="nocheck parallel=$(nproc)" DEB_CFLAGS_APPEND='-mcpu=970 -maltivec' DEB_BUILD_PROFILES='nocheck nodoc'
 c sh -c "cd $W && dpkg-buildpackage -B -uc -us -d"; mkdir -p /work/build/debs-mpv
 for p in mpv libmpv2; do cp $(ls $R/b/${p}_*_ppc64.deb | grep -v dbgsym) /work/build/debs-mpv/${p}_poweros1_ppc64.deb; done; # a version of its own: with Debian's number an installed computer would never get a newer build of ours. Raise it with every build
-V=0.42.0-3+anodizedos${N:-1}; rm -rf /tmp/m; dpkg-deb -R /work/build/debs-mpv/mpv_poweros1_ppc64.deb /tmp/m; sed -i "s/^Version: .*/Version: $V/" /tmp/m/DEBIAN/control; dpkg-deb --root-owner-group -Zzstd -b /tmp/m /work/build/debs-mpv/mpv_poweros1_ppc64.deb
+V=0.42.0-3+anodizedos${N:-2}; rm -rf /tmp/m; dpkg-deb -R /work/build/debs-mpv/mpv_poweros1_ppc64.deb /tmp/m; sed -i "s/^Version: .*/Version: $V/" /tmp/m/DEBIAN/control; dpkg-deb --root-owner-group -Zzstd -b /tmp/m /work/build/debs-mpv/mpv_poweros1_ppc64.deb
 ls -la /work/build/debs-mpv; echo "mpv build done"

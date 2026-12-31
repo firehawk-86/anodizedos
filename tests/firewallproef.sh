@@ -8,9 +8,9 @@ cat > /run/ander.py <<'P'
 import socket,struct,select,time
 def m(g,p):
     s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1); s.bind(("",p)); s.setsockopt(socket.IPPROTO_IP,socket.IP_ADD_MEMBERSHIP,struct.pack("4s4s",socket.inet_aton(g),socket.inet_aton("10.9.0.2"))); return s
-w=m("239.255.255.250",3702); u=m("239.255.255.250",1900); e=time.time()+35
+w=m("239.255.255.250",3702); u=m("239.255.255.250",1900); p=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); p.bind(("",161)); e=time.time()+35
 while time.time()<e:
-    for s in select.select([w,u],[],[],1)[0]: d,a=s.recvfrom(2000); s.sendto(b"here I am",a)
+    for s in select.select([w,u,p],[],[],1)[0]: d,a=s.recvfrom(2000); s.sendto(b"here I am",a)
 P
 cat > /run/vraag.py <<'P'
 import socket,sys
@@ -18,6 +18,9 @@ for n,p in (("WS-Discovery (Windows, NAS)",3702),("SSDP (media servers)",1900)):
     s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.settimeout(1.5); s.setsockopt(socket.IPPROTO_IP,socket.IP_MULTICAST_IF,socket.inet_aton("10.9.0.1")); s.sendto(b"who is there",("239.255.255.250",p))
     try: print("  ",n,"answer:",s.recvfrom(2000)[0].decode())
     except OSError as e: print("  ",n,"NO ANSWER")
+s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.settimeout(1.5); s.setsockopt(socket.SOL_SOCKET,socket.SO_BROADCAST,1); s.sendto(b"who is there",("10.9.0.255",161))
+try: print("   SNMP (printers) answer:",s.recvfrom(2000)[0].decode())
+except OSError as e: print("   SNMP (printers) NO ANSWER")
 h=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); h.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
 P
 ip netns exec ander python3 -I /run/ander.py & sleep .6; echo "without firewall"; python3 -I /run/vraag.py

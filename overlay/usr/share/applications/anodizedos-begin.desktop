@@ -7,5 +7,5 @@ Comment[nl]=Uiterlijk, balk, weer en schermbeveiliging
 Icon=anodizedos
 Exec=anodizedos-begin
 Categories=Settings;X-XFCE-SettingsDialog;X-XFCE-PersonalSettings;
-Keywords=welcome;welkom;weather;weer;meters;widgets;
+Keywords=welcome;welkom;weather;weer;meters;widgets;screensaver;ssh;remote login;inloggen op afstand;firewall;hibernate;hibernation;slaapstand;airport;
 StartupWMClass=anodizedos-begin

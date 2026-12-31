@@ -1,10 +1,29 @@
 #!/bin/sh
-# anodizedos-firewall aan|uit|stand: the switch in First Steps. "aan" also reads your own rules again; a mistake in them changes nothing.
-export PATH=/usr/sbin:/usr/bin:/sbin:/bin; R=/usr/share/anodizedos/firewall.nft; U=anodizedos-firewall.service
+# anodizedos-firewall on|off|status|allow PORT[/udp]|block PORT[/udp]   the firewall: the switch in First Steps and in the window Firewall (they say aan, uit). "on" also reads your own rules again; a mistake in them changes nothing.
+# allow lets others reach a program on this Mac at that port, block takes that back. Each is one small file port-NUMBER-tcp.nft in /etc/anodizedos/firewall.d, beside rules of your own.
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin; R=/usr/share/anodizedos/firewall.nft; U=anodizedos-firewall.service; E=/etc/anodizedos/firewall.d; X=/run/anodizedos-firewall-fout   # X is there when the firewall started without (some of) your rules; the window looks at it
+goed() { w=$(nft -c -f $R 2>&1) || { echo "$w" | grep Error >&2; return 1; }; }
+neem() { systemctl --quiet "$1" $U && rm -f $X; }   # only after "goed": then nothing is left out
+in_gebruik() { nft list chain inet anodizedos in 2>/dev/null | grep -q "^[[:space:]]*$s dport $n accept"; }
+staat() { systemctl is-active --quiet $U; }
+poort() { n=${1%/*} s=tcp; case $1 in */udp) s=udp ;; */tcp) ;; */*) n= ;; esac; case $n in ''|0*|*[!0-9]*|??????*) n=0 ;; esac; [ "$n" -ge 1 ] && [ "$n" -le 65535 ] || { echo "a port is a number from 1 to 65535, for example 8080 or 8080/udp" >&2; exit 2; }; F=$E/port-$n-$s.nft; }
+root() { [ "$(id -u)" = 0 ] || { echo "this needs sudo in front of it" >&2; exit 1; }; }
 case $1 in
-aan) nft -c -f $R || { echo "not changed: there is a mistake in a rule" >&2; exit 1; }
- grep -qw boot=live /proc/cmdline || systemctl --quiet enable $U; systemctl --quiet reload-or-restart $U ;;
-uit) grep -qw boot=live /proc/cmdline || systemctl --quiet disable $U; systemctl --quiet stop $U ;;
-stand) systemctl is-active --quiet $U && echo aan || echo uit ;;
-*) echo "usage: anodizedos-firewall aan|uit|stand" >&2; exit 2 ;;
+aan|on) root; goed || { echo "not changed: there is a mistake in a rule" >&2; exit 1; }
+ grep -qw boot=live /proc/cmdline || systemctl --quiet enable $U; neem reload-or-restart ;;
+uit|off) root; grep -qw boot=live /proc/cmdline || systemctl --quiet disable $U; systemctl --quiet stop $U && rm -f $X ;;
+stand|status) staat && echo "$([ "$1" = stand ] && echo aan || echo on)" || echo "$([ "$1" = stand ] && echo uit || echo off)"
+ if staat && [ -e $X ]; then echo "there is a mistake in a rule of your own; what is wrong: sudo anodizedos-firewall on" >&2; fi ;;
+load) rm -f $X; nft -f $R && exit 0; : > $X   # for the start of the Mac: never without a firewall because of a typing mistake, or a rule for a network that is not there yet
+ if sed 's#/\*\.nft"#/port-*.nft"#' $R | nft -f -; then echo "a rule of your own cannot be used: the firewall starts with only the ports you opened with allow" >&2; exit 0; fi
+ echo "a rule of your own cannot be used: the firewall starts without your rules" >&2; grep -v '^[[:space:]]*include ' $R | nft -f - ;;
+allow) root; poort "$2"; mkdir -p $E; oud=; [ -s $F ] && oud=1
+ [ "$oud" ] || { echo "$s dport $n accept" > $F.nieuw && mv $F.nieuw $F; } || { rm -f $F.nieuw; echo "not changed: could not write in $E" >&2; exit 1; }
+ goed || { [ "$oud" ] || rm -f $F; echo "not changed: there is a mistake in a rule" >&2; exit 1; }
+ if staat; then neem reload && in_gebruik && echo "port $n ($s) is open"; else echo "port $n ($s) will be open when the firewall is on; it is off now"; fi ;;
+block) root; poort "$2"; [ -e $F ] || { echo "port $n ($s) was not opened with allow" >&2; exit 1; }; rm -f $F
+ if ! staat; then echo "port $n ($s) will be closed when the firewall is on; it is off now, so nothing is closed"; exit 0; fi
+ goed && neem reload || { echo "port $n ($s) is still open: there is a mistake in another rule. Repair that, then: sudo anodizedos-firewall on" >&2; exit 1; }
+ if in_gebruik; then echo "port $n ($s) is still open: a rule of your own in $E lets it through" >&2; exit 1; fi; echo "port $n ($s) is closed again" ;;
+*) echo "usage: anodizedos-firewall on|off|status|allow PORT[/udp]|block PORT[/udp]" >&2; exit 2 ;;
 esac

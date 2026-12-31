@@ -1,0 +1,24 @@
+nv30: clear 16-bit and 8-bit targets in the right colour on big-endian
+
+pack_rgba() let util_pack_color() write one or two bytes at the start of a union
+and then returned the whole 32-bit word. On a big-endian machine the colour is
+in the upper half of that word, and the card uses the lower half, which was
+never written. Every clear of an RGB565 target came out in a wrong colour.
+Seen on a GeForce 6600 in a Power Mac G5.
+
+--- a/src/gallium/drivers/nouveau/nv30/nv30_clear.c	2026-12-30 22:25:19.768517147 +0100
++++ b/src/gallium/drivers/nouveau/nv30/nv30_clear.c	2026-12-30 22:25:19.774993051 +0100
+@@ -38,7 +38,12 @@
+ {
+    union util_color uc;
+    util_pack_color(rgba, format, &uc);
+-   return uc.ui[0];
++   /* smaller formats: ui[0] has them in the wrong half on big-endian */
++   switch (util_format_get_blocksize(format)) {
++   case 1: return uc.ub;
++   case 2: return uc.us;
++   default: return uc.ui[0];
++   }
+ }
+ 
+ static inline uint32_t

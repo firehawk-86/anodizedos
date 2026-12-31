@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Firewall
+Comment=Keep out connections you did not ask for
+Comment[nl]=Verbindingen buiten houden waar je niet om hebt gevraagd
+Icon=anodizedos-firewall
+Exec=anodizedos-vuurmuur
+TryExec=/usr/sbin/nft
+Categories=Settings;X-XFCE-SettingsDialog;X-XFCE-SystemSettings;
+Keywords=firewall;security;network;port;block;beveiliging;netwerk;poort;vuurmuur;
+StartupWMClass=anodizedos-vuurmuur

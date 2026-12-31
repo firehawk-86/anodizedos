@@ -152,16 +152,10 @@ def venster(app):
             sl.set_text(adres(r.stdout.strip()) if sw.get_active() else uitleg if goed or r.returncode in (126, 127) else t("Niet gelukt", "That did not work"))   # 126, 127: the question for the password was closed
         sw.set_sensitive(False); threading.Thread(target=lambda: GLib.idle_add(klaar, subprocess.run(["pkexec", "/usr/local/sbin/anodizedos-toegang", "aan" if x else "uit"], capture_output=True, text=True)), daemon=True).start(); return True
     ssh.bezig = False; ssh.connect("state-set", om); sl = regel(g, t("Inloggen op afstand", "Remote login"), adres() if ssh.get_active() else uitleg, ssh); sl.set_selectable(True)
-    # the firewall (only when it is there: an updated system gets it with nftables)
-    if os.path.exists("/usr/sbin/nft"):
-        def vuur(): return not subprocess.run(["systemctl", "is-active", "--quiet", "anodizedos-firewall.service"]).returncode
-        vt = t("Houdt verbindingen tegen waar je niet om hebt gevraagd", "Keeps out connections you did not ask for")
-        vs = Gtk.Switch(active=vuur())
-        def vom(sw, x):
-            if sw.bezig: return True
-            def vklaar(r): sw.bezig = True; sw.set_active(vuur()); sw.set_state(sw.get_active()); sw.bezig = False; sw.set_sensitive(True); vl.set_text(vt if r.returncode in (0, 126, 127) else t("Niet gelukt", "That did not work"))
-            sw.set_sensitive(False); threading.Thread(target=lambda: GLib.idle_add(vklaar, subprocess.run(["pkexec", "/usr/local/sbin/anodizedos-firewall", "aan" if x else "uit"], capture_output=True, text=True)), daemon=True).start(); return True
-        vs.bezig = False; vs.connect("state-set", vom); vl = regel(g, t("Firewall", "Firewall"), vt, vs)
+    # the firewall: the same switch as in the window Firewall
+    import vuur
+    if vuur.er():
+        vt = t("Houdt verbindingen tegen waar je niet om hebt gevraagd", "Keeps out connections you did not ask for"); vs = vuur.schakelaar(lambda aan, mis: vl.set_text(t("Niet gelukt", "That did not work") if mis else vt)); vl = regel(g, "Firewall", vt, vs)
     # places to go
     f = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=5, min_children_per_line=5, homogeneous=True, column_spacing=8); v.pack_start(f, False, False, 0)
     for l, ic, c in ((t("Programma's", "Programs"), "system-software-install", ("anodizedos-programmas",)), (t("Netwerkmap", "Network"), "folder-remote", ("anodizedos-verbind",)), (t("Reservekopie", "Backups"), "backintime", ("backintime-qt",)), (t("Taal", "Language"), "preferences-desktop-locale", ("anodizedos-taal",)), (t("Instellingen", "Settings"), "org.xfce.settings.manager", ("xfce4-settings-manager",))):

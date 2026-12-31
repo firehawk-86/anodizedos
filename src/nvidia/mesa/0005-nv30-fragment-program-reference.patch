@@ -1,0 +1,23 @@
+nv30: keep the reference to a fragment program that is bound again
+
+nv30_fp_state_bind() drops the reference to the current program when another one
+is bound. When the first one came back before anything was drawn,
+nv30_fragprog_validate() saw no change and did not add the reference again. The
+draws after that did not mark the program as in use, so it could be overwritten
+too early. Found by reading; it matters now that the fences work.
+
+--- a/src/gallium/drivers/nouveau/nv30/nv30_fragprog.c	2026-12-30 22:25:19.734312536 +0100
++++ b/src/gallium/drivers/nouveau/nv30/nv30_fragprog.c	2026-12-30 22:25:19.761013923 +0100
+@@ -186,8 +186,11 @@
+    /* reset the bucftx so that we don't keep a dangling reference to the fp
+     * code
+     */
+-   if (fp != nv30->state.fragprog)
++   if (fp != nv30->state.fragprog) {
+       nouveau_bufctx_reset(nv30->bufctx, BUFCTX_FRAGPROG);
++      /* or the old program, bound again before a draw, stays without one */
++      nv30->state.fragprog = NULL;
++   }
+ 
+    nv30->fragprog.program = fp;
+    nv30->dirty |= NV30_NEW_FRAGPROG;

@@ -1,0 +1,226 @@
+nv30: set the size of a target only together with its own addresses
+
+The card checks the size of a target against the pitches and offsets that it
+holds, also for a depth buffer that is switched off. Copies and clears set a new
+size and left the depth buffer of an earlier, smaller target in place. When that
+one was near the end of the video memory, the card gave LIMIT_ZETA (class 4097,
+method 0204 or 1808) and stopped, and the whole desktop with it.
+nv30_validate_fb() also sent the new size before the new offsets. Now the target
+is switched off and made very small first, then come the offsets, then the
+pitches and the format, and the real size last.
+Seen on a GeForce 6600 in a Power Mac G5 with Doom 3 in a large window.
+
+--- a/src/gallium/drivers/nouveau/nv30/nv30_clear.c	2026-12-30 22:25:19.751566180 +0100
++++ b/src/gallium/drivers/nouveau/nv30/nv30_clear.c	2026-12-30 22:25:19.768517147 +0100
+@@ -137,7 +137,7 @@
+    struct nv30_surface *sf = &surf;
+    struct nv30_miptree *mt = nv30_miptree(ps->texture);
+    struct nouveau_pushbuf *push = nv30->base.pushbuf;
+-   struct nouveau_object *eng3d = nv30->screen->eng3d;
++   const bool nv40 = nv30->screen->eng3d->oclass >= NV40_3D_CLASS;
+    uint32_t rt_format;
+ 
+    nv30_miptree_surface_init(sf, ps->texture, ps);
+@@ -156,22 +156,16 @@
+       rt_format |= NV30_3D_RT_FORMAT_TYPE_LINEAR;
+    }
+ 
+-   if (!PUSH_SPACE_EX(push, 32, 1, 0) ||
++   if (!PUSH_SPACE_EX(push, 64, 2, 0) ||
+        PUSH_REF1(push, mt->base.bo, NOUVEAU_BO_VRAM | NOUVEAU_BO_WR))
+       return;
+ 
++   nv30_rt_shrink(push, nv40);
++   PUSH_RELOC(push, mt->base.bo, sf->offset, NOUVEAU_BO_LOW, 0, 0);
++   PUSH_RELOC(push, mt->base.bo, sf->offset & ~63, NOUVEAU_BO_LOW, 0, 0);
++   nv30_rt_size(push, nv40, sf->pitch, sf->pitch, sf->width, sf->height, rt_format);
+    BEGIN_NV04(push, NV30_3D(RT_ENABLE), 1);
+    PUSH_DATA (push, NV30_3D_RT_ENABLE_COLOR0);
+-   BEGIN_NV04(push, NV30_3D(RT_HORIZ), 3);
+-   PUSH_DATA (push, sf->width << 16);
+-   PUSH_DATA (push, sf->height << 16);
+-   PUSH_DATA (push, rt_format);
+-   BEGIN_NV04(push, NV30_3D(COLOR0_PITCH), 2);
+-   if (eng3d->oclass < NV40_3D_CLASS)
+-      PUSH_DATA (push, (sf->pitch << 16) | sf->pitch);
+-   else
+-      PUSH_DATA (push, sf->pitch);
+-   PUSH_RELOC(push, mt->base.bo, sf->offset, NOUVEAU_BO_LOW, 0, 0);
+    BEGIN_NV04(push, NV30_3D(SCISSOR_HORIZ), 2);
+    PUSH_DATA (push, (w << 16) | x);
+    PUSH_DATA (push, (h << 16) | y);
+@@ -198,7 +192,7 @@
+    struct nv30_surface *sf = &surf;
+    struct nv30_miptree *mt = nv30_miptree(ps->texture);
+    struct nouveau_pushbuf *push = nv30->base.pushbuf;
+-   struct nouveau_object *eng3d = nv30->screen->eng3d;
++   const bool nv40 = nv30->screen->eng3d->oclass >= NV40_3D_CLASS;
+    uint32_t rt_format, mode = 0;
+ 
+    nv30_miptree_surface_init(sf, ps->texture, ps);
+@@ -222,25 +216,14 @@
+    if (buffers & PIPE_CLEAR_STENCIL)
+       mode |= NV30_3D_CLEAR_BUFFERS_STENCIL;
+ 
+-   if (!PUSH_SPACE_EX(push, 32, 1, 0) ||
++   if (!PUSH_SPACE_EX(push, 64, 2, 0) ||
+        PUSH_REF1(push, mt->base.bo, NOUVEAU_BO_VRAM | NOUVEAU_BO_WR))
+       return;
+ 
+-   BEGIN_NV04(push, NV30_3D(RT_ENABLE), 1);
+-   PUSH_DATA (push, 0);
+-   BEGIN_NV04(push, NV30_3D(RT_HORIZ), 3);
+-   PUSH_DATA (push, sf->width << 16);
+-   PUSH_DATA (push, sf->height << 16);
+-   PUSH_DATA (push, rt_format);
+-   if (eng3d->oclass < NV40_3D_CLASS) {
+-      BEGIN_NV04(push, NV30_3D(COLOR0_PITCH), 1);
+-      PUSH_DATA (push, (sf->pitch << 16) | sf->pitch);
+-   } else {
+-      BEGIN_NV04(push, NV40_3D(ZETA_PITCH), 1);
+-      PUSH_DATA (push, sf->pitch);
+-   }
+-   BEGIN_NV04(push, NV30_3D(ZETA_OFFSET), 1);
++   nv30_rt_shrink(push, nv40);
++   PUSH_RELOC(push, mt->base.bo, sf->offset & ~63, NOUVEAU_BO_LOW, 0, 0);
+    PUSH_RELOC(push, mt->base.bo, sf->offset, NOUVEAU_BO_LOW, 0, 0);
++   nv30_rt_size(push, nv40, sf->pitch, sf->pitch, sf->width, sf->height, rt_format);
+    BEGIN_NV04(push, NV30_3D(SCISSOR_HORIZ), 2);
+    PUSH_DATA (push, (w << 16) | x);
+    PUSH_DATA (push, (h << 16) | y);
+--- a/src/gallium/drivers/nouveau/nv30/nv30_state_validate.c	2026-12-30 22:25:19.751748998 +0100
++++ b/src/gallium/drivers/nouveau/nv30/nv30_state_validate.c	2026-12-30 22:25:19.768618126 +0100
+@@ -39,8 +39,9 @@
+    struct pipe_screen *pscreen = &nv30->screen->base.base;
+    struct pipe_framebuffer_state *fb = &nv30->framebuffer;
+    struct nouveau_pushbuf *push = nv30->base.pushbuf;
+-   struct nouveau_object *eng3d = nv30->screen->eng3d;
++   const bool nv40 = nv30->screen->eng3d->oclass >= NV40_3D_CLASS;
+    uint32_t rt_format;
++   unsigned cpitch = 0, zpitch = 0;
+    int h = fb->height;
+    int w = fb->width;
+    int x = 0;
+@@ -98,16 +99,12 @@
+       rt_format |= util_logbase2(h) << 24;
+    }
+ 
+-   if (!PUSH_SPACE(push, 64))
++   if (!PUSH_SPACE(push, 96))
+       return;
+    PUSH_RESET(push, BUFCTX_FB);
+ 
+    BEGIN_NV04(push, SUBC_3D(0x1da4), 1);
+    PUSH_DATA (push, 0);
+-   BEGIN_NV04(push, NV30_3D(RT_HORIZ), 3);
+-   PUSH_DATA (push, w << 16);
+-   PUSH_DATA (push, h << 16);
+-   PUSH_DATA (push, rt_format);
+    BEGIN_NV04(push, NV30_3D(VIEWPORT_TX_ORIGIN), 4);
+    PUSH_DATA (push, (y << 16) | x);
+    PUSH_DATA (push, 0);
+@@ -124,19 +121,13 @@
+       rbo = nv30_miptree(rsf->base.texture)->base.bo;
+       zbo = nv30_miptree(zsf->base.texture)->base.bo;
+ 
+-      if (eng3d->oclass >= NV40_3D_CLASS) {
+-         BEGIN_NV04(push, NV40_3D(ZETA_PITCH), 1);
+-         PUSH_DATA (push, zsf->pitch);
+-         BEGIN_NV04(push, NV40_3D(COLOR0_PITCH), 3);
+-         PUSH_DATA (push, rsf->pitch);
+-      } else {
+-         BEGIN_NV04(push, NV30_3D(COLOR0_PITCH), 3);
+-         PUSH_DATA (push, (zsf->pitch << 16) | rsf->pitch);
+-      }
++      nv30_rt_shrink(push, nv40);
+       PUSH_MTHDl(push, NV30_3D(COLOR0_OFFSET), BUFCTX_FB, rbo, rsf->offset & ~63,
+                        NOUVEAU_BO_VRAM | NOUVEAU_BO_RDWR);
+       PUSH_MTHDl(push, NV30_3D(ZETA_OFFSET), BUFCTX_FB, zbo, zsf->offset & ~63,
+                        NOUVEAU_BO_VRAM | NOUVEAU_BO_RDWR);
++      cpitch = rsf->pitch;
++      zpitch = zsf->pitch;
+    }
+ 
+    if (nv30->state.rt_enable & NV30_3D_RT_ENABLE_COLOR1) {
+@@ -170,6 +161,9 @@
+       BEGIN_NV04(push, NV40_3D(COLOR3_PITCH), 1);
+       PUSH_DATA (push, sf->pitch);
+    }
++
++   if (cpitch)
++      nv30_rt_size(push, nv40, cpitch, zpitch, w, h, rt_format);
+ }
+ 
+ static void
+--- a/src/gallium/drivers/nouveau/nv30/nv30_transfer.c	2026-12-30 22:25:19.751964686 +0100
++++ b/src/gallium/drivers/nouveau/nv30/nv30_transfer.c	2026-12-30 22:25:19.768693745 +0100
+@@ -225,12 +225,11 @@
+    BEGIN_NV04(push, NV30_3D(VIEWPORT_HORIZ), 2);
+    PUSH_DATA (push, dst->w << 16);
+    PUSH_DATA (push, dst->h << 16);
+-   BEGIN_NV04(push, NV30_3D(RT_HORIZ), 5);
+-   PUSH_DATA (push, w << 16);
+-   PUSH_DATA (push, h << 16);
+-   PUSH_DATA (push, format);
+-   PUSH_DATA (push, stride);
++   const bool nv40 = nv30->screen->eng3d->oclass >= NV40_3D_CLASS;
++   nv30_rt_shrink(push, nv40);
+    PUSH_RELOC(push, dst->bo, dst->offset, NOUVEAU_BO_LOW, 0, 0);
++   PUSH_RELOC(push, dst->bo, dst->offset & ~63, NOUVEAU_BO_LOW, 0, 0);
++   nv30_rt_size(push, nv40, stride, stride, w, h, format);
+ 
+    BEGIN_NV04(push, NV30_3D(VIEWPORT_TX_ORIGIN), 4);
+    PUSH_DATA (push, (y << 16) | x);
+--- a/src/gallium/drivers/nouveau/nv30/nv30_winsys.h	2026-12-30 22:25:19.751827427 +0100
++++ b/src/gallium/drivers/nouveau/nv30/nv30_winsys.h	2026-12-30 22:25:19.768762284 +0100
+@@ -136,4 +136,50 @@
+ 
+ #define NV04_GRAPH(subc, mthd) SUBC_##subc((NV04_GRAPH_##mthd))
+ 
++#ifdef NV30_3D_RT_HORIZ
++/* The card checks the size of the target against the pitches and offsets it
++ * holds, also for a depth buffer that is switched off. A large size together
++ * with the depth buffer of another picture near the end of the memory gives
++ * LIMIT_ZETA, and the card stops. So: no target and a tiny size first, then the
++ * offsets, then nv30_rt_size(). RT_ENABLE has to be set again after that.
++ */
++static inline void
++nv30_rt_shrink(struct nouveau_pushbuf *push, bool nv40)
++{
++   BEGIN_NV04(push, NV30_3D(RT_ENABLE), 1);
++   PUSH_DATA (push, 0);
++   BEGIN_NV04(push, NV30_3D(RT_HORIZ), 3);
++   PUSH_DATA (push, 16 << 16);
++   PUSH_DATA (push, 1 << 16);
++   PUSH_DATA (push, NV30_3D_RT_FORMAT_TYPE_LINEAR |
++                    NV30_3D_RT_FORMAT_COLOR_R5G6B5 |
++                    NV30_3D_RT_FORMAT_ZETA_Z16);
++   if (nv40) {
++      BEGIN_NV04(push, NV40_3D(ZETA_PITCH), 1);
++      PUSH_DATA (push, 64);
++   }
++   BEGIN_NV04(push, NV30_3D(COLOR0_PITCH), 3);
++   PUSH_DATA (push, nv40 ? 64 : (64 << 16) | 64);
++   /* the caller sends the offsets of colour and depth */
++}
++
++static inline void
++nv30_rt_size(struct nouveau_pushbuf *push, bool nv40, unsigned cpitch,
++             unsigned zpitch, unsigned w, unsigned h, uint32_t format)
++{
++   if (nv40) {
++      BEGIN_NV04(push, NV40_3D(ZETA_PITCH), 1);
++      PUSH_DATA (push, zpitch);
++   }
++   BEGIN_NV04(push, NV30_3D(COLOR0_PITCH), 1);
++   PUSH_DATA (push, nv40 ? cpitch : (zpitch << 16) | cpitch);
++   /* the format first: a swizzled target does not use the pitch */
++   BEGIN_NV04(push, NV30_3D(RT_FORMAT), 1);
++   PUSH_DATA (push, format);
++   BEGIN_NV04(push, NV30_3D(RT_HORIZ), 2);
++   PUSH_DATA (push, w << 16);
++   PUSH_DATA (push, h << 16);
++}
++#endif
++
+ #endif

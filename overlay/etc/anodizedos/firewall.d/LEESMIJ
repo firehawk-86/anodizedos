@@ -1,6 +1,10 @@
-Own rules for the firewall: a file NAME.nft with one rule a line, for example
-    tcp dport 8080 accept
-Then: sudo anodizedos-firewall aan
+Let others reach a program on this Mac, for example at port 8080:
+    sudo anodizedos-firewall allow 8080      (and block 8080 to take that back)
+Other rules of your own: a file NAME.nft here with one rule a line, for example
+    ip saddr 192.168.1.5 accept
+Then: sudo anodizedos-firewall on      (it says so when there is a mistake)
 
-Eigen regels voor de firewall: een bestand NAAM.nft met een regel per lijn,
-zoals hierboven. Daarna: sudo anodizedos-firewall aan
+Anderen bij een programma op deze Mac laten, bijvoorbeeld op poort 8080:
+    sudo anodizedos-firewall allow 8080      (en block 8080 om dat terug te draaien)
+Andere eigen regels: hier een bestand NAAM.nft met een regel per lijn, zoals
+hierboven. Daarna: sudo anodizedos-firewall on
