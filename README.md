@@ -174,7 +174,7 @@ All changes and their patches: [BUILDING.md](BUILDING.md).
 |---|---|
 | Radeon X1900 for the Mac, or a PC card flashed as one | **Tested** on a flashed X1950 XT, 3D works without extra files |
 | Radeon HD 5770, made for a PC | **Tested**, 3D works in a G5 of late 2005 (since 1.1.33). No picture before AnodizedOS itself starts |
-| GeForce 6600 LE, Apple's own card for this Mac | **Tested**, 3D works, with repairs of our own. Another owner can play Doom 3 on it since 1.1.32, at the limit of the card |
+| GeForce 6600 LE, Apple's own card for this Mac | **Tested**, 3D works, with repairs of our own. Another owner gets around 10 pictures a second in Doom 3 (1024x768, some settings off) since 1.1.32. Mac OS X is faster there: 25 to 30 |
 | Radeon 9600 (64 MB, the card of the first G5) | Picture good and 3D on for one owner, but the desktop is slow. Being looked into |
 | Radeon 9800, X600, X800 | Not tested, the driver supports them |
 | GeForce 6600 | **Works**, 3D too, tested in the Quad. Heavy games like Doom 3 are slow |
