@@ -4,7 +4,7 @@ import os, subprocess
 import cairo, gi; gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, GdkPixbuf
 HIER = os.path.dirname(os.path.realpath(__file__)); D = HIER + "/team/"
-KLEUR = {k: "groen" for k in ("fx5200", "6800", "6600", "7800", "fx4500")} | {k: "rood" for k in ("9600", "9800", "x800", "x1900")}
+KLEUR = {k: "groen" for k in ("fx5200", "6800", "6600", "7800", "fx4500")} | {k: "rood" for k in ("9600", "9800", "x800", "x1900", "hd5770")}
 PLAAT = {"groen": "../team/plaat-groen", "rood": "rood"}   # colour of the light in the plate of the installer (plaat.py); its own green is another one
 STIJL = {"donker": ((18, 11, 23), (185, 169, 189)), "licht": ((141, 122, 98), (122, 101, 82))}   # shadow, text
 def wie(toch=False):

@@ -31,6 +31,12 @@
   <defaults><allow_any>auth_admin</allow_any><allow_inactive>auth_admin</allow_inactive><allow_active>auth_admin_keep</allow_active></defaults>
   <annotate key="org.freedesktop.policykit.exec.path">/usr/local/sbin/anodizedos-videobios</annotate>
  </action>
+ <action id="org.anodizedos.startblok">
+  <description>Prepare this Mac to start without its own graphics card</description><description xml:lang="nl">Deze Mac voorbereiden op starten zonder zijn eigen videokaart</description>
+  <message>Your password is needed to renew the start files</message><message xml:lang="nl">Voor het vernieuwen van de startbestanden is je wachtwoord nodig</message>
+  <defaults><allow_any>auth_admin</allow_any><allow_inactive>auth_admin</allow_inactive><allow_active>auth_admin_keep</allow_active></defaults>
+  <annotate key="org.freedesktop.policykit.exec.path">/usr/local/sbin/anodizedos-startblok</annotate>
+ </action>
  <action id="org.anodizedos.toegang">
   <description>Let other computers log in</description><description xml:lang="nl">Inloggen vanaf andere computers toestaan</description>
   <message>Your password is needed to change who can log in on this Mac</message><message xml:lang="nl">Je wachtwoord is nodig om te wijzigen wie op deze Mac kan inloggen</message>

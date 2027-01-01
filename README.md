@@ -1,6 +1,6 @@
 <p align="center"><img src="schermen/logo.svg" width="112" alt="The AnodizedOS logo: a folded metal A"></p>
 <h1 align="center">AnodizedOS</h1>
-<p align="center">A modern desktop system for the Power Mac G5, <b>based on Debian Linux</b>.<br>Current programs, 3D on a Radeon X1900 or GeForce 6600 LE, and an installer that asks one question at a time.</p>
+<p align="center">A modern desktop system for the Power Mac G5, <b>based on Debian Linux</b>.<br>Current programs, 3D on a Radeon X1900, Radeon HD 5770 or GeForce 6600 LE, and an installer that asks one question at a time.</p>
 <p align="center"><a href="#try-it"><b>Try it</b></a> &nbsp;·&nbsp; <a href="https://anodizedos.github.io/">Website</a> &nbsp;·&nbsp; <a href="#will-it-run-on-my-mac">Will it run on my Mac?</a> &nbsp;·&nbsp; <a href="#what-is-different-from-plain-debian">What is different</a> &nbsp;·&nbsp; <a href="https://github.com/firehawk-86/anodizedos/issues">Report a problem</a></p>
 
 <picture>
@@ -9,7 +9,7 @@
 </picture>
 
 > [!NOTE]
-> **Test version.** Made for one machine and tested on it: a Power Mac G5 Dual Core 2.0 (PowerMac11,2), with a Radeon X1900 and with the GeForce 6600 LE that Apple put in it. It has also run on a Quad 2.5. Other G5s may work; please [report what happens](https://github.com/firehawk-86/anodizedos/issues), also when it simply works.
+> **Test version.** Made for one machine and tested on it: a Power Mac G5 Dual Core 2.0 (PowerMac11,2), with a Radeon X1900, with a Radeon HD 5770 from a PC, and with the GeForce 6600 LE that Apple put in it. It has also run on a Quad 2.5. Other G5s may work; please [report what happens](https://github.com/firehawk-86/anodizedos/issues), also when it simply works.
 >
 > **Mainly built by an AI, steered and tested by me.** Claude, the AI model of Anthropic, wrote most of the code. I ([firehawk-86](https://github.com/firehawk-86)) thought up AnodizedOS, decide what goes in and try it on my own G5. [How it was made](#how-it-was-made) says who did what, and what nobody has checked.
 
@@ -79,8 +79,9 @@ Everything runs natively on the 64-bit PowerPC processor. Video, the browser and
 | Radeon 9700, 9800 | rooster |
 | Radeon X800, X850 | fox |
 | Radeon X1800, X1900, X1950 | red panda |
+| Radeon HD 5770 | wolf |
 
-Seen on real Macs so far: the Dual Core with a Radeon X1900, and the Quad with a GeForce 6600. Do you get the wrong one, or none? Please [tell us](https://github.com/firehawk-86/anodizedos/issues), with the name of your card.
+Seen on real Macs so far: the Dual Core with a Radeon X1900 or an HD 5770, and the Quad with a GeForce 6600. Do you get the wrong one, or none? Please [tell us](https://github.com/firehawk-86/anodizedos/issues), with the name of your card.
 
 </details>
 
@@ -105,6 +106,7 @@ Debian runs on a G5, but is not tuned for one. These are our main changes, measu
 - **A flashed X1950 XT gets all of its memory back** (since 1.1.28). A PC card with a Mac ROM ran with 256 MB; now it gets its 512 MB. The memory is tested at every start, and after a start that does not reach the desktop this is switched off. The settings come from AMD's public documents and our own measurements; nothing is written to the card. Tried on one card so far. The clocks stay at those of the Mac ROM (503 and 600 MHz).
 - **That card can also run faster** (since 1.1.29, off by default): 574 MHz with the memory at 900. Doom 3 then goes from 41 to 47 pictures a second while walking. It is off because one card is not much proof. To try it, put `options radeon x1950=1` in `/etc/modprobe.d/x1950.conf` and restart. If a start does not reach the desktop, the clocks of the ROM come back by themselves. Since 1.1.30 that takes two failed starts, and a quick restart from the menu does not count as one. To try again, remove `/var/lib/anodizedos/x1950-uit` and restart.
 - **Hibernation, to try out** (since 1.1.29, off by default): a switch in *First Steps* puts *Hibernate* in the A menu. It keeps everything that is open on the disk and switches the Mac off; the power button brings it back. Tried on one Mac, with a Radeon X1950 XT and with a GeForce 6600 LE. Save your work before the first time.
+- **3D on a Radeon HD 5770 made for a PC** (since 1.1.33), in a G5 of late 2005: Linux drew wrong colours with it on a PowerPC, and in the x16 slot it stopped the Mac. Both are repaired. The card also decodes H.264 films itself, up to 2048x1152: 1080p takes 5 to 8% of both processors. Tried on one Mac with one card. It shows nothing before Linux starts, so keep the card of the Mac for the start menu, and read [MODELS.md](MODELS.md) before you swap.
 - **The fan of the X1900 follows the temperature** of the card, where it would otherwise run at full speed: about 2000 turns a minute at rest, 2900 after four minutes of 3D (58 °C).
 - *Safe graphics* has the right colours and is fast. Linux took these cards for a much older kind.
 - **Films without tearing on the GeForce 6600 LE**, also on the full screen: two repairs of ours, in the kernel and in the graphics driver. Since 1.0.26 the stripes at the start and at the login screen are gone too.
@@ -146,7 +148,7 @@ Debian runs on a G5, but is not tuned for one. These are our main changes, measu
 - Hold Option while the Mac starts, and the disk with AnodizedOS shows our own A.
 - **AnodizedOS on a second disk, next to Mac OS X:** a new start line (since 1.1.32) repairs a Mac where it did not start. Installed before that? See *Two hard disks* in Help.
 - The eject key of the keyboard opens and closes the drive.
-- **CDs and DVDs that were made only for the Mac open on the desktop** (since 1.1.32), always read-only. Linux did not see anything on them before.
+- **CDs and DVDs that were made only for the Mac open on the desktop** (since 1.1.32), always read-only. Linux did not see anything on them before. Some discs in the older format, from the time of Mac OS 9 and before, showed an icon but did not open until 1.1.33.
 - **Print Screen, or F13 on an Apple keyboard, takes a picture of the screen** (since 1.1.32): a part, a window or everything. It is saved and on the clipboard at once. ⌘ ⇧ 4 and ⌘ ⇧ 3 work as on a Mac.
 - You can type in a new window at once. Before, you often had to click it first, because the window manager misread its time.
 - Changing between light and dark takes about 1 second instead of 3, with a soft transition. The first time after a start it takes a little longer.
@@ -163,17 +165,22 @@ All changes and their patches: [BUILDING.md](BUILDING.md).
 |---|---|
 | Power Mac G5 Dual Core 2.0 (PowerMac11,2) | **Tested** |
 | Power Mac G5 Quad 2.5 (PowerMac11,2) | **Works**, at full speed too when the cooling is good: another owner showed that. Mine only manages half speed, its liquid cooling is worn out |
+| Power Mac G5 of 2003, dual 2.0 (PowerMac7,2) | Works for one owner, from the DVD and from its own disk |
+| Power Mac G5 dual 2.0 (PowerMac7,3) | It installs and starts for one owner |
 | Other Power Mac G5, iMac G5, Xserve G5 | Not tested, the drivers are there |
 | Power Mac G4, iBook, PowerBook | **No**, they are 32-bit |
 
 | Graphics card | Status |
 |---|---|
 | Radeon X1900 for the Mac, or a PC card flashed as one | **Tested** on a flashed X1950 XT, 3D works without extra files |
-| GeForce 6600 LE, Apple's own card for this Mac | **Tested**, 3D works, with repairs of our own. Another owner finds 3D games far too slow with it; that is being looked into |
-| Radeon 9600, 9800, X600, X800 | Not tested, the driver supports them |
+| Radeon HD 5770, made for a PC | **Tested**, 3D works in a G5 of late 2005 (since 1.1.33). No picture before AnodizedOS itself starts |
+| GeForce 6600 LE, Apple's own card for this Mac | **Tested**, 3D works, with repairs of our own. Another owner can play Doom 3 on it since 1.1.32, at the limit of the card |
+| Radeon 9600 (64 MB, the card of the first G5) | Picture good and 3D on for one owner, but the desktop is slow. Being looked into |
+| Radeon 9800, X600, X800 | Not tested, the driver supports them |
 | GeForce 6600 | **Works**, 3D too, tested in the Quad. Heavy games like Doom 3 are slow |
 | Quadro FX 4500 | **Works** in another owner's Quad: desktop, browser and YouTube. Films on the full screen stutter, 3D games not heard of yet |
 | GeForce 6800, 7800 GT | Not tested, same driver as the 6600 LE |
+| GeForce FX 5200 | The installer works for one owner. The rest is not known yet |
 | Other NVIDIA cards | Not tested, the open driver is known to be weak on these Macs |
 
 You need 2 GB of memory (4 GB or more is better) and, to install, a disk of at least 14 GB. Every model and card, one by one: [MODELS.md](MODELS.md).
@@ -188,7 +195,7 @@ You need 2 GB of memory (4 GB or more is better) and, to install, a disk of at l
    **Be patient here:** the Mac itself reads a stick slowly, so it can take a few minutes before Linux starts.
 4. Choose your language, then **Try** or **Install**. Trying changes nothing on your Mac. Installing took about two minutes on my G5, on an SSD.
 
-**Rather a DVD?** Nothing to type then. Burn the ISO (`…-g5.iso`) to a disc, put it in the G5, start it while holding **Option (⌥)** and choose the disc with our A on it. On my G5, with a DVD+RW, the desktop was there after about five minutes. The drive keeps reading for a while after that; that is meant to be so. Installing from the disc has not been tried on a real Mac yet.
+**Rather a DVD?** Nothing to type then. Burn the ISO (`…-g5.iso`) to a disc, put it in the G5, start it while holding **Option (⌥)** and choose the disc with our A on it. On a G5 of 2003 choosing the disc there did nothing; hold **C** at the start instead. On my G5, with a DVD+RW, the desktop was there after about five minutes. The drive keeps reading for a while after that; that is meant to be so. Installing from the disc works too: an owner did it on a G5 of 2003.
 
 New here? **Help** in the A menu, at the top left, is a short handbook in English and Dutch that you can search. It is in the system, so it also works without the internet, and since 1.1.32 it is a window of its own that opens in about two seconds.
 

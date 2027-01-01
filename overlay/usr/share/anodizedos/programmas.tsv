@@ -1,6 +1,7 @@
 # group	package (and what it needs beside it)	icon	name	Dutch	English	other words to find it with
 muziek	gapless	com.github.neithern.g4music	Gapless	Je eigen muziek, met grote hoezen	Your own music, with large covers	mp3 flac speler player muziek music
 muziek	strawberry	strawberry	Strawberry	Muziek van een Subsonic-server, zoals Navidrome	Music from a Subsonic server such as Navidrome	mp3 speler player nas subsonic navidrome
+muziek	audacity	audacity	Audacity	Geluid opnemen en knippen	Record and edit sound	geluid opname microfoon sound recorder recording editor wav mp3
 muziek	easytag	easytag	EasyTAG	Namen en hoezen van muziekbestanden verbeteren	Correct names and covers of music files	mp3 tags
 muziek	asunder flac lame opus-tools vorbis-tools	asunder	Asunder	Muziek-cd's op je Mac zetten	Copy music CDs to your Mac	cd rippen
 beeld	gimp	gimp	GIMP	Foto's bewerken	Edit photos	photoshop foto photo tekenen

@@ -1,0 +1,125 @@
+r600: film decoding (UVD, H.264) on a big-endian computer, for VA-API. AnodizedOS, 2027-01-01, tried on an HD 5770 in a Power Mac G5: nine clips, every picture the same as in software.
+1 the messages for the decoder's processor are little endian in memory; 2 the table of types has to be there when no OpenGL opened the driver;
+3 no 10-bit H.264: the list said yes to every kind of H.264, and this decoder only knows 8 bits.
+
+--- a/src/gallium/drivers/r600/radeon_uvd.c
++++ b/src/gallium/drivers/r600/radeon_uvd.c
+@@ -13,6 +13,8 @@
+ 
+ #include "pipe/p_video_codec.h"
+ 
++#include "util/u_endian.h"
++#include "util/u_math.h"
+ #include "util/u_memory.h"
+ #include "util/u_video.h"
+ #include "util/vl_zscan_data.h"
+@@ -138,6 +140,53 @@
+ 		dec->it = (uint8_t *)(ptr + FB_BUFFER_OFFSET + dec->fb_size);
+ }
+ 
++static void bswap_dwords(void *data, unsigned size)
++{
++	uint32_t *dw = data;
++
++	for (unsigned i = 0; i < size / 4; ++i)
++		dw[i] = util_bswap32(dw[i]);
++}
++
++static void ruvd_msg_to_le(struct ruvd_msg *msg)
++{
++	unsigned msg_type = msg->msg_type;
++	unsigned stream_type = msg->body.decode.stream_type;
++	struct ruvd_h264 *h264 = &msg->body.decode.codec.h264;
++
++	bswap_dwords(msg, offsetof(struct ruvd_msg, body));
++
++	if (msg_type == RUVD_MSG_CREATE) {
++		bswap_dwords(&msg->body.create, sizeof(msg->body.create));
++		return;
++	}
++
++	if (msg_type != RUVD_MSG_DECODE)
++		return;
++
++	bswap_dwords(&msg->body.decode, offsetof(struct ruvd_msg, body.decode.reserved) -
++					offsetof(struct ruvd_msg, body.decode));
++
++	switch (stream_type) {
++	case RUVD_CODEC_H264:
++		bswap_dwords(h264, offsetof(struct ruvd_h264, chroma_format));
++		h264->slice_group_change_rate_minus1 =
++			util_bswap16(h264->slice_group_change_rate_minus1);
++		bswap_dwords(&h264->frame_num, offsetof(struct ruvd_h264, ref_frame_list) -
++					       offsetof(struct ruvd_h264, frame_num));
++		break;
++
++	case RUVD_CODEC_VC1:
++		bswap_dwords(&msg->body.decode.codec.vc1, sizeof(struct ruvd_vc1));
++		break;
++
++	case RUVD_CODEC_MPEG2:
++		bswap_dwords(&msg->body.decode.codec.mpeg2,
++			     offsetof(struct ruvd_mpeg2, load_intra_quantiser_matrix));
++		break;
++	}
++}
++
+ /* unmap and send a message command to the VCPU */
+ static void send_msg_buf(struct ruvd_decoder *dec)
+ {
+@@ -147,6 +196,9 @@
+ 	if (!dec->msg || !dec->fb)
+ 		return;
+ 
++	if (UTIL_ARCH_BIG_ENDIAN)
++		ruvd_msg_to_le(dec->msg);
++
+ 	/* grab the current message buffer */
+ 	buf = &dec->msg_fb_it_buffers[dec->cur_buffer];
+ 
+@@ -871,7 +923,7 @@
+ 	dec->msg->body.decode.extension_support = 0x1;
+ 
+ 	/* set at least the feedback buffer size */
+-	dec->fb[0] = dec->fb_size;
++	dec->fb[0] = util_cpu_to_le32(dec->fb_size);
+ 
+ 	send_msg_buf(dec);
+ 
+--- a/src/gallium/drivers/r600/r600_pipe.c
++++ b/src/gallium/drivers/r600/r600_pipe.c
+@@ -12,6 +12,7 @@
+ 
+ #include <errno.h>
+ #include "pipe/p_shader_tokens.h"
++#include "compiler/glsl_types.h"
+ #include "util/u_debug.h"
+ #include "util/u_endian.h"
+ #include "util/u_memory.h"
+@@ -663,6 +664,7 @@
+ 	}
+ 
+ 	r600_destroy_common_screen(&rscreen->b);
++	glsl_type_singleton_decref();
+ }
+ 
+ static struct pipe_resource *r600_resource_create(struct pipe_screen *screen,
+@@ -716,6 +718,7 @@
+ 	}
+ 
+ 	rscreen->b.b.finalize_nir = r600_finalize_nir;
++	glsl_type_singleton_init_or_ref();
+ 
+ 	rscreen->b.has_streamout = true;
+ 
+--- a/src/gallium/drivers/r600/radeon_video.c
++++ b/src/gallium/drivers/r600/radeon_video.c
+@@ -224,7 +224,7 @@
+ 			return profile != PIPE_VIDEO_PROFILE_MPEG1 &&
+ 				rscreen->family >= CHIP_PALM;
+ 		case PIPE_VIDEO_FORMAT_MPEG4_AVC:
+-			return true;
++			return profile <= PIPE_VIDEO_PROFILE_MPEG4_AVC_HIGH;
+ 		case PIPE_VIDEO_FORMAT_VC1:
+ 			return true;
+ 		case PIPE_VIDEO_FORMAT_HEVC:

@@ -17,7 +17,7 @@ def deze_mac(en):
     return P.jaartal(jaar), "blauw", (f"Your G5 is from {jaar}" if en else f"Jouw G5 komt uit {jaar}"), tekst
 def nu(en, map_="/sys/devices/platform/windfarm*"):
     """measured at the moment itself, from the fan control"""
-    T = [float(w) for w in (lees(f) for f in glob.glob(map_ + "/cpu-temp*")) if w.replace(".", "", 1).isdigit()]; V = [int(w.split()[0]) for w in (lees(f) for f in glob.glob(map_ + "/*fan*")) if w.endswith(" RPM") and w.split()[0].isdigit() and int(w.split()[0])]
+    T = [float(w) for w in (lees(f) for f in glob.glob(map_ + "/cpu-temp*") + glob.glob(map_ + "/cpu-diode-temp*")) if w.replace(".", "", 1).isdigit()]; V = [int(w.split()[0]) for w in (lees(f) for f in glob.glob(map_ + "/*fan*")) if w.endswith(" RPM") and w.split()[0].isdigit() and int(w.split()[0])]
     if not T: return None
     g = round(max(T)); n = len(V); w = (f" {n} fans keep it cool; the fastest turns {max(V)} times a minute." if en else f" {n} ventilatoren houden hem koel, de snelste draait {max(V)} keer per minuut.") if n > 1 else ""
     return P.thermometer((g - 20) / 70), "rood", (f"{g} °C at this moment" if en else f"Op dit moment {g} °C"), ("That is how warm your processor is while it unpacks AnodizedOS." if en else "Zo warm is je processor terwijl hij AnodizedOS uitpakt.") + w

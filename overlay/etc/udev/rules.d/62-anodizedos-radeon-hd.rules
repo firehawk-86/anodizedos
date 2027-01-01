@@ -1,0 +1,3 @@
+# Radeon HD 5770: the part of the card for sound through HDMI stays without a driver. The Mac's firmware does not start this card, and the kernel's sound driver would talk to it at boot, long before the card is switched on; nobody has tried that.
+# To try the sound: put a file with the same name and nothing in it in /run/udev/rules.d, and start with radeon.audio=1 on the boot line.
+ACTION=="add", SUBSYSTEM=="pci", ATTR{vendor}=="0x1002", ATTR{device}=="0xaa58", ATTR{driver_override}="none"

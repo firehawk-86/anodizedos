@@ -172,12 +172,24 @@ def vullen(a, sq, b, s, r, pw):
     mis = schrijf.wait(); p = subprocess.Popen(["sync", "-f", T]); v0 = max(vuil(), 1)
     while p.poll() is None: step(78 + int(18 * max(0, min(1, 1 - vuil() / v0))), "Alles naar de schijf schrijven"); time.sleep(.4)
     if mis or p.returncode: stop("schrijven naar de schijf mislukt")   # sync reports what the disk refused; unsquashfs only filled the memory
+def hdnaam():
+    try: return open("/proc/device-tree/aliases/hd").read().strip("\0\n ")
+    except OSError: return ""
+def startpad(of, model, hd=""):
+    """boot-device: two ways to the same GRUB, the firmware takes the next one when the first fails. The G5s of late 2005 start with the start file (tbxi) at the long
+    path. The first G5 (PowerMac7,2, Boot ROM 5.0.7f0) did not do that by itself, but it does start with "hd:2," and the path to GRUB (1 January 2027). So every other
+    old model gets that first, and the short name only when the firmware means this very disk with it; hd = what /aliases/hd says."""
+    full = re.sub(r":\d+$", "", of); a, b = hd.strip("/").split("/"), full.strip("/").split("/")
+    same = bool(hd) and len(a) == len(b) and all(y == x or y.startswith(x + "@") for x, y in zip(a, b))   # the short name leaves out some of the numbers
+    new = model in ("PowerMac11,2", "PowerMac12,1"); p = ("hd" if same and not new else full) + ":2,"
+    w = [p + "\\\\:tbxi", p + "\\System\\Library\\CoreServices\\grub.elf"]
+    return " ".join(w if new else w[::-1])
 def nvram(disk, boot):
-    """Let Open Firmware start AnodizedOS by default; not fatal, the Option key always works."""
+    """Let Open Firmware start AnodizedOS by default; not fatal, on most models the Option key works too."""
     try:
         of = subprocess.run(["ofpathname", os.path.basename(boot)], capture_output=True, text=True).stdout.strip()
         for a, n in (("/k2-sata-root@c/@", "/k2-sata-root@c/k2-sata@"), ("/@0:", "/disk@0:")): of = of.replace(a, n)   # ofpathname leaves these names out for the SATA bays of the G5
-        if of: sh("nvsetenv", "boot-device", re.sub(r":\d+$", "", of) + ":2,\\\\:tbxi", check=False)
+        if of: sh("nvsetenv", "boot-device", startpad(of, open("/proc/device-tree/model").read().strip("\0\n "), hdnaam()), check=False)
         else: print("let op: Open Firmware-pad niet gevonden, gebruik de Option-toets")
     except OSError as e: print("let op:", e)
 if __name__ == "__main__":

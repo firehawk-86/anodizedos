@@ -1,0 +1,54 @@
+Description: do not draw all tracks again at every step of the play line
+ While playing, PlayIndicatorOverlay updates the scroll bars 20 times a second,
+ and Viewport::UpdateScrollbarsForTracks() always asks for a full redraw when
+ the project is longer than the screen. More than half of the processor time of
+ playing went there on a Power Mac G5. Recording still redraws four times a
+ second, as TrackPanel::OnTimer() means it to.
+Author: AnodizedOS <anodizedos@proton.me>
+Forwarded: no
+--- a/libraries/lib-viewport/Viewport.cpp	2027-01-01 13:58:24.567080057 +0100
++++ b/libraries/lib-viewport/Viewport.cpp	2027-01-01 13:58:24.588177507 +0100
+@@ -266,7 +266,7 @@
+       return false;
+ }
+ 
+-void Viewport::UpdateScrollbarsForTracks()
++void Viewport::UpdateScrollbarsForTracks(bool periodic)
+ {
+    auto &project = mProject;
+    auto &tracks = TrackList::Get( project );
+@@ -401,6 +401,12 @@
+          totalHeight / scrollStep,
+          panelHeight / scrollStep, true);
+ 
++   // The play line calls this at every step.  Without a real change the
++   // tracks need no new drawing; they would be drawn twenty times a second.
++   if (periodic && !refresh && !rescroll &&
++       oldhstate == newhstate && oldvstate == newvstate)
++      return;
++
+    //Leo: this needs to be rescroll = rescroll && (... 
+    //if scrollbar hiding is to be reimplemented.
+    //Or maybe not. It's all broken anyway.  #2937
+--- a/libraries/lib-viewport/Viewport.h	2027-01-01 13:58:24.572080022 +0100
++++ b/libraries/lib-viewport/Viewport.h	2027-01-01 13:58:24.588467965 +0100
+@@ -167,7 +167,7 @@
+ 
+    //! Change scrollbar bounds in response to changes in the TrackList,
+    //! and sometimes rescroll to the top or left and repaint the whole view
+-   void UpdateScrollbarsForTracks();
++   void UpdateScrollbarsForTracks(bool periodic = false);
+ 
+    void HandleResize();
+ 
+--- a/src/tracks/ui/PlayIndicatorOverlay.cpp	2027-01-01 13:58:24.577079988 +0100
++++ b/src/tracks/ui/PlayIndicatorOverlay.cpp	2027-01-01 13:58:24.588697173 +0100
+@@ -232,7 +232,7 @@
+       // Always update scrollbars even if not scrolling the window. This is
+       // important when NEW audio is recorded, because this can change the
+       // length of the project and therefore the appearance of the scrollbar.
+-      viewport.UpdateScrollbarsForTracks();
++      viewport.UpdateScrollbarsForTracks(true);
+ 
+       if (onScreen)
+          mNewIndicatorX =

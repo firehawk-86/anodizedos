@@ -68,6 +68,8 @@ def icons(g):
     S["synaptic"] = tile() + crate(46, 132, INK) + crate(132, 132, INK) + crate(89, 50, "vio")
     S["stock_xfburn"] = tile() + platter() + line(arc(128, 128, 60, -20, 215), 32, a("cop"), 'style="stroke-linecap:butt"') + dot(128, 128, 27, "#fff", 'stroke="#9a9ca6" stroke-width="2.500"') + dot(128, 128, 12, PL)
     S["audacious"] = tile("gra") + shape("M98 62l90-20a8 8 0 0 1 10 8v106a28 24 0 1 1-20-23V92l-62 14v70a28 24 0 1 1-20-23V70a8 8 0 0 1 2-8z", "vio")
+    # Audacity, from Programs and Updates: a sound wave. WhiteSur has a plain music note, and with that it was taken for Audacious, the player (the owner, 1 January 2027)
+    S["audacity"] = tile("gra") + "".join(rr(51 + i * 22, 128 - h, 14, 2 * h, 7, a("teal"), 'stroke="#fff" stroke-opacity=".22" stroke-width="1.5"') for i, h in enumerate((14, 34, 62, 28, 78, 46, 20))) + line("M44 128H212", 4, W, 'stroke-opacity=".55"')
     S["htop"] = tile("gra") + "".join(line(f"M58 {y}v32M198 {y}v32", 7, "#8c919b") + "".join(rr(72 + k * 17, y + 2, 10, 28, 4, a("green") if k < n else "#fff", "" if k < n else 'fill-opacity=".13"') for k in range(7)) for y, n in ((62, 6), (112, 3), (162, 5)))
     # Doom 3, fetched by the user (src/doom3): Mars behind three steel bars
     S["anodizedos-doom3"] = tile("gra") + disc(128, 128, 80, "red") + "".join(dot(x, y, r, "#000", 'fill-opacity=".16"') for x, y, r in ((80, 104, 13), (104, 176, 10), (152, 84, 11), (178, 150, 15), (128, 132, 8))) + "".join(rr(x, 46, 20, 164, 6, "#c9ccd3", 'stroke="#fff" stroke-opacity=".5" stroke-width="2"') for x in (81, 118, 155))

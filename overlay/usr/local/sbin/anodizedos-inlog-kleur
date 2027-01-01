@@ -4,8 +4,19 @@
 O=/etc/lightdm/lightdm-gtk-greeter.conf.d; u=$(sed -n 's/^last-user=//p' /var/lib/lightdm/.cache/lightdm-gtk-greeter/state 2>/dev/null | head -n1)
 h=$(getent passwd "${u:-1000}" | cut -d: -f6); m=$(head -c 20 "$h/.config/anodizedos/uiterlijk" 2>/dev/null | head -n1); H=$(date +%-H)
 case $m in licht|donker) ;; *) if [ "$H" -ge 7 ] && [ "$H" -lt 19 ]; then m=licht; else m=donker; fi;; esac
+# The wallpaper that user chose for this look. A home is closed to others, so of an own picture the login screen gets a copy. Everything is read as that user, never as root:
+# a link must not lead this script to another file. A name goes into the settings of the login screen only when it is one of ours, in plain letters.
+b=/usr/share/backgrounds/anodizedos-$m.jpg; V=/var/lib/anodizedos; k=$h/.config/anodizedos/achtergrond-$m; g=$(getent passwd "${u:-1000}" | cut -d: -f3,4)
+als() { timeout 15 setpriv --reuid "${g%:*}" --regid "${g#*:}" --clear-groups env -i HOME="$h" PATH=/usr/local/bin:/usr/bin:/bin "$@" 2>/dev/null; }
+if [ -s "$k" ]; then f=$(als head -c 1000 "$k" | head -n 1)
+  case $f in
+  /usr/share/*) case $f in *..*|*[!A-Za-z0-9/._-]*) ;; *) [ -f "$f" ] && b=$f;; esac;;
+  /*) s=$(als stat -Lc '%Y %s' -- "$f") && { [ "$f $s" = "$(cat $V/inlog.stand 2>/dev/null)" ] && [ -s $V/inlog.jpg ] || {
+        mkdir -p $V; als anodizedos-uiterlijk inlogbeeld "$f" | head -c 20000000 > $V/inlog.nieuw; rm -f $V/inlog.stand
+        [ -s $V/inlog.nieuw ] && mv $V/inlog.nieuw $V/inlog.jpg && printf '%s\n' "$f $s" > $V/inlog.stand || { rm -f $V/inlog.nieuw; false; }; } && b=$V/inlog.jpg; };;
+  esac; fi
 if [ $m = donker ]; then t=Dark; i=AnodizedOS-dark; else t=Light; i=AnodizedOS-light; fi
-n=$(printf '[greeter]\nbackground=/usr/share/backgrounds/anodizedos-%s.jpg\ntheme-name=WhiteSur-%s\nicon-theme-name=%s' $m $t $i)
+n=$(printf '[greeter]\nbackground=%s\nuser-background=false\ntheme-name=WhiteSur-%s\nicon-theme-name=%s' "$b" $t $i)
 [ "$n" = "$(cat $O/kleur.conf 2>/dev/null)" ] || { mkdir -p $O; printf '%s\n' "$n" > $O/kleur.conf; }
 /usr/local/sbin/anodizedos-inlog-scherm uit > /dev/null 2>&1 &   # the login screen does not wait for it
 exit 0

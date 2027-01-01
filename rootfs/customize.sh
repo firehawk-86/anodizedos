@@ -52,6 +52,8 @@ D
 G=$R/usr/lib/anodizedos/gl; mkdir -p $G/r300; for l in /work/build/mesa-licht/libgallium-*.so; do n=${l##*/}; [ -e $R/usr/lib/powerpc64-linux-gnu/$n ] || { echo "!! Mesa: $n does not fit Debian's version"; continue; }
  install -m 644 $l $G/r300/$n; ln -sfn ../../powerpc64-linux-gnu/$n $G/$n; done; cp /work/build/mesa-licht/cards $G/r300/cards
 for l in /work/build/mesa-nv30/libgallium-*.so; do n=${l##*/}; [ -e $l ] && [ -e $G/r300/$n ] && install -D -m 644 $l $G/nv30/$n; done || :   # the same for NVIDIA (mesa-licht.sh nv30)
+# the same for the Radeon HD cards in the list (mesa-licht.sh r600). The list only together with the library: a card that is in it gets the desktop through this library, and Debian's own r600 draws a garbled picture here
+for l in /work/build/mesa-r600/libgallium-*.so; do n=${l##*/}; [ -e $l ] || continue; [ -e $G/r300/$n ] || { echo "!! Mesa for the Radeon HD: $n does not fit Debian's version"; continue; }; install -D -m 644 $l $G/r600/$n; ln -sfn $n $G/r600/r600_drv_video.so; install -m 644 /work/src/mesa/r600/cards $G/r600/cards; done
  echo /usr/lib/anodizedos/gl > $R/etc/ld.so.conf.d/00-anodizedos-gl.conf; c ldconfig; c ldconfig -p | grep libgallium
 # Firefox's own video library with AltiVec (it does not know the libavcodec 63 of the system)
 for f in libavcodec.so.62 libavutil.so.60 libswresample.so.6; do L=$(readlink -f $R/usr/lib/powerpc64-linux-gnu/$f); cp --remove-destination /work/overlay/usr/lib/powerpc64-linux-gnu/$f $R/usr/lib/powerpc64-linux-gnu/$f; done; [ -x $R/usr/bin/login ] || echo "BROKEN login"

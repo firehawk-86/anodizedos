@@ -30,7 +30,9 @@ static void leeg(void) { XSetForeground(D, G, dicht(0)); XFillRectangle(D, V, G,
 /* Switch the screen itself off. Here, and not with a timer of X: this program only runs when nothing asked to keep the screen on, so a film in the browser is never cut off.
  * Seen to come back on the real X1900 (kernel 7.3.11-anodizedos with the clock repair of src/patch_schermuit.py) and GeForce 6600 LE, 2026-12-27; a card without one of these two drivers keeps the picture. An empty file /etc/anodizedos/scherm-aan or ~/.config/anodizedos/scherm-aan keeps the screen on. */
 static void uit(void) {
-    char p[4096]; const char *h = getenv("HOME"); int a, b; snprintf(p, sizeof p, "%s/.config/anodizedos/scherm-aan", h ? h : "");
+    char p[4096], g[8] = ""; const char *h = getenv("HOME"); int a, b; FILE *f = fopen("/run/anodizedos-gpu", "r");
+    if (f) { if (!fgets(g, sizeof g, f)) *g = 0; fclose(f); } if (!strncmp(g, "safe", 4) && !getenv("SAVER_UIT")) return;   /* a driver can be loaded for one card while the picture is the firmware's, on another */
+    snprintf(p, sizeof p, "%s/.config/anodizedos/scherm-aan", h ? h : "");
     if (W < 640 || H < 480 || !access("/etc/anodizedos/scherm-aan", F_OK) || !access(p, F_OK) || (access("/sys/module/radeon", F_OK) && access("/sys/module/nouveau", F_OK) && !getenv("SAVER_UIT")) || !DPMSQueryExtension(D, &a, &b) || !DPMSCapable(D)) return;
     DPMSSetTimeouts(D, 0, 0, 0); DPMSEnable(D); DPMSForceLevel(D, DPMSModeOff); XSync(D, False); }
 /* wait for the next picture; ends the program when the window goes, sleeps for good when the time is up */

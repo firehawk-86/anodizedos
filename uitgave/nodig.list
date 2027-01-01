@@ -18,3 +18,5 @@ libsasl2-modules
 vlc-l10n
 claws-mail-i18n
 network-manager-l10n
+gnome-keyring
+libpam-gnome-keyring

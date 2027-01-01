@@ -4,7 +4,7 @@
 - The **A** at the top left is the menu of your Mac: settings, updates, lock, restart and shut down.
 - The dock at the bottom holds your programs. It slides away when a window reaches it. Move the mouse to the bottom edge to see it again.
 - Search with the magnifier in the bar: type the first letters of a program.
-- The half circle in the bar switches between light and dark. In **Appearance** you can let the clock decide.
+- The half circle in the bar switches between light and dark. In **Appearance** you can let the clock decide. You choose another wallpaper there too, and it is also used on the login screen. Light and dark each have their own.
 - Double-click an empty part of the bar to change its background.
 - Meters, the weather and the screensaver are in **First Steps**.
 
@@ -57,6 +57,15 @@ Then renew the start files in **Terminal**. After that it starts by itself:
 sudo anodizedos-opstart again
 ```
 
+## A graphics card made for a PC
+AnodizedOS knows the **Radeon HD 5770**, also one made for a PC. Only a G5 of late 2005 (Dual-Core or Quad) has a slot for it.
+
+1. Leave the Mac's own graphics card in, and put the new card in beside it.
+2. Start the Mac and open **Graphics Card** in the menu. Under "Starting with only this card" it says whether the Mac is ready for that. If not, choose **Prepare**.
+3. Only then take the Mac's own card out. Otherwise the Mac hangs when it starts: no picture, and the fans blow at full speed. Put the Mac card back in and it starts again.
+
+With only a PC card you do not see the start menu. The picture comes when AnodizedOS starts.
+
 ## Films and YouTube
 - **Cathode** is our own program for YouTube: search, follow channels and watch in one window.
 - Films from your disk play best in **mpv**, up to 1080p. **VLC** plays them too and has menus and buttons.
@@ -107,6 +116,12 @@ Restart once, and write down what you did just before it happened. That helps mo
 
 ### The picture stays black or looks wrong
 Restart and hold the down arrow after the start sound. The start menu then stays, instead of going on after one second. Choose **Safe graphics, if the screen stays black**. It is slow, but you can work.
+
+### A folder with a question mark
+The Mac does not know which disk to start from, for example after you cleared its PRAM. Hold Option (⌥) at the start and choose AnodizedOS. Does nothing happen then, as on a G5 of 2003? Start from our DVD (hold C), choose **Try AnodizedOS** and paste this line in the **Terminal**. It is for a disk in the upper bay. Then restart:
+```
+sudo nvsetenv boot-device 'hd:2,\System\Library\CoreServices\grub.elf'
+```
 
 ### It does not start after an update
 Choose **Previous kernel, if the new one does not start** in the same menu. It is there once the kernel has been updated.

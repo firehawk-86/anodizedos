@@ -1,0 +1,289 @@
+drm/radeon: 3D for a Radeon HD in the x16 slot of a PCIe Power Mac G5
+
+A Radeon HD 5770 failed its 3D test there ("ring 0 test failed (scratch(0x8504)=0xCAFEDEAD)") and worked in the other slots. The port (CPC945, 106b:005b) refuses a read of 256 bytes. With the card's own read size at 128 the test was good, but
+the card then has to split its reads, and it hangs as soon as two of its engines read together, or one writes while another reads (measured on the Dual, 2027-01-01, each setting on a fresh start; no setting of the card or the port cured it).
+So in this slot the card reads nothing in bulk from the Mac's memory: rings, command lists (a copy; the original stays in cacheable memory for the checker), semaphores and everything a program lets it read are in VRAM, and the processor brings
+it there. What the card writes (fences, interrupts, pictures read back) stays as it was. Only for Evergreen (HD 5000) and the HD 6000 cards that share its code, only in this slot.
+
+--- a/drivers/gpu/drm/radeon/evergreen.c
++++ b/drivers/gpu/drm/radeon/evergreen.c
+@@ -24,6 +24,9 @@
+ 
+ #include <linux/firmware.h>
+ #include <linux/pci.h>
++#ifdef CONFIG_PPC_PMAC
++#include <asm/machdep.h>
++#endif
+ #include <linux/slab.h>
+ 
+ #include <drm/drm_edid.h>
+@@ -1275,6 +1278,25 @@ int evergreen_set_uvd_clocks(struct rade
+ 	return 0;
+ }
+ 
++/*
++ * The x16 slot of a PCIe Power Mac G5 (CPC945) refuses reads of more than 128
++ * bytes: "ring 0 test failed". The card can be told to split its reads, but
++ * then it hangs as soon as two of its engines read at the same time, or one
++ * writes while another reads. So in this slot it reads next to nothing from
++ * system memory; writing is no problem. The other slots (HT2000) are fine.
++ */
++static bool evergreen_g5_x16_slot(struct radeon_device *rdev)
++{
++#ifdef CONFIG_PPC_PMAC
++	struct pci_dev *port = pcie_find_root_port(rdev->pdev);
++
++	return machine_is(powermac) && port &&
++	       port->vendor == PCI_VENDOR_ID_APPLE && port->device == 0x005b;
++#else
++	return false;
++#endif
++}
++
+ void evergreen_fix_pci_max_read_req_size(struct radeon_device *rdev)
+ {
+ 	int readrq;
+@@ -1287,6 +1309,13 @@ void evergreen_fix_pci_max_read_req_size
+ 	 */
+ 	if ((v == 0) || (v == 6) || (v == 7))
+ 		pcie_set_readrq(rdev->pdev, 512);
++
++	/* The card has a read size of its own (512) and is told to use that
++	 * one. PCIE_CONFIG_CNTL: bit 20 own size, bits 21-23 that size, 0 is
++	 * 128 bytes.
++	 */
++	if (rdev->no_bus_reads)
++		WREG32_PCIE(0x11, (RREG32_PCIE(0x11) & ~(7 << 21)) | (1 << 20));
+ }
+ 
+ void dce4_program_fmt(struct drm_encoder *encoder)
+@@ -5225,6 +5254,9 @@ int evergreen_init(struct radeon_device
+ 	radeon_get_clock_info(rdev_to_drm(rdev));
+ 	/* Fence driver */
+ 	radeon_fence_driver_init(rdev);
++	rdev->no_bus_reads = evergreen_g5_x16_slot(rdev);
++	if (rdev->no_bus_reads)
++		dev_info(rdev->dev, "x16 slot of a G5: everything the card reads goes to its own memory\n");
+ 	/* initialize AGP */
+ 	if (rdev->flags & RADEON_IS_AGP) {
+ 		r = radeon_agp_init(rdev);
+--- a/drivers/gpu/drm/radeon/radeon_cs.c
++++ b/drivers/gpu/drm/radeon/radeon_cs.c
+@@ -156,6 +156,12 @@ static int radeon_cs_parser_relocs(struc
+ 			if (domain == RADEON_GEM_DOMAIN_VRAM)
+ 				domain |= RADEON_GEM_DOMAIN_GTT;
+ 			p->relocs[i].allowed_domains = domain;
++
++			/* only what the card purely writes may stay in system memory */
++			if (p->rdev->no_bus_reads && (r->read_domains || !r->write_domain)) {
++				p->relocs[i].preferred_domains = RADEON_GEM_DOMAIN_VRAM;
++				p->relocs[i].allowed_domains = RADEON_GEM_DOMAIN_VRAM;
++			}
+ 		}
+ 
+ 		if (radeon_ttm_tt_has_userptr(p->rdev, p->relocs[i].robj->tbo.ttm)) {
+--- a/drivers/gpu/drm/radeon/radeon_gem.c
++++ b/drivers/gpu/drm/radeon/radeon_gem.c
+@@ -354,6 +354,10 @@ int radeon_gem_userptr_ioctl(struct drm_
+ 	uint32_t handle;
+ 	int r;
+ 
++	/* a program's own memory cannot move to VRAM */
++	if (rdev->no_bus_reads)
++		return -EPERM;
++
+ 	args->addr = untagged_addr(args->addr);
+ 
+ 	if (offset_in_page(args->addr | args->size))
+--- a/drivers/gpu/drm/radeon/radeon.h
++++ b/drivers/gpu/drm/radeon/radeon.h
+@@ -2370,6 +2370,14 @@ struct radeon_device {
+ 	struct radeon_ring		ring[RADEON_NUM_RINGS];
+ 	bool				ib_pool_ready;
+ 	struct radeon_sa_manager	ring_tmp_bo;
++	/* x16 slot of a PCIe Power Mac G5: the card must not read system
++	 * memory in bulk (evergreen_g5_x16_slot()). Rings, a copy of the IB
++	 * pool and everything a program lets the card read are in VRAM.
++	 */
++	bool				no_bus_reads;
++	struct radeon_bo		*ib_vram_bo;
++	u64				ib_vram_gpu_addr;
++	void				*ib_vram_ptr;
+ 	struct radeon_irq		irq;
+ 	struct radeon_asic		*asic;
+ 	struct radeon_gem		gem;
+--- a/drivers/gpu/drm/radeon/radeon_ib.c
++++ b/drivers/gpu/drm/radeon/radeon_ib.c
+@@ -80,6 +80,8 @@ int radeon_ib_get(struct radeon_device *
+ 		 * space and soffset is the offset inside the pool bo
+ 		 */
+ 		ib->gpu_addr = drm_suballoc_soffset(ib->sa_bo) + RADEON_VA_IB_OFFSET;
++	} else if (rdev->no_bus_reads) {
++		ib->gpu_addr = rdev->ib_vram_gpu_addr + drm_suballoc_soffset(ib->sa_bo);
+ 	} else {
+ 		ib->gpu_addr = radeon_sa_bo_gpu_addr(ib->sa_bo);
+ 	}
+@@ -136,6 +138,11 @@ int radeon_ib_schedule(struct radeon_dev
+ 		return -EINVAL;
+ 	}
+ 
++	/* built and checked in cacheable memory, read by the card in VRAM */
++	if (rdev->no_bus_reads)
++		memcpy_toio((void __iomem *)(rdev->ib_vram_ptr + drm_suballoc_soffset(ib->sa_bo)),
++			    ib->ptr, ib->length_dw * 4);
++
+ 	/* 64 dwords should be enough for fence too */
+ 	r = radeon_ring_lock(rdev, ring, 64 + RADEON_NUM_SYNCS * 8);
+ 	if (r) {
+@@ -184,6 +191,44 @@ int radeon_ib_schedule(struct radeon_dev
+ 	return 0;
+ }
+ 
++static void radeon_ib_vram_fini(struct radeon_device *rdev)
++{
++	if (!rdev->ib_vram_bo)
++		return;
++	if (!radeon_bo_reserve(rdev->ib_vram_bo, false)) {
++		if (rdev->ib_vram_ptr)
++			radeon_bo_kunmap(rdev->ib_vram_bo);
++		if (rdev->ib_vram_bo->tbo.pin_count)
++			radeon_bo_unpin(rdev->ib_vram_bo);
++		radeon_bo_unreserve(rdev->ib_vram_bo);
++	}
++	rdev->ib_vram_ptr = NULL;
++	radeon_bo_unref(&rdev->ib_vram_bo);
++}
++
++/* the copy of the IB pool in VRAM, for a card that must not read system memory */
++static int radeon_ib_vram_init(struct radeon_device *rdev)
++{
++	int r;
++
++	r = radeon_bo_create(rdev, RADEON_IB_POOL_SIZE * 64 * 1024, PAGE_SIZE,
++			     true, RADEON_GEM_DOMAIN_VRAM, 0, NULL, NULL,
++			     &rdev->ib_vram_bo);
++	if (r)
++		return r;
++	r = radeon_bo_reserve(rdev->ib_vram_bo, false);
++	if (!r) {
++		r = radeon_bo_pin(rdev->ib_vram_bo, RADEON_GEM_DOMAIN_VRAM,
++				  &rdev->ib_vram_gpu_addr);
++		if (!r)
++			r = radeon_bo_kmap(rdev->ib_vram_bo, &rdev->ib_vram_ptr);
++		radeon_bo_unreserve(rdev->ib_vram_bo);
++	}
++	if (r)
++		radeon_ib_vram_fini(rdev);
++	return r;
++}
++
+ /**
+  * radeon_ib_pool_init - Init the IB (Indirect Buffer) pool
+  *
+@@ -223,6 +268,15 @@ int radeon_ib_pool_init(struct radeon_de
+ 		return r;
+ 	}
+ 
++	if (rdev->no_bus_reads) {
++		r = radeon_ib_vram_init(rdev);
++		if (r) {
++			radeon_sa_bo_manager_suspend(rdev, &rdev->ring_tmp_bo);
++			radeon_sa_bo_manager_fini(rdev, &rdev->ring_tmp_bo);
++			return r;
++		}
++	}
++
+ 	rdev->ib_pool_ready = true;
+ 	radeon_debugfs_sa_init(rdev);
+ 	return 0;
+@@ -241,6 +295,7 @@ void radeon_ib_pool_fini(struct radeon_d
+ 	if (rdev->ib_pool_ready) {
+ 		radeon_sa_bo_manager_suspend(rdev, &rdev->ring_tmp_bo);
+ 		radeon_sa_bo_manager_fini(rdev, &rdev->ring_tmp_bo);
++		radeon_ib_vram_fini(rdev);
+ 		rdev->ib_pool_ready = false;
+ 	}
+ }
+--- a/drivers/gpu/drm/radeon/radeon_ring.c
++++ b/drivers/gpu/drm/radeon/radeon_ring.c
+@@ -180,9 +180,9 @@ void radeon_ring_commit(struct radeon_de
+ 	}
+ 	mb();
+ 	/* If we are emitting the HDP flush via MMIO, we need to do it after
+-	 * all CPU writes to VRAM finished.
++	 * all CPU writes to VRAM finished. The ring itself can be in VRAM too.
+ 	 */
+-	if (hdp_flush && rdev->asic->mmio_hdp_flush)
++	if ((hdp_flush || rdev->no_bus_reads) && rdev->asic->mmio_hdp_flush)
+ 		rdev->asic->mmio_hdp_flush(rdev);
+ 	radeon_ring_set_wptr(rdev, ring);
+ }
+@@ -385,6 +385,7 @@ int radeon_ring_restore(struct radeon_de
+ int radeon_ring_init(struct radeon_device *rdev, struct radeon_ring *ring, unsigned ring_size,
+ 		     unsigned rptr_offs, u32 nop)
+ {
++	u32 domain = rdev->no_bus_reads ? RADEON_GEM_DOMAIN_VRAM : RADEON_GEM_DOMAIN_GTT;
+ 	int r;
+ 
+ 	ring->ring_size = ring_size;
+@@ -394,7 +395,7 @@ int radeon_ring_init(struct radeon_devic
+ 	/* Allocate ring buffer */
+ 	if (ring->ring_obj == NULL) {
+ 		r = radeon_bo_create(rdev, ring->ring_size, PAGE_SIZE, true,
+-				     RADEON_GEM_DOMAIN_GTT, 0, NULL,
++				     domain, 0, NULL,
+ 				     NULL, &ring->ring_obj);
+ 		if (r) {
+ 			dev_err(rdev->dev, "(%d) ring create failed\n", r);
+@@ -403,7 +404,7 @@ int radeon_ring_init(struct radeon_devic
+ 		r = radeon_bo_reserve(ring->ring_obj, false);
+ 		if (unlikely(r != 0))
+ 			return r;
+-		r = radeon_bo_pin(ring->ring_obj, RADEON_GEM_DOMAIN_GTT,
++		r = radeon_bo_pin(ring->ring_obj, domain,
+ 					&ring->gpu_addr);
+ 		if (r) {
+ 			radeon_bo_unreserve(ring->ring_obj);
+--- a/drivers/gpu/drm/radeon/radeon_semaphore.c
++++ b/drivers/gpu/drm/radeon/radeon_semaphore.c
+@@ -52,6 +52,13 @@ int radeon_semaphore_create(struct radeo
+ 
+ 	*((uint64_t *)radeon_sa_bo_cpu_addr((*semaphore)->sa_bo)) = 0;
+ 
++	if (rdev->no_bus_reads) {
++		unsigned int o = drm_suballoc_soffset((*semaphore)->sa_bo);
++
++		(*semaphore)->gpu_addr = rdev->ib_vram_gpu_addr + o;
++		memset_io((void __iomem *)(rdev->ib_vram_ptr + o), 0, 8);
++	}
++
+ 	return 0;
+ }
+ 
+--- a/drivers/gpu/drm/radeon/radeon_ttm.c
++++ b/drivers/gpu/drm/radeon/radeon_ttm.c
+@@ -222,8 +222,22 @@ static int radeon_bo_move(struct ttm_buf
+ 		ttm_bo_move_null(bo, new_mem);
+ 		goto out;
+ 	}
+-	if (rdev->ring[radeon_copy_ring_index(rdev)].ready &&
+-	    rdev->asic->copy.copy != NULL) {
++	if (rdev->no_bus_reads && new_mem->mem_type == TTM_PL_VRAM &&
++	    old_mem->mem_type != TTM_PL_VRAM) {
++		/* By the processor, which reaches the first part of VRAM only;
++		 * from there the card moves it to its place.
++		 */
++		if (((u64)new_mem->start << PAGE_SHIFT) + new_mem->size >
++		    rdev->mc.visible_vram_size) {
++			hop->fpfn = 0;
++			hop->lpfn = rdev->mc.visible_vram_size >> PAGE_SHIFT;
++			hop->mem_type = TTM_PL_VRAM;
++			hop->flags = 0;
++			return -EMULTIHOP;
++		}
++		r = -ENODEV;
++	} else if (rdev->ring[radeon_copy_ring_index(rdev)].ready &&
++		   rdev->asic->copy.copy != NULL) {
+ 		if ((old_mem->mem_type == TTM_PL_SYSTEM &&
+ 		     new_mem->mem_type == TTM_PL_VRAM) ||
+ 		    (old_mem->mem_type == TTM_PL_VRAM &&

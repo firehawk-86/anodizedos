@@ -15,11 +15,12 @@ __ao_team() {
   *:1) TV=single TN="Single core kitten" TZ="One sword, one very big helmet.";;
   *:2) TV=dualproc TN="Dual processor cats" TZ="Two chips, two brothers.";;
  esac
- for __ao_a in "${PCI:-/sys/bus/pci/devices}"/*; do   # the first graphics card with a figure
+ __ao_k= __ao_l=; for __ao_a in "${PCI:-/sys/bus/pci/devices}"/*; do   # the graphics card that is in use (it has a driver); without any driver, as with safe graphics, the first card with a figure
   { read -r __ao_c < "$__ao_a/class" && read -r __ao_v < "$__ao_a/vendor" && read -r __ao_i < "$__ao_a/device"; } 2>/dev/null || continue
-  case $__ao_c in 0x03*) __ao_kaart "${__ao_v#0x}:${__ao_i#0x}"; [ -z "$TK" ] || break;; esac
+  case $__ao_c in 0x03*) __ao_l="$__ao_l ${__ao_v#0x}:${__ao_i#0x}"; [ -e "$__ao_a/driver" ] && { __ao_k=${__ao_v#0x}:${__ao_i#0x}; break; };; esac
  done
- unset __ao_a __ao_c __ao_v __ao_i
+ for __ao_a in ${__ao_k:-$__ao_l}; do __ao_kaart "$__ao_a"; [ -z "$TK" ] || break; done
+ unset __ao_a __ao_c __ao_v __ao_i __ao_k __ao_l
 }
 # PCI numbers: pci.ids. Every chip of a family gets the figure of that family, with its own name in front. Mobile versions are in the iMac G5.
 __ao_kaart() {
@@ -33,6 +34,7 @@ __ao_kaart() {
   1002:4e4[ab]) set -- 9800 "9800 XT";; 1002:4e4[89]) set -- 9800 "9800 Pro";; 1002:4e4[4-7]) set -- 9800 "9700";;
   1002:4a4f|1002:4b4[9bc]|1002:5d4[de]|1002:5d52) set -- x800 "X850";; 1002:4a4[89abcd]|1002:4a5[04]|1002:554[89abdef]|1002:5d4[89af]|1002:5d57) set -- x800 "X800";;
   1002:710[0-9ab]) set -- x1900 "X1800";; 1002:724[0378]|1002:7280) set -- x1900 "X1950";; 1002:724[4569abc]) set -- x1900 "X1900";;
+  1002:68b8) set -- hd5770 "HD 5770";;   # out of a Mac Pro
   *) return;;
  esac
  TK=$1; case $1 in
@@ -45,6 +47,7 @@ __ao_kaart() {
   9800) TD="rooster" TZ="$TZ Still the champion, ask him.";;
   x800) TD="fox" TZ="$TZ Quick and sly.";;
   x1900) TD="red panda" TZ="$TZ You will hear him coming.";;
+  hd5770) TD="wolf" TZ="$TZ Changed masters, kept the sword.";;
  esac
  TM="$2 $TD"
 }

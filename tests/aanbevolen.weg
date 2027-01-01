@@ -1,6 +1,5 @@
 # Recommended by Debian, looked at and left out on purpose (2026-12-31). PACKAGE reason. Read by tests/aanbevolen.py. Remove a line to be asked again.
-gnome-keyring STILL TO DO: without it a wireless password may be asked for again at every login, and a server's too; needs a trial with AirPort, and it wants the password of the login (autologin)
-cups-pk-helper STILL TO DO: does the printer window ask for a password too often without it?
+cups-pk-helper not needed: the first user is in the group lpadmin, and adding or removing a printer asks for no password (tried 2026-12-31, command and window)
 apparmor STILL TO DO: fences for programs, as Debian has them; needs a trial, costs time at the start
 colord colour profiles for screens and printers: a service that always runs
 xiccd same
@@ -46,7 +45,7 @@ libfile-fcntllock-perl same
 ffplay mpv and VLC are there
 fonts-droid-fallback Noto is there
 fonts-liberation-sans-narrow one more font
-gir1.2-secret-1 goes with gnome-keyring
+gir1.2-secret-1 only for programs in Python that keep passwords
 gnome-icon-theme we have our own icons
 gocryptfs backups with a password; Back In Time says so itself when it is wanted
 gstreamer1.0-gtk3 films inside a slide show
@@ -118,3 +117,4 @@ xfce4-power-manager-plugins brightness in the bar: no G5 has that
 xfonts-100dpi old bitmap fonts
 xserver-xorg we choose the drivers ourselves
 yelp our Help is a window of its own
+gnome-keyring-pkcs11 keys and certificates on a smart card through the same store; passwords of servers work without it

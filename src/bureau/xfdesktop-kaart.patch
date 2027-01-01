@@ -1,0 +1,58 @@
+The wallpaper lives on the graphics card instead of being sent there again with every drawing of the desktop.
+--- a/src/xfce-desktop.c
++++ b/src/xfce-desktop.c
+@@ -260,6 +260,38 @@
+     g_object_unref (bus);
+ }
+ 
++/* AnodizedOS: the wallpaper comes as a picture in the memory of this program. Every time a piece of the desktop was drawn
++ * again, also when a window only took the focus, the X server sent that whole picture to the graphics card once more: 9 MB
++ * on a 1920x1200 screen. So it goes to the card once, and what is drawn comes from there. */
++static cairo_surface_t *
++picture_on_the_card(XfceDesktop *desktop, cairo_surface_t *surface) {
++    GdkWindow *window = gtk_widget_get_window(GTK_WIDGET(desktop));
++
++    if (window != NULL
++        && cairo_surface_get_type(surface) == CAIRO_SURFACE_TYPE_IMAGE
++        && gdk_window_get_scale_factor(window) == 1)
++    {
++        cairo_surface_t *own = gdk_window_create_similar_surface(window,
++                                                                 CAIRO_CONTENT_COLOR,
++                                                                 cairo_image_surface_get_width(surface),
++                                                                 cairo_image_surface_get_height(surface));
++        cairo_t *cr = cairo_create(own);
++        cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
++        cairo_set_source_surface(cr, surface, 0, 0);
++        cairo_paint(cr);
++        gboolean good = cairo_status(cr) == CAIRO_STATUS_SUCCESS;
++        cairo_destroy(cr);
++        cairo_surface_flush(own);
++
++        if (good && cairo_surface_status(own) == CAIRO_STATUS_SUCCESS) {
++            return own;
++        }
++        cairo_surface_destroy(own);
++    }
++
++    return cairo_surface_reference(surface);
++}
++
+ static void
+ backdrop_loaded(cairo_surface_t *surface, GdkRectangle *region, GFile *image_file, GError *error, gpointer user_data) {
+     XfceDesktop *desktop = XFCE_DESKTOP(user_data);
+@@ -284,11 +316,10 @@
+     } else if (surface != NULL) {
+         g_clear_object(&desktop->backdrop_load_cancellable);
+ 
+-        if (desktop->bg_surface != surface) {
+-            if (desktop->bg_surface != NULL) {
+-                cairo_surface_destroy(desktop->bg_surface);
+-            }
+-            desktop->bg_surface = cairo_surface_reference(surface);
++        cairo_surface_t *old_surface = desktop->bg_surface;
++        desktop->bg_surface = picture_on_the_card(desktop, surface);
++        if (old_surface != NULL) {
++            cairo_surface_destroy(old_surface);
+         }
+         desktop->bg_surface_region = *region;
+ 

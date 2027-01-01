@@ -1,0 +1,22 @@
+#!/bin/sh
+# anodizedos-startblok kijk|meld|zet: (root) may the Mac's own graphics card come out, so that only the PC card stays?
+# A card made for a PC shows nothing before Linux. A G5 of late 2005 then hangs at the start (black, fans at full speed) unless its start file has the lines of src/opstartblok; new installations have them, an updated Mac does not.
+# kijk: 0 = they are there, or nothing in this Mac needs them; 1 = not there; 2 = no start partition of AnodizedOS found. Reads only.
+# meld: the same, and the answer in /run/anodizedos-startblok (goed or mist) for the window anodizedos-videokaart; no file when nothing here needs it. Runs when the desktop is up (anodizedos-gpu-ok.service).
+# zet: writes the start files again (anodizedos-opstart again) and looks whether the lines are there. The old partition is kept meanwhile, and put back when anything fails.
+P=${AO_PCI:-/sys/bus/pci/devices} K=${AO_CARDS:-/usr/lib/anodizedos/gl/r600/cards} R=${AO_RUN:-/run}/anodizedos-startblok V=${AO_VAR:-/var/lib/anodizedos}/start-voor.img
+nodig() { [ "${AO_MODEL:-$(tr -d '\0' < /proc/device-tree/model 2>/dev/null)}" = PowerMac11,2 ] && [ -e "$K" ] || return 1
+ for d in "$P"/*; do read -r v < "$d/vendor" && read -r c < "$d/class" && read -r i < "$d/device" || continue; case $v$c in 0x10020x03*) grep -qx "${i#0x}" "$K" && return 0;; esac; done 2>/dev/null; return 1; }
+deel() { B=$AO_DEEL; [ -n "$B" ] || { r=$(findmnt -nvo SOURCE /); B=${r%4}2; [ "$B" != "$r" ] && [ "$B" != "${r}2" ] && [ "$(blkid -o value -s LABEL "$B")" = AnodizedOS ] && [ "$(blkid -o value -s TYPE "$B")" = hfs ]; }; }
+staat() { T=$(mktemp -d) || return 2; n=2; HOME=$T hmount "$B" > /dev/null 2>&1 && { HOME=$T hcopy -r :System:Library:CoreServices:BootX "$T/b" 2>/dev/null && { grep -qa null-console "$T/b" && n=0 || n=1; }; HOME=$T humount > /dev/null 2>&1; }; rm -rf "$T"; return $n; }
+kijk() { nodig || return 0; deel || return 2; staat; }
+case $1 in
+kijk) kijk; exit;;
+meld) nodig || { rm -f "$R"; exit 0; }; kijk; case $? in 0) echo goed > "$R";; 1) echo mist > "$R";; *) rm -f "$R";; esac; exit 0;;
+zet) nodig && deel || { echo "nothing here needs it, or no start partition of AnodizedOS: nothing changed" >&2; exit 2; }
+ staat && { echo goed > "$R"; echo "already there"; exit 0; }
+ rm -f "$V"; dd if="$B" of="$V" bs=1M conv=fsync status=none && cmp -s "$B" "$V" || { rm -f "$V"; echo "no room to keep the old start files: nothing changed" >&2; exit 3; }
+ if ${AO_OPSTART:-anodizedos-opstart} again > /dev/null 2>&1 && staat; then rm -f "$V"; echo goed > "$R"; echo "ready"; exit 0; fi
+ if dd if="$V" of="$B" bs=1M conv=fsync,notrunc status=none && cmp -s "$B" "$V"; then rm -f "$V"; echo "failed, the old start files are back" >&2; exit 4; fi
+ echo "failed, and the old start files could not be put back: they are in $V. Do not switch this Mac off" >&2; exit 5;;
+*) sed -n 2,6p "$0"; exit 1;; esac

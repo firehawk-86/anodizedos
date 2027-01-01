@@ -1,0 +1,25 @@
+Description: Start on a 64-bit big endian processor
+ semctl() takes a union. A plain int arrives there as 0, so Audacity waited
+ for ever for its own "am I the only one" lock and never showed a window.
+Author: AnodizedOS <anodizedos@proton.me>
+Forwarded: no
+
+--- a/src/AudacityApp.cpp
++++ b/src/AudacityApp.cpp
+@@ -2169,8 +2169,14 @@
+       //
+       // Note that this action is NOT recorded in the semaphore's
+       // UNDO buffer.
+-      semctl(servid, 0, SETVAL, 1);
+-      semctl(lockid, 0, SETVAL, 1);
++      //
++      // The value has to be passed as this union: a plain int ends up in the
++      // other half of it on a 64-bit big endian machine, and the semaphores
++      // would be 0 (acquired) for good.
++      union { int val; void *buf; } released{};
++      released.val = 1;
++      semctl(servid, 0, SETVAL, released);
++      semctl(lockid, 0, SETVAL, released);
+ 
+       // Now acquire them so the semaphores will be set to the
+       // released state when the process terminates.

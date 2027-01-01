@@ -16,9 +16,9 @@ __ao_weetje() {
   set -- "$MODEL"; [ -n "$1" ] || { [ -r /proc/device-tree/model ] && if [ -n "$BASH_VERSION" ]; then read -r __ao_b < /proc/device-tree/model; else __ao_b=$(tr -d '\0' < /proc/device-tree/model); fi; set -- "$__ao_b"; }
   case $1 in PowerMac7,2) set -- 2003 6;; RackMac3,1) set -- 2004 1;; PowerMac7,3) set -- 2004 6;; PowerMac8,1) set -- 2004 8;; PowerMac9,1) set -- 2004 10;; PowerMac8,2) set -- 2005 5;; PowerMac11,2|PowerMac12,1) set -- 2005 10;; *) return;; esac
   __ao_nu '%Y %m'; __ao_b=${R#* }; __ao_b=$((${R% *} - $1 - (${__ao_b#0} < $2))); R=$1; [ $__ao_b -lt 0 ] || R="$1, $__ao_b years old";;   # a clock before that month is wrong (empty battery): only the year
- koeling)    # hottest processor and the fans, from the fan control of the G5 (windfarm)
+ koeling)    # hottest processor and the fans, from the fan control of the G5 (windfarm; cpu-diode-temp on the G5s of 2003 and 2004)
   set -- ${WF:-/sys/devices/platform/windfarm*} 0 0 99999 0   # folder, temperature, number of fans, slowest, fastest
-  for __ao_b in "$1"/cpu-temp*; do { read -r R < "$__ao_b"; } 2>/dev/null || continue; R=${R%.*}; [ "$R" -gt $2 ] 2>/dev/null && set -- "$1" $R 0 99999 0; done
+  for __ao_b in "$1"/cpu-temp* "$1"/cpu-diode-temp*; do { read -r R < "$__ao_b"; } 2>/dev/null || continue; R=${R%.*}; [ "$R" -gt $2 ] 2>/dev/null && set -- "$1" $R 0 99999 0; done
   for __ao_b in "$1"/*fan*; do { read -r R __ao_u < "$__ao_b"; } 2>/dev/null || continue; [ "$__ao_u" = RPM ] && [ "$R" -gt 0 ] 2>/dev/null || continue; set -- "$1" $2 $(($3 + 1)) $((R < $4 ? R : $4)) $((R > $5 ? R : $5)); done
   R=; [ $2 -gt 0 ] || return; R="$2 °C"; [ $3 = 0 ] && return; set -- "$1" $2 $3 $((($4 + 5) / 10 * 10)) $((($5 + 5) / 10 * 10)); R="$R, $3 fans at $4"; [ $4 = $5 ] || R="$R to $5"; R="$R rpm";;
  esac

@@ -1,0 +1,200 @@
+Description: Project files on a big endian processor
+ Audacity stops the build there on purpose: the sound in a project file is
+ little endian. Turn the blocks round where they go into and come out of the
+ file. The same for the texts and the numbers with a comma in the description
+ of the project, so that a project opens on every computer.
+Author: AnodizedOS <anodizedos@proton.me>
+Forwarded: no
+
+--- a/libraries/lib-project-file-io/SqliteSampleBlock.cpp
++++ b/libraries/lib-project-file-io/SqliteSampleBlock.cpp
+@@ -131,10 +131,29 @@
+    double mSumMax;
+    double mSumRms;
+ 
++};
++
++// The blobs in a project file are little endian on every computer, so that
++// a project can go from one to the other. On a big endian processor they are
++// turned round on their way into and out of the file, in one place each:
++// Commit() and GetBlob(). All sample formats are 2 or 4 bytes wide, and the
++// summaries are floats.
++static void SwapBlob(void *data, size_t bytes, size_t width)
++{
+ #if defined(WORDS_BIGENDIAN)
+-#error All sample block data is little endian...big endian not yet supported
++   auto p = static_cast<char *>(data);
++   if (width == 2)
++      for (const auto end = p + bytes / 2 * 2; p != end; p += 2) {
++         uint16_t v; memcpy(&v, p, 2); v = __builtin_bswap16(v); memcpy(p, &v, 2);
++      }
++   else {
++      wxASSERT(width == 4);
++      for (const auto end = p + bytes / 4 * 4; p != end; p += 4) {
++         uint32_t v; memcpy(&v, p, 4); v = __builtin_bswap32(v); memcpy(p, &v, 4);
++      }
++   }
+ #endif
+-};
++}
+ 
+ // Silent blocks use nonpositive id values to encode a length
+ // and don't occupy any rows in the database; share blocks for repeatedly
+@@ -679,7 +698,15 @@
+     */
+    wxASSERT(destformat == floatSample || destformat == srcformat);
+ 
+-   CopySamples(src + srcoffset,
++   src += srcoffset;
++#if defined(WORDS_BIGENDIAN)
++   // The memory belongs to SQLite: turn a copy round
++   std::vector<char> native(src, src + minbytes);
++   SwapBlob(native.data(), minbytes, SAMPLE_SIZE(srcformat));
++   src = native.data();
++#endif
++
++   CopySamples(src,
+                srcformat,
+                (samplePtr) dest,
+                destformat,
+@@ -775,6 +802,11 @@
+    auto db = DB();
+    int rc;
+ 
++   // These arrays are not used any more after this, see the resets below
++   SwapBlob(mSummary256.get(), mSummary256Bytes, sizeof(float));
++   SwapBlob(mSummary64k.get(), mSummary64kBytes, sizeof(float));
++   SwapBlob(mSamples.get(), mSampleBytes, SAMPLE_SIZE(mSampleFormat));
++
+    // Prepare and cache statement...automatically finalized at DB close
+    sqlite3_stmt *stmt = Conn()->Prepare(DBConnection::InsertSampleBlock,
+       "INSERT INTO sampleblocks (sampleformat, summin, summax, sumrms,"
+--- a/libraries/lib-project-file-io/ProjectSerializer.cpp
++++ b/libraries/lib-project-file-io/ProjectSerializer.cpp
+@@ -123,8 +123,7 @@
+ //    "Oh no!  I'm mixed-endian!" );
+ 
+ // Functions that can read and write native integer types to a canonicalized
+-// little-endian file format.  (We don't bother to do the same for floating
+-// point numbers.)
++// little-endian file format.
+ 
+ // Write native little-endian to little-endian file format
+ template <typename Number>
+@@ -182,6 +181,38 @@
+ static const auto ReadLongLong =
+    IsLittleEndian() ? &ReadLittleEndian<LongLong> : &ReadBigEndian<LongLong>;
+ 
++// Turn round each group of width bytes, on big endian machines only
++static void ToFromLittleEndian(void* data, size_t bytes, size_t width)
++{
++   if (IsLittleEndian() || width < 2)
++      return;
++   const auto begin = static_cast<unsigned char*>(data);
++   for (size_t i = 0; i + width <= bytes; i += width)
++      std::reverse(begin + i, begin + i + width);
++}
++
++// The characters of a string, each of them little endian
++static void WriteChars(MemoryStream& out, const wxString& value)
++{
++   const size_t len = value.length() * sizeof(wxStringCharType);
++   if (IsLittleEndian())
++   {
++      out.AppendData(value.wx_str(), len);
++      return;
++   }
++   std::vector<char> bytes(len);
++   memcpy(bytes.data(), value.wx_str(), len);
++   ToFromLittleEndian(bytes.data(), len, sizeof(wxStringCharType));
++   out.AppendData(bytes.data(), len);
++}
++
++// float and double, little endian too
++template <typename Number> void WriteReal(MemoryStream& out, Number value)
++{
++   ToFromLittleEndian(&value, sizeof(value), sizeof(value));
++   out.AppendData(&value, sizeof(value));
++}
++
+ // Functions to read and write certain lengths -- maybe we will change
+ // our choices for widths or signedness?
+ 
+@@ -391,7 +422,7 @@
+ 
+    const Length len = value.length() * sizeof(wxStringCharType);
+    WriteLength( mBuffer, len );
+-   mBuffer.AppendData(value.wx_str(), len);
++   WriteChars( mBuffer, value );
+ }
+ 
+ void ProjectSerializer::WriteAttr(const wxString & name, int value)
+@@ -439,7 +470,7 @@
+    mBuffer.AppendByte(FT_Float);
+    WriteName(name);
+ 
+-   mBuffer.AppendData(&value, sizeof(value));
++   WriteReal( mBuffer, value );
+    WriteDigits( mBuffer, digits );
+ }
+ 
+@@ -448,7 +479,7 @@
+    mBuffer.AppendByte(FT_Double);
+    WriteName(name);
+ 
+-   mBuffer.AppendData(&value, sizeof(value));
++   WriteReal( mBuffer, value );
+    WriteDigits( mBuffer, digits );
+ }
+ 
+@@ -458,7 +489,7 @@
+ 
+    Length len = value.length() * sizeof(wxStringCharType);
+    WriteLength( mBuffer, len );
+-   mBuffer.AppendData(value.wx_str(), len);
++   WriteChars( mBuffer, value );
+ }
+ 
+ void ProjectSerializer::Write(const wxString & value)
+@@ -466,7 +497,7 @@
+    mBuffer.AppendByte(FT_Raw);
+    Length len = value.length() * sizeof(wxStringCharType);
+    WriteLength( mBuffer, len );
+-   mBuffer.AppendData(value.wx_str(), len);
++   WriteChars( mBuffer, value );
+ }
+ 
+ void ProjectSerializer::WriteName(const wxString & name)
+@@ -491,7 +522,7 @@
+       mDict.AppendByte(FT_Name);
+       WriteUShort( mDict, id );
+       WriteUShort( mDict, len );
+-      mDict.AppendData(name.wx_str(), len);
++      WriteChars( mDict, name );
+ 
+       mDictChanged = true;
+    }
+@@ -554,6 +585,7 @@
+       bytes.resize( len );
+       auto data = bytes.data();
+       in.Read( data, len );
++      ToFromLittleEndian( data, len, mCharSize );
+ 
+       stringsCount++;
+       stringsLength += len;
+@@ -638,6 +670,7 @@
+ 
+                id = ReadUShort( in );
+                in.Read(&val, sizeof(val));
++               ToFromLittleEndian(&val, sizeof(val), sizeof(val));
+                /* int dig = */ReadDigits(in);
+ 
+                adapter.WriteAttr(Lookup(id), val);
+@@ -650,6 +683,7 @@
+ 
+                id = ReadUShort( in );
+                in.Read(&val, sizeof(val));
++               ToFromLittleEndian(&val, sizeof(val), sizeof(val));
+                /*int dig = */ReadDigits(in);
+ 
+                adapter.WriteAttr(Lookup(id), val);

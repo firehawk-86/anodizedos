@@ -1,0 +1,33 @@
+Description: the first half second of the first play was silent
+ AudioIoCallback::mbHasSoloSequences had no value until the PortAudio callback
+ ran for the first time, but the buffers are filled before that and read it. With
+ anything but zero in that memory every track without solo was silenced there.
+ Later plays used the count of the play before, which is wrong after a change
+ of the solo buttons. Count before the buffers are filled.
+Author: AnodizedOS <anodizedos@proton.me>
+Forwarded: no
+--- a/libraries/lib-audio-io/AudioIO.cpp	2027-01-01 14:16:59.561463248 +0100
++++ b/libraries/lib-audio-io/AudioIO.cpp	2027-01-01 14:16:59.576487789 +0100
+@@ -1033,6 +1033,11 @@
+    mPlaybackSchedule.mTimeQueue.Prime(mPlaybackSchedule.GetSequenceTime());
+    // else recording only without overdub
+ 
++   // Priming the buffers asks already whether some other sequence is soloing.
++   // The callback counts them too, but only when the stream runs: too late for
++   // the first part of the sound.
++   mbHasSoloSequences = CountSoloingSequences() > 0;
++
+    // We signal the audio thread to call SequenceBufferExchange, to prime the RingBuffers
+    // so that they will have data in them when the stream starts.  Having the
+    // audio thread call SequenceBufferExchange here makes the code more predictable, since
+--- a/libraries/lib-audio-io/AudioIO.h	2027-01-01 14:16:59.565463216 +0100
++++ b/libraries/lib-audio-io/AudioIO.h	2027-01-01 14:16:59.575751836 +0100
+@@ -179,7 +179,7 @@
+    void CallbackCheckCompletion(
+       int &callbackReturn, unsigned long len);
+ 
+-   int mbHasSoloSequences;
++   int mbHasSoloSequences{ 0 };
+    int mCallbackReturn;
+    // Helpers to determine if sequences have already been faded out.
+    unsigned  CountSoloingSequences();

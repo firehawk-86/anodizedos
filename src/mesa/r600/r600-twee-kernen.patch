@@ -1,0 +1,44 @@
+diff -ru a/src/gallium/drivers/r600/r600_buffer_common.c b/src/gallium/drivers/r600/r600_buffer_common.c
+--- a/src/gallium/drivers/r600/r600_buffer_common.c	2026-12-31 20:52:40.125533262 +0100
++++ b/src/gallium/drivers/r600/r600_buffer_common.c	2026-12-31 20:52:40.134827199 +0100
+@@ -269,10 +269,16 @@
+ 	struct r600_common_context *rctx = (struct r600_common_context*)ctx;
+ 	struct r600_transfer *transfer;
+ 
+-	if (usage & TC_TRANSFER_MAP_THREADED_UNSYNC)
++	/* The GL thread of the application maps buffers beside the driver thread:
++	 * the pools of this context belong to the driver thread only. */
++	if (usage & PIPE_MAP_THREAD_SAFE)
++		transfer = CALLOC_STRUCT(r600_transfer);
++	else if (usage & TC_TRANSFER_MAP_THREADED_UNSYNC)
+ 		transfer = slab_zalloc(&rctx->pool_transfers_unsync);
+ 	else
+ 		transfer = slab_zalloc(&rctx->pool_transfers);
++	if (!transfer)
++		return NULL;
+ 
+ 	pipe_resource_reference(&transfer->b.b.resource, resource);
+ 	transfer->b.b.usage = usage;
+@@ -502,7 +508,10 @@
+ 
+ 	/* Don't use pool_transfers_unsync. We are always in the driver
+ 	 * thread. */
+-	slab_free(&rctx->pool_transfers, transfer);
++	if (transfer->usage & PIPE_MAP_THREAD_SAFE)
++		FREE(transfer);
++	else
++		slab_free(&rctx->pool_transfers, transfer);
+ }
+ 
+ void r600_buffer_subdata(struct pipe_context *ctx,
+diff -ru a/src/gallium/drivers/r600/r600_pipe.c b/src/gallium/drivers/r600/r600_pipe.c
+--- a/src/gallium/drivers/r600/r600_pipe.c	2026-12-31 20:52:40.126956218 +0100
++++ b/src/gallium/drivers/r600/r600_pipe.c	2026-12-31 20:52:40.134883118 +0100
+@@ -458,6 +458,7 @@
+ 	caps->legacy_math_rules = true;
+ 	caps->can_bind_const_buffer_as_vertex = true;
+ 	caps->allow_mapped_buffers_during_execution = true;
++	caps->map_unsynchronized_thread_safe = true;
+ 	caps->robust_buffer_access_behavior = true;
+ 
+ 	caps->vertex_input_alignment = PIPE_VERTEX_INPUT_ALIGNMENT_4BYTE;

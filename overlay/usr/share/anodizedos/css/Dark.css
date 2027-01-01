@@ -53,3 +53,16 @@ vte-terminal { padding: 12px 14px; }
 #XfceNotifyWindow label, #XfceNotifyWindow image { color: #f5f5f7; text-shadow: none; -gtk-icon-shadow: none; }
 #XfceNotifyWindow progressbar trough { min-height: 6px; border: none; border-radius: 3px; background-color: alpha(#f5f5f7, 0.22); }
 #XfceNotifyWindow progressbar progress { min-height: 6px; border: none; border-radius: 3px; background-color: @theme_selected_bg_color; }
+
+/* No soft fading of large areas: when a window gets or loses the focus the theme repaints everything in it for 200 to 300 ms, the desktop with its whole wallpaper too. A G5 needs that time for the window itself. Small things under the mouse keep their fade. */
+.view, iconview, .view:selected, iconview:selected, entry, row, row:not(:hover), headerbar:backdrop, menubar > menuitem, .menubar > menuitem, XfdesktopIconView.view, XfdesktopIconView.view.label, XfdesktopIconView.view.label:selected { transition: none; }
+button:not(:hover):not(:active):not(:checked), scrollbar, decoration:backdrop { transition: none; }
+
+/* chosen files in Files: the theme wrote dark letters on the blue plate, and showed nothing at all when the window is not the active one. Files takes the plate itself from the two colour names */
+@define-color theme_unfocused_selected_bg_color #5b6270;
+window.thunar .standard-view.frame widget.view:selected { color: #ffffff; }
+window.thunar:backdrop .standard-view.frame widget.view:selected, window.thunar:backdrop .standard-view.frame treeview.view:selected { color: #ffffff; }
+/* a hair of difference on purpose: Files draws the list once too early, and GTK only draws it again when a colour of the list itself changes */
+window.thunar:backdrop .standard-view.frame .view { color: #d6d6d8; }
+/* Files colours the picture of a chosen file with this: with the dark background the folders turned almost black in a window that is not the active one */
+window.thunar .standard-view.frame widget.view:active { background-color: #ffffff; }

@@ -10,7 +10,7 @@ def edit(f,pairs):
     open(p,'w').write(s)
 
 edit('radeon.h',[('bool radeon_get_bios(struct radeon_device *rdev);\n',
-'bool radeon_get_bios(struct radeon_device *rdev);\nbool radeon_pmac_bios_available(struct pci_dev *pdev);\n')])
+'bool radeon_get_bios(struct radeon_device *rdev);\nbool radeon_pmac_bios_available(struct pci_dev *pdev, enum radeon_family family);\n')])
 
 edit('radeon_bios.c',[
 ('#include <linux/acpi.h>\n','#include <linux/acpi.h>\n#include <linux/firmware.h>\n'),
@@ -21,8 +21,13 @@ edit('radeon_bios.c',[
  * the driver cannot do anything on R5xx and later without its tables. Allow
  * to provide the image of the PC card with the same chip as a file:
  * radeon/vbios-<vendor>-<device>.bin, or radeon/vbios.bin.
+ *
+ * The name without numbers is for a Mac with one card, of the X1000 family.
+ * R600 and later come with a PC BIOS in their own ROM and never get that file:
+ * it could be the image of another card in the same Mac.
  */
-static const struct firmware *radeon_pmac_request_bios(struct pci_dev *pdev)
+static const struct firmware *radeon_pmac_request_bios(struct pci_dev *pdev,
+						       enum radeon_family family)
 {
 	const struct firmware *fw;
 	char name[40];
@@ -31,6 +36,8 @@ static const struct firmware *radeon_pmac_request_bios(struct pci_dev *pdev)
 	snprintf(name, sizeof(name), "radeon/vbios-%04x-%04x.bin",
 		 pdev->vendor, pdev->device);
 	if (firmware_request_nowarn(&fw, name, &pdev->dev)) {
+		if (family >= CHIP_R600)
+			return NULL;
 		strscpy(name, "radeon/vbios.bin");
 		if (firmware_request_nowarn(&fw, name, &pdev->dev))
 			return NULL;
@@ -58,7 +65,7 @@ static bool radeon_pmac_read_bios(struct radeon_device *rdev)
 	rdev->bios = NULL;
 	if (!machine_is(powermac))
 		return false;
-	fw = radeon_pmac_request_bios(rdev->pdev);
+	fw = radeon_pmac_request_bios(rdev->pdev, rdev->family);
 	if (!fw)
 		return false;
 	/* ATOM tables may be patched at run time, so keep a private copy */
@@ -68,20 +75,33 @@ static bool radeon_pmac_read_bios(struct radeon_device *rdev)
 }
 
 /* Tells before touching the hardware if the card can be driven at all */
-bool radeon_pmac_bios_available(struct pci_dev *pdev)
+bool radeon_pmac_bios_available(struct pci_dev *pdev, enum radeon_family family)
 {
 	const struct firmware *fw;
 	uint8_t __iomem *rom;
-	bool x86 = false;
+	bool x86 = false, woken = false;
 	size_t size;
+	u16 cmd;
 
 	if (!machine_is(powermac))
 		return true;
 
-	fw = radeon_pmac_request_bios(pdev);
+	fw = radeon_pmac_request_bios(pdev, family);
 	if (fw) {
 		release_firmware(fw);
 		return true;
+	}
+
+	/*
+	 * Open Firmware does not start a card with a PC ROM: it does not answer
+	 * to memory reads yet and its ROM would read as ffff. Switch such a card
+	 * on for this look; a card the firmware did start is left as it is.
+	 */
+	pci_read_config_word(pdev, PCI_COMMAND, &cmd);
+	if (!(cmd & PCI_COMMAND_MEMORY)) {
+		if (pci_enable_device(pdev))
+			return false;
+		woken = true;
 	}
 
 	rom = pci_map_rom(pdev, &size);
@@ -93,6 +113,8 @@ bool radeon_pmac_bios_available(struct pci_dev *pdev)
 		}
 		pci_unmap_rom(pdev, rom);
 	}
+	if (woken)
+		pci_disable_device(pdev);
 	return x86;
 }
 #else
@@ -101,7 +123,7 @@ static bool radeon_pmac_read_bios(struct radeon_device *rdev)
 	return false;
 }
 
-bool radeon_pmac_bios_available(struct pci_dev *pdev)
+bool radeon_pmac_bios_available(struct pci_dev *pdev, enum radeon_family family)
 {
 	return true;
 }
@@ -118,7 +140,8 @@ edit('radeon_drv.c',[('	/* Get rid of things like offb */\n','''	/*
 	 * AVIVO and later need an ATOM BIOS. Find out before the firmware's
 	 * framebuffer is gone; otherwise the screen stays black.
 	 */
-	if ((flags & RADEON_FAMILY_MASK) >= CHIP_RS600 && !radeon_pmac_bios_available(pdev)) {
+	if ((flags & RADEON_FAMILY_MASK) >= CHIP_RS600 &&
+	    !radeon_pmac_bios_available(pdev, flags & RADEON_FAMILY_MASK)) {
 		dev_info(dev, "no ATOM BIOS on this Mac card and none in /lib/firmware/radeon, keeping the firmware framebuffer\\n");
 		return -ENODEV;
 	}

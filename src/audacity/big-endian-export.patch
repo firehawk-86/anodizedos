@@ -1,0 +1,34 @@
+Description: Export through another program on a big endian processor
+ The samples have to be turned round for the WAV header that Audacity writes,
+ but this code did not compile (the buffer is const) and would have rounded
+ them to whole numbers.
+Author: AnodizedOS <anodizedos@proton.me>
+Forwarded: no
+
+--- a/modules/import-export/mod-cl/ExportCL.cpp
++++ b/modules/import-export/mod-cl/ExportCL.cpp
+@@ -648,6 +648,8 @@
+    {
+       size_t numBytes = 0;
+       constSamplePtr mixed = nullptr;
++      // Only for big endian machines, see below
++      std::vector<wxUint32> swapped;
+ 
+       wxOutputStream *os = process.GetOutputStream();
+       auto closeIt = finally ( [&] {
+@@ -673,10 +675,11 @@
+             // Byte-swapping is necessary on big-endian machines, since
+             // WAV files are little-endian
+ #if wxBYTE_ORDER == wxBIG_ENDIAN
+-            auto buffer = (const float *) mixed;
+-            for (int i = 0; i < numBytes; i++) {
+-               buffer[i] = wxUINT32_SWAP_ON_BE(buffer[i]);
+-            }
++            swapped.resize(numBytes);
++            memcpy(swapped.data(), mixed, numBytes * sizeof(wxUint32));
++            for (auto &sample : swapped)
++               sample = wxUINT32_SWAP_ALWAYS(sample);
++            mixed = reinterpret_cast<constSamplePtr>(swapped.data());
+ #endif
+             numBytes *= SAMPLE_SIZE(floatSample);
+          }

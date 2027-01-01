@@ -17,7 +17,7 @@ def info():
     g5 = cpu.startswith("PPC970"); names = {"PowerMac11,2": t("Power Mac G5 (eind 2005)", "Power Mac G5 (Late 2005)"), "PowerMac7,2": "Power Mac G5", "PowerMac7,3": "Power Mac G5", "PowerMac9,1": t("Power Mac G5 (eind 2004)", "Power Mac G5 (Late 2004)"), "PowerMac8,1": "iMac G5", "PowerMac8,2": "iMac G5", "PowerMac12,1": "iMac G5 (iSight)", "RackMac3,1": "Xserve G5"}
     mem = int(re.search(r"MemTotal:\s*(\d+)", rd("/proc/meminfo"))[1]) / 1048576; gb = min((x for x in (.5, 1, 1.5, 2, 2.5, 3, 4, 4.5, 5, 6, 7, 8, 8.5, 9, 10, 12, 14, 16) if x >= mem), default=mem)
     r = rd(f"/run/user/{os.getuid()}/anodizedos-renderer"); gpu = ""
-    try: gpu = next((re.sub(r".*: ", "", l) for l in subprocess.run(["lspci"], capture_output=True, text=True).stdout.splitlines() if re.search("VGA|Display", l)), "")
+    try: k = [l for l in subprocess.run(["lspci", "-D"], capture_output=True, text=True).stdout.splitlines() if re.search("VGA|Display", l)]; gpu = re.sub(r"^\S+ .*?: ", "", next((l for l in k if os.path.basename(os.path.realpath("/sys/bus/pci/devices/" + l.split()[0] + "/driver")) in ("radeon", "nouveau")), (k or [""])[0]))   # two cards: the one that has a driver
     except OSError: pass
     b = re.search(r"\[(.*?)\]", gpu); gpu = (("ATI " if "ATI" in gpu else "") + b[1] if b and not b[1].startswith("AMD") else (re.findall(r"\[(.*?)\]", gpu) or [gpu])[-1]) or t("onbekend", "unknown")
     if "724b" in subprocess.run(["lspci", "-n"], capture_output=True, text=True).stdout: gpu = "ATI Radeon X1900"

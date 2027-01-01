@@ -1,0 +1,60 @@
+# A restart of a Power Mac does not reset its cards, and this driver puts the card to sleep first on every ppc64 (radeon_pci_shutdown). With an HD 5770 in use that sleep froze the G5 (2026-12-31): it did not even
+# get to its restart (no chime, fans at full speed). So: no sleep. The full reset and the switched off addresses are a precaution: the next start then finds the card as after the power button. Two restarts with it came back; without it none was tried fairly. The older cards: as before.
+--- a/drivers/gpu/drm/radeon/radeon_device.c
++++ b/drivers/gpu/drm/radeon/radeon_device.c
+@@ -28,6 +28,9 @@
+ 
+ #include <linux/efi.h>
+ #include <linux/pci.h>
++#ifdef CONFIG_PPC_PMAC
++#include <asm/machdep.h>
++#endif
+ #include <linux/pm_runtime.h>
+ #include <linux/slab.h>
+ #include <linux/vga_switcheroo.h>
+@@ -1633,7 +1636,10 @@
+ 	} else if (suspend) {
+ 		/* Shut down the device */
+ 		pci_disable_device(pdev);
+-		pci_set_power_state(pdev, PCI_D3hot);
++#ifdef CONFIG_PPC_PMAC
++		if (!machine_is(powermac) || rdev->family < CHIP_R600)
++#endif
++			pci_set_power_state(pdev, PCI_D3hot);
+ 	}
+ 
+ 	if (notify_clients)
+--- a/drivers/gpu/drm/radeon/radeon_drv.c
++++ b/drivers/gpu/drm/radeon/radeon_drv.c
+@@ -36,6 +36,9 @@
+ #include <linux/vga_switcheroo.h>
+ #include <linux/mmu_notifier.h>
+ #include <linux/pci.h>
++#ifdef CONFIG_PPC_PMAC
++#include <asm/machdep.h>
++#endif
+ 
+ #include <drm/clients/drm_client_setup.h>
+ #include <drm/drm_drv.h>
+@@ -390,6 +393,21 @@
+ 	 */
+ 	radeon_suspend_kms(pci_get_drvdata(pdev), true, true, false);
+ #endif
++#ifdef CONFIG_PPC_PMAC
++	/*
++	 * The firmware of a Power Mac knows nothing about a Radeon HD. Hand the
++	 * card back as it was found: reset, and answering to no address.
++	 */
++	if (machine_is(powermac)) {
++		struct drm_device *ddev = pci_get_drvdata(pdev);
++		struct radeon_device *rdev = ddev ? ddev->dev_private : NULL;
++
++		if (rdev && rdev->family >= CHIP_R600 && rdev->asic->asic_reset) {
++			rdev->asic->asic_reset(rdev, true);
++			pci_write_config_word(pdev, PCI_COMMAND, 0);
++		}
++	}
++#endif
+ }
+ 
+ static int radeon_pmops_suspend(struct device *dev)

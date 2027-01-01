@@ -1,0 +1,29 @@
+pci: a Power Mac never puts a PCIe slot to sleep. With nothing in the x16 slot (the port of the U4, 0000:00:0b.0) the kernel lets that port sleep, and pci_device_shutdown wakes it at every restart and shutdown: there the G5 froze
+for good: no chime, black screen, after some minutes the fans at full speed (Radeon HD 5770 in slot 3 as the only card, three times out of three, 2027-01-01). Seen with a module that kept the network on: the last message is "pcieport 0000:00:0b.0: shutdown".
+On a PC the kernel only trusts ports from 2015 and later with this sleep; other machines it does not ask for their age. pcie_port_pm=force still turns it on.
+
+--- a/drivers/pci/pci.c
++++ b/drivers/pci/pci.c
+@@ -19,6 +19,9 @@
+ #include <linux/of.h>
+ #include <linux/of_pci.h>
+ #include <linux/pci.h>
++#ifdef CONFIG_PPC_PMAC
++#include <asm/machdep.h>
++#endif
+ #include <linux/pm.h>
+ #include <linux/slab.h>
+ #include <linux/module.h>
+@@ -3068,6 +3071,12 @@
+ 
+ 		if (pci_bridge_d3_force)
+ 			return true;
++
++#ifdef CONFIG_PPC_PMAC
++		/* An empty x16 slot of a G5 freezes the machine when it wakes */
++		if (machine_is(powermac))
++			return false;
++#endif
+ 
+ 		/* Even the oldest 2010 Thunderbolt controller supports D3. */
+ 		if (bridge->is_thunderbolt)

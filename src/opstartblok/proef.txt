@@ -1,0 +1,37 @@
+hex
+40 buffer: az-buf
+: az-note
+ " /options" find-package 0= if drop exit then
+ " oem-banner" rot get-package-property if 0 0 else decode-string 2swap 2drop then
+ 3e min tuck az-buf swap move
+ tuck az-buf + c!
+ az-buf swap 1+ " oem-banner" $setenv
+ " sync-nvram" $find if execute else 2drop then ;
+: az-n ['] az-note catch if drop then ;
+: az-name " null-console" ;
+: az-make
+ " /" find-device new-device az-name device-name
+ " : open true ; : close ; : write nip ; : read 2drop -2 ; : color! 2drop 2drop ;" evaluate
+ " finish-device device-end" evaluate
+ " /aliases" find-device " /null-console" encode-string " screen" property device-end ;
+: az-none?
+ " display-type" rot get-package-property if false exit then
+ drop " NONE" comp 0= ;
+: az-state
+ " /aliases" find-package 0= if 1 exit then
+ " screen" rot get-package-property if 1 exit then
+ decode-string 2swap 2drop find-package 0= if 4 exit then
+ dup az-none? if drop 2 exit then
+ " width" rot get-package-property if 5 exit then
+ decode-int nip nip if 0 else 3 then ;
+: az-do
+ 73 az-n
+ ['] az-state catch if 65 az-n exit then
+ dup 30 + az-n
+ dup 1 = over 2 = or swap 3 = or
+ if ['] az-make catch
+  if 78 az-n " device-end : output 2drop ;" evaluate else 64 az-n then
+ then ;
+az-do
+' output value az-out
+: output 6f az-n az-out execute 4f az-n ;

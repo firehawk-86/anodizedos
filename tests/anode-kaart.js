@@ -1,0 +1,19 @@
+// anode-kaart.js [FILE]: overlay/usr/lib/firefox/anode.cfg with a made-up Firefox around it: which preferences come out, for a card, the words in /run and ANODE_KAART. Run with node; all columns are printed, look at the last ones.
+const fs = require("fs"), vm = require("vm"), src = fs.readFileSync(process.argv[2] || __dirname + "/../overlay/usr/lib/firefox/anode.cfg", "utf8").replace(/^.*\n/, "\n");
+function start(card, words, env, policy = true) {
+  const files = {}, D = {}, obs = []; if (card !== null) files["/run/user/1000/anodizedos-renderer"] = card; if (words !== null) files["/run/anodizedos-radeon-hd"] = words; const errors = []; let calls = 0;
+  const branch = { getBoolPref: (n, d) => (n in D ? D[n] : d), setBoolPref: (n, v) => { if (++calls > 50) throw new Error("goes round and round"); const was = D[n]; D[n] = v; if (was !== v) obs.filter(o => o[0] === n).forEach(o => o[1]({}, "nsPref:changed", n)); }, getCharPref: (n, d) => (n in D ? D[n] : d) };
+  const Services = { env: { get: n => ({ XDG_RUNTIME_DIR: "/run/user/1000", ...env })[n] || "", exists: n => n in env, set() {} }, prefs: { ...branch, getDefaultBranch: () => branch, addObserver: (n, f) => obs.push([n, f]) }, locale: { appLocaleAsBCP47: "en-US", requestedLocales: [] }, obs: { addObserver() {} }, ww: { registerNotification() {} }, mm: { addMessageListener() {}, loadFrameScript() {} }, ppmm: { addMessageListener() {}, loadProcessScript() {} } };
+  let open; const any = () => new Proxy(function () {}, { get: (t, k) => k === Symbol.toPrimitive ? () => "" : any(), apply: () => any(), construct: () => any() });
+  const Cc = new Proxy({}, { get: (t, k) => ({ createInstance: () => k.includes("file/local") ? { initWithPath(p) { this.path = p; }, exists() { return this.path in files; } } : k.includes("file-input-stream") ? { init(f) { this.path = f.path; } } : k.includes("scriptableinputstream") ? { init(a) { this.path = a.path; }, read(n) { return files[this.path].slice(0, n); }, close() {} } : any(), getService: () => any() }) });
+  const setD = (n, v) => { typeof v === "boolean" ? branch.setBoolPref(n, v) : (D[n] = v); };
+  const ctx = { Cc, Ci: any(), Cu: { reportError: e => errors.push(String(e)) }, Services, defaultPref: setD, pref: setD, lockPref: setD, ChromeUtils: any(), console };
+  try { vm.runInNewContext(src, ctx); } catch (e) { errors.push("top: " + e); }
+  if (policy) branch.setBoolPref("gfx.webrender.software", true);   // policies.json, "default"
+  return ["gfx.webrender.software", "gfx.webrender.software.opengl", "gfx.webrender.all", "gfx.x11-egl.force-disabled"].map(n => (n in D ? D[n] : "-")).join(" ") + (errors.length ? "  ERRORS " + errors.join(" | ") : "");
+}
+const J = "AMD JUNIPER (DRM 2.51.0 / 7.3.11)\n", uit = "true false - -", een = "true true - true", twee = "false true true true"; let fout = 0;
+for (const [n, wil, ...a] of [["no renderer file", "true - - -", null, null, {}], ["X1950", "true true - -", "ATI RV580\n", null, {}], ["X1950, words left behind", "true true - -", "ATI RV580\n", " anode=2 \n", {}], ["X1950, ANODE_KAART=2", "true true - -", "ATI R580\n", null, { ANODE_KAART: "2" }], ["GeForce", uit, "NV43\n", null, {}],
+  ["HD 5770, nothing", uit, J, null, {}], ["HD 5770, no words", twee, J, " \n", {}], ["HD 5770, anode=0", uit, J, " anode=0 \n", {}], ["HD 5770, mpv", twee, J, " mpv \n", {}], ["HD 5770, anode=1", een, J, " mpv anode=1 \n", {}], ["HD 5770, anode=2", twee, J, " anode=2 \n", {}], ["HD 5770, ANODE_KAART=1", een, J, null, { ANODE_KAART: "1" }], ["HD 5770, ANODE_KAART=2", twee, J, " \n", { ANODE_KAART: "2" }], ["HD 5770, anode=2 but ANODE_KAART=0", uit, J, " anode=2 \n", { ANODE_KAART: "0" }]]) {
+  const r = start(...a); if (r !== wil) fout++; console.log(r === wil ? "ok   " : "WRONG", n.padEnd(36), r); }
+console.log("(software, software.opengl, all, x11-egl.force-disabled)"); process.exit(fout ? 1 : 0);

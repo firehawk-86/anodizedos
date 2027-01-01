@@ -3,6 +3,10 @@ import glob, os
 NAMES = {"R520": "Radeon X1800", "R580": "Radeon X1900", "RV570": "Radeon X1950 Pro", "RV560": "Radeon X1650 XT", "RV530": "Radeon X1600", "RV515": "Radeon X1300"}
 CHIPS = {d: l.split()[0] for l in open("/usr/share/anodizedos/radeon-x1000") if not l.startswith("#") for d in l.split()[1:]}
 FW = "/usr/lib/firmware/radeon/"; FREE = "/usr/share/anodizedos/videobios-vrij/radeon/"
+def cards():
+    """every graphics card in this Mac, vendor and device in one word: 100268b8"""
+    rd = lambda p, n: open(p + "/" + n).read().strip()[2:]
+    return [rd(p, "vendor") + rd(p, "device") for p in sorted(glob.glob("/sys/bus/pci/devices/*")) if rd(p, "class").startswith("03")]
 def card():
     """(vendor, device) of the first graphics card, as four hexadecimal digits"""
     rd = lambda p, n: open(p + "/" + n).read().strip()[2:]

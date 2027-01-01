@@ -1,0 +1,15 @@
+Merge request 47722 was made for Mesa's main branch. Mesa 26.3.3 does not know
+the field is_byte_swapped yet, so the second patch of it has one condition less.
+diff -ruN a/src/util/format/u_format.c b/src/util/format/u_format.c
+--- a/src/util/format/u_format.c
++++ b/src/util/format/u_format.c
+@@ -116,8 +116,7 @@
+ {
+    const struct util_format_description *desc = util_format_description(format);
+ 
+-   if (!UTIL_ARCH_BIG_ENDIAN || !desc->is_bitmask || desc->is_array ||
+-       desc->is_byte_swapped)
++   if (!UTIL_ARCH_BIG_ENDIAN || !desc->is_bitmask || desc->is_array)
+       return desc;
+ 
+    unsigned n = desc->nr_channels;

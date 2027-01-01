@@ -1,4 +1,4 @@
-/* anodizedos-uiterlijk licht|donker|auto|wissel|status|achtergrond FILE|bijwerken [start]|doek: light and dark, as on macOS.
+/* anodizedos-uiterlijk licht|donker|auto|wissel|status|achtergrond FILE|bijwerken [start]|doek|inlogbeeld FILE: light and dark, as on macOS.
  * The programs of the desktop change over one after the other, which took some three seconds in bits and pieces. So: a picture of the screen goes over everything (with a compositor, and not over a film on
  * the whole screen), all settings go out in one go, the program waits until the windows below are done, and then the picture fades away. It was a Python script; only starting that took a second on a G5. */
 #include <gio/gio.h>
@@ -46,6 +46,20 @@ static void papier(const char *f)
     g_hash_table_unref(n);
 }
 static char *papier_van(const char *m) { g_autofree char *n = g_strconcat("achtergrond-", m, NULL); char *f = lees(n, ""); if (*f) return f; g_free(f); f = g_strdup_printf("/usr/share/backgrounds/anodizedos-%s.jpg", m); char *r = realpath(f, NULL); if (!r) return f; g_free(f); f = g_strdup(r); free(r); return f; }
+/* "Set as wallpaper" in Files goes to the desktop only. Without this, the next login or change of look put the old one back. */
+static void onthoud(const char *m)
+{
+    g_autofree char *f = papier_van(m), *n = g_strconcat("achtergrond-", m, NULL); GVariant *a = alles("xfce4-desktop", "/backdrop"); GVariantIter i; const char *k; GVariant *v; gboolean klaar = FALSE; if (!a) return; g_variant_iter_init(&i, a);
+    while (g_variant_iter_next(&i, "{&sv}", &k, &v)) { const char *p = g_variant_is_of_type(v, G_VARIANT_TYPE_STRING) ? g_variant_get_string(v, NULL) : ""; if (!klaar && g_str_has_suffix(k, "/last-image") && *p == '/' && strcmp(p, f) && g_file_test(p, G_FILE_TEST_IS_REGULAR)) { schrijf(n, p); klaar = TRUE; } g_variant_unref(v); }
+    g_variant_unref(a);
+}
+/* inlogbeeld FILE: the picture as JPEG on the output, no larger than a screen needs. For anodizedos-inlog-kleur, which runs this as the user: the login screen cannot look into a home. */
+static gboolean naar_uit(const char *b, gsize n, GError **e, gpointer x) { return fwrite(b, 1, n, stdout) == n; }
+static int inlogbeeld(const char *f)
+{
+    int b, h; if (!gdk_pixbuf_get_file_info(f, &b, &h) || b < 1 || h < 1) return 1; double m = MIN(1, MAX(2560. / b, 1600. / h));
+    GdkPixbuf *q = gdk_pixbuf_new_from_file_at_scale(f, MAX(1, (int)(b * m + .5)), MAX(1, (int)(h * m + .5)), FALSE, NULL); return !q || !gdk_pixbuf_save_to_callback(q, naar_uit, NULL, "jpeg", NULL, "quality", "92", NULL) || fflush(stdout);
+}
 static void verwijs(const char *van, const char *naar) { if (g_file_test(naar, G_FILE_TEST_IS_SYMLINK)) unlink(naar); if (symlink(van, naar)) {} }
 /* the bar gives an icon beside the clock its colour once, before the new look is there, and never again: let it draw them once more */
 static void balkiconen(void)
@@ -123,6 +137,7 @@ static void kantoor(void)
 }
 static void doe(const char *m, gboolean login)
 {
+    { g_autofree char *was = lees("actief", ""); if (*was) onthoud(was); }
     gboolean k = !strcmp(m, "donker"); const char *L = k ? "Dark" : "Light", *l = k ? "dark" : "light"; g_autofree char *T = g_strconcat("WhiteSur-", L, NULL), *I = g_strconcat("AnodizedOS-", l, NULL), *D = g_strconcat("AnodizedOS-", L, NULL), *f = papier_van(m);
     Window w = 0; if (d && !login) { w = dek(); letop(w); vensters(); } spoor("picture over the screen");
     zet("xfce4-panel", "/panels/dark-mode", g_variant_new_boolean(FALSE));   /* the theme is dark by itself; with this on, the bar read the whole theme again for each of its parts, 1.5 s */
@@ -142,18 +157,18 @@ static void doe(const char *m, gboolean login)
 }
 int main(int n, char **a)
 {
-    const char *o = n > 1 ? a[1] : "status"; t0 = nu(); map = g_build_filename(g_get_user_config_dir(), "anodizedos", NULL); g_mkdir_with_parents(map, 0755);
+    const char *o = n > 1 ? a[1] : "status"; if (!strcmp(o, "inlogbeeld")) return n > 2 ? inlogbeeld(a[2]) : 1; t0 = nu(); map = g_build_filename(g_get_user_config_dir(), "anodizedos", NULL); g_mkdir_with_parents(map, 0755);
     if (!strcmp(o, "wissel") || !strcmp(o, "licht") || !strcmp(o, "donker") || !strcmp(o, "auto") || !strcmp(o, "bijwerken")) { g_autofree char *s = g_build_filename(map, ".slot", NULL); int f = g_open(s, O_CREAT | O_RDWR | O_CLOEXEC, 0600); if (f >= 0) flock(f, LOCK_EX); }   /* one change at a time */
     char *stand = lees("uiterlijk", "auto"), *act = lees("actief", ""); time_t t = time(NULL); int u = localtime(&t)->tm_hour; const char *klok = u >= 7 && u < 19 ? "licht" : "donker"; t0 = nu();
     #define WENS(m) (!strcmp(m, "auto") ? klok : (m))
     if (!strcmp(o, "status")) { g_print("mode: %s, now: %s\n", stand, *act ? act : "unknown"); return 0; }
-    if (!strcmp(o, "bijwerken") && n < 3 && !strcmp(WENS(stand), act)) return 0;   /* the usual case, every five minutes */
+    if (!strcmp(o, "bijwerken") && n < 3 && !strcmp(WENS(stand), act)) { if ((bus = g_bus_get_sync(G_BUS_TYPE_SESSION, NULL, NULL))) onthoud(act); return 0; }   /* the usual case, every five minutes */
     GError *e = NULL; if (strcmp(o, "doek") && !(bus = g_bus_get_sync(G_BUS_TYPE_SESSION, NULL, &e))) { g_printerr("%s\n", e->message); g_clear_error(&e); }
     if ((d = XOpenDisplay(NULL))) { wortel = DefaultRootWindow(d); XSetErrorHandler(fout); }
     if (!strcmp(o, "licht") || !strcmp(o, "donker") || !strcmp(o, "auto")) { schrijf("uiterlijk", o); doe(WENS(o), FALSE); }
     else if (!strcmp(o, "wissel")) { const char *m = !strcmp(act, "donker") ? "licht" : "donker"; schrijf("uiterlijk", m); doe(m, FALSE); }
     else if (!strcmp(o, "achtergrond") && n > 2 && g_file_test(a[2], G_FILE_TEST_IS_REGULAR)) { char *f = realpath(a[2], NULL); g_autofree char *k = g_strconcat("achtergrond-", *act ? act : "licht", NULL); if (!f) return 1; schrijf(k, f); papier(f); afwachten(); }
-    else if (!strcmp(o, "bijwerken")) { gboolean login = n > 2 && !strcmp(a[2], "start"); if (strcmp(WENS(stand), act)) doe(WENS(stand), login); else if (login) { kantoor(); g_autofree char *f = papier_van(act); papier(f); zet("xfce4-panel", "/panels/dark-mode", g_variant_new_boolean(FALSE)); afwachten(); } }
+    else if (!strcmp(o, "bijwerken")) { gboolean login = n > 2 && !strcmp(a[2], "start"); if (strcmp(WENS(stand), act)) doe(WENS(stand), login); else if (login) { kantoor(); onthoud(act); g_autofree char *f = papier_van(act); papier(f); zet("xfce4-panel", "/panels/dark-mode", g_variant_new_boolean(FALSE)); afwachten(); } }
     else if (!strcmp(o, "doek")) { if (d && !eigenschap(wortel, "_XROOTPMAP_ID", XA_PIXMAP, 0)) { const char *m = WENS(stand); g_autofree char *f = papier_van(m); doek(f); } return 0; }
     else if (!strcmp(o, "balk")) { static const int w[] = { 1, 2, 7 }; for (int i = 0; i < 3; i++) { sleep(w[i]); balkiconen(); } }
     else { g_printerr("anodizedos-uiterlijk licht|donker|auto|wissel|status|achtergrond FILE|bijwerken\n"); return 1; }

@@ -4,7 +4,7 @@
 - De **A** linksboven is het menu van je Mac: instellingen, updates, vergrendelen, herstarten en uitzetten.
 - In het dock onderaan staan je programma's. Het schuift weg als een venster het raakt. Ga met de muis naar de onderrand om het terug te halen.
 - Zoeken doe je met het vergrootglas in de balk: typ de eerste letters van een programma.
-- De halve cirkel in de balk wisselt tussen licht en donker. Bij **Uiterlijk** kun je dat ook door de klok laten doen.
+- De halve cirkel in de balk wisselt tussen licht en donker. Bij **Uiterlijk** kun je dat ook door de klok laten doen. Een andere achtergrond kies je daar ook; die komt ook op het inlogscherm. Licht en donker hebben elk hun eigen.
 - Dubbelklik op een leeg stuk van de balk om de achtergrond ervan te wisselen.
 - Meters, het weer en de schermbeveiliging vind je bij **Eerste stappen**.
 
@@ -57,6 +57,15 @@ Vernieuw daarna de opstartbestanden in **Terminal**. Vanaf dan start het vanzelf
 sudo anodizedos-opstart again
 ```
 
+## Een videokaart die voor een pc is gemaakt
+AnodizedOS kent de **Radeon HD 5770**, ook als die voor een pc is gemaakt. Alleen een G5 van eind 2005 (Dual-Core of Quad) heeft er een slot voor.
+
+1. Laat de eigen videokaart van de Mac zitten en zet de nieuwe kaart ernaast.
+2. Start de Mac en open **Videokaart** in het menu. Onder "Starten met alleen deze kaart" staat of de Mac daar klaar voor is. Zo niet, kies dan **Bereid voor**.
+3. Haal pas daarna de eigen kaart van de Mac eruit. Anders blijft de Mac bij het starten hangen: geen beeld, en de ventilatoren gaan hard blazen. Zet de Mac-kaart terug en hij start weer.
+
+Met alleen een pc-kaart zie je het startmenu niet. Het beeld komt als AnodizedOS start.
+
 ## Films en YouTube
 - **Cathode** is ons eigen programma voor YouTube: zoeken, kanalen volgen en kijken in één venster.
 - Films van je schijf spelen het best in **mpv**, tot en met 1080p. **VLC** kan het ook en heeft menu's en knoppen.
@@ -107,6 +116,12 @@ Start één keer opnieuw, en schrijf op wat je vlak daarvoor deed. Dat helpt vak
 
 ### Het scherm blijft zwart of ziet er vreemd uit
 Herstart en houd na de opstarttoon de pijl omlaag ingedrukt. Het opstartmenu blijft dan staan, in plaats van na één seconde door te gaan. Kies **Safe graphics, if the screen stays black**. Dat is traag, maar je kunt werken.
+
+### Een map met een vraagteken
+De Mac weet niet van welke schijf hij moet starten, bijvoorbeeld nadat je het PRAM hebt gewist. Houd bij het starten Option (⌥) ingedrukt en kies AnodizedOS. Gebeurt er dan niets, zoals op een G5 uit 2003? Start dan van onze dvd (houd C ingedrukt), kies **AnodizedOS proberen** en plak deze regel in de **Terminal**. Hij is voor een schijf in het bovenste vak. Start daarna opnieuw op:
+```
+sudo nvsetenv boot-device 'hd:2,\System\Library\CoreServices\grub.elf'
+```
 
 ### Hij start niet na een update
 Kies in hetzelfde menu **Previous kernel, if the new one does not start**. Die regel staat er zodra de kernel een keer is bijgewerkt.

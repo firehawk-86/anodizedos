@@ -17,7 +17,7 @@ Every change is in this repository; the original source is the version named in 
 | Linux kernel 7.3.11 | GPL-2.0 | kernel.org | `src/kernel-*.patch`, `src/nvidia/kernel/*.patch`, build: `src/kernel-vlot.sh`, then `src/kernel-bij.sh` |
 | Anode (Firefox 153.9 ESR) | MPL-2.0 | archive.mozilla.org, `releases/153.9.0esr/source` | `build/ff153/patches/`, `src/ff153-eigen.patch`, `src/anode/`, build: `src/ff153-pgo.sh` |
 | X.Org server | MIT | deb.debian.org | `src/patch_xserver.py`, build: `src/xserver-pack.sh` |
-| Mesa 26.3.3, r300 and nouveau drivers | MIT | archive.mesa3d.org | `src/mesa/*.patch` (r300), `src/nvidia/mesa/*.patch` (nouveau), build: `src/mesa-licht.sh` |
+| Mesa 26.3.3, r300, r600 and nouveau drivers | MIT | archive.mesa3d.org | `src/mesa/*.patch` (r300), `src/mesa/r600/*.patch` (r600, among them the big-endian repairs of Mesa's merge request 47722), `src/nvidia/mesa/*.patch` (nouveau), build: `src/mesa-licht.sh` |
 | GTK 3, GLib | LGPL-2.1+ | deb.debian.org | `src/bureau/gtk-*.patch`, `src/bureau/glib-*.patch` |
 | xfwm4 | GPL-2.0+ | deb.debian.org | `src/bureau/xfwm4-*.patch` |
 | xfdesktop (wallpaper) | GPL-2.0+ | deb.debian.org | `src/bureau/xfdesktop-*.patch`, build: `src/bureau/bouw-xfdesktop.sh` |
@@ -36,6 +36,7 @@ Every change is in this repository; the original source is the version named in 
 | FFmpeg | GPL-2.0+ as built here | ffmpeg.org | `src/powervlc/*.patch`, build: `src/ffmpeg9-g5.sh` |
 | Gapless | GPL-3.0+ | deb.debian.org | `src/gapless/*.patch`, build: `src/gapless/bouw.sh` |
 | dhewm3 (Doom 3 engine, only in the package source) | GPL-3.0+ with id's extra terms | github.com/dhewm/dhewm3, 1.5.5 | `src/dhewm3-*.patch`, `src/doom3/` (ours, MIT), build: `src/dhewm3.sh`, `src/doom3/pakket.sh`. No game data: the user fetches the demo from a public mirror under id Software's own licence |
+| Audacity (only in the package source) | GPL-3.0 | Debian source package audacity 3.7.8+dfsg-1, github.com/audacity/audacity | `src/audacity/*.patch` (projects, export and start on a big-endian processor, less drawing while playing), build: `src/audacity/bouw.sh` |
 | Tailscale (only in the package source) | BSD-3-Clause | github.com/tailscale, 1.106.7, built with Go 1.27.5 (BSD-3-Clause) | `src/tailscale/patches/`; the item in the bar and the package `src/tailscale/balk/`, `src/tailscale/pakket/` (ours, MIT), build: `src/tailscale/*.sh`. The licences of all its parts are in the package |
 | WhiteSur theme and icons (Vince Liuice) | MIT, GPL-3.0 | github.com/vinceliuice | `rootfs/`, `ontwerp-anodizedos/` |
 
@@ -48,6 +49,8 @@ Unchanged packages from Debian Ports (`ppc64`, sid). Their exact versions are in
 
 ## Microcode for the Radeon
 `R300_cp.bin`, `R420_cp.bin` and `R520_cp.bin` in `/usr/lib/firmware/radeon/`, unchanged from linux-firmware (`WHENCE`: MIT). Copyright 2007-2009 Advanced Micro Devices, Inc. The conditions are the same as those of our own MIT text in [LICENSE](LICENSE), with AMD as the holder.
+
+`JUNIPER_pfp.bin`, `JUNIPER_me.bin`, `JUNIPER_rlc.bin`, `JUNIPER_smc.bin` and `CYPRESS_uvd.bin` (film decoding) in the same folder, for the Radeon HD 5770, also unchanged from linux-firmware. Copyright 2009-2017 Advanced Micro Devices, Inc. They have a licence of their own: they may be passed on in this form with its text, and may not be taken apart. The text is in [LICENSE.radeon](LICENSE.radeon).
 
 ## Not included
 - **The video BIOS of any card maker.** The one for the Radeon X1900 is our own work: written from the Linux driver, the MIT licensed radeonhd driver and AMD's public register guide, never from a real BIOS.

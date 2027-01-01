@@ -1,10 +1,17 @@
 #!/bin/sh
 # vlc with the video libraries made for the G5 (AltiVec, see /usr/lib/poweros-video); without them it is the normal program
 export LD_LIBRARY_PATH=/usr/lib/poweros-video${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
+# A Radeon HD that decodes H.264 (anodizedos-gpu says so, in mpv's file): with our driver, never Debian's, which makes wrong pictures here. 1080p on the HD 5770: 14% of both processors instead of 42%
+read -r w 2>/dev/null < /run/anodizedos-mpv.conf; G=/usr/lib/anodizedos/gl/r600
+if [ "$w" = hwdec=vaapi,vaapi-copy ] && [ -e $G/r600_drv_video.so ]; then
+ export LIBVA_DRIVERS_PATH=$G LIBVA_DRIVER_NAME=r600
+ exec /usr/bin/vlc --avcodec-hw=vaapi --vout=gl,xcb_xv,xcb_x11 "$@"
+fi
+# --avcodec-hw=none, every other card: the processor decodes.
 # Radeon X1000 cards can draw pictures of any size, but Mesa does not say so. VLC then takes the road for old cards, and that one reads past the end of
 # the picture (upload_plane in converter_sw.c, 3.0.24): slanting stripes, or a crash. Tell VLC the card can do it, and let it draw with the 3D card.
 if [ "$(cat /run/anodizedos-gpu 2>/dev/null)" = radeon ]; then
  export MESA_EXTENSION_OVERRIDE="+GL_ARB_texture_non_power_of_two${MESA_EXTENSION_OVERRIDE:+ $MESA_EXTENSION_OVERRIDE}"
- exec /usr/bin/vlc --vout=gl,xcb_xv,xcb_x11 "$@"
+ exec /usr/bin/vlc --avcodec-hw=none --vout=gl,xcb_xv,xcb_x11 "$@"
 fi
-exec /usr/bin/vlc "$@"
+exec /usr/bin/vlc --avcodec-hw=none "$@"

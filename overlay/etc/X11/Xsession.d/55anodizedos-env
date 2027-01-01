@@ -1,2 +1,6 @@
 # GTK 4 and WebKit need OpenGL 3, which the X1900 does not have: draw them on the processor
 set -a; . /etc/environment.d/60-anodizedos.conf; set +a
+# A Radeon HD has OpenGL 4: on trial, only with these words in /etc/anodizedos/radeon-hd (anodizedos-gpu puts them in /run when the card really draws)
+if [ -e /run/anodizedos-radeon-hd ]; then read -r AOS_HD < /run/anodizedos-radeon-hd || :
+  case " $AOS_HD " in *" gtk "*) export GSK_RENDERER=opengl;; esac
+  case " $AOS_HD " in *" webkit "*) unset WEBKIT_DISABLE_COMPOSITING_MODE;; esac; unset AOS_HD; fi

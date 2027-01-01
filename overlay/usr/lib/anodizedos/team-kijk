@@ -1,8 +1,22 @@
 #!/bin/sh
 # At login: did the Mac get another graphics card since last time? Then its figure introduces itself, once. Who comes from a version without the team meets it once, with a button to do without. The message stays until it is answered (-t 0); after a log out without an answer it comes again. In sh, because it runs at every login; nothing is started when all is as it was.
+# Before that message a card this user has not met yet comes in a window of its own, once (team-ontmoet): after the first installation, and later for another card. Who had AnodizedOS already does not get it for the card that was in the Mac (the owner's wish, 2026-12-31). With the word eerste: right after First Steps, which already asked the question of the message.
 C=${XDG_CONFIG_HOME:-$HOME/.config}/anodizedos; . "${TEAM:-/usr/share/anodizedos}/team.sh"; __ao_team; [ -n "$TV" ] || exit 0
-{ read -r oud < "$C/team"; } 2>/dev/null; nu="$TV $TK $TM"; [ "$oud" = "$nu" ] && exit 0
-gezien() { mkdir -p "$C"; echo "$nu" > "$C/team"; }; i=${TEAM:-/usr/share/anodizedos}/team/$TK-klein.png; F=${XDG_RUNTIME_DIR:-$C}/anodizedos-team-bericht
+nu="$TV $TK $TM"; gezien() { mkdir -p "$C"; echo "$nu" > "$C/team"; }; [ "$1" = eerste ] && [ -e "$C/begin" ] && gezien
+kent() { { while read -r k; do [ "$k" = "$TK" ] && return; done < "$C/team-ontmoet"; } 2>/dev/null; return 1; }
+mag() {   # not now, then at the next login: only on the screen of this Mac itself (the X server has a console; a remote or nested one has none), never in the live system, beside First Steps or over a program on the full screen
+ grep -q boot=live "${CMDLINE:-/proc/cmdline}" || [ -n "$SSH_CONNECTION$XRDP_SESSION$VNCDESKTOP" ] || pgrep -u "$(id -u)" -f bin/anodizedos-begin > /dev/null && return 1
+ x=$(xprop -root XFree86_VT XFree86_has_VT _NET_CLIENT_LIST 2>/dev/null); case $x in *"has_VT(INTEGER) = 0"*) return 1;; *"XFree86_VT(INTEGER) = "[1-9]*) ;; *) return 1;; esac
+ for w in $(echo "$x" | sed -n 's/^_NET_CLIENT_LIST.*# //p' | tr -d ,); do xprop -id "$w" _NET_WM_STATE 2>/dev/null | grep -q _FULLSCREEN && return 1; done; return 0
+}
+if [ -e "$C/begin" ] && [ ! -e "$C/team-ontmoet" ]; then   # the first time: new here, who has met nobody yet; or an update, where the card of before is known (the second word; a version without the team: the card of now)
+ if [ "$1" = eerste ]; then : > "$C/team-ontmoet"; else k=; { read -r x k x < "$C/team"; } 2>/dev/null; echo "${k:-$TK}" > "$C/team-ontmoet"; fi
+fi
+if [ -n "$TK" ] && [ -e "$C/begin" ] && ! kent; then   # soon after the desktop (begin-eerst has waited already). In the list before it starts: whatever happens, it does not come back by itself
+ sleep 2; kent || { mag && echo "$TK" >> "$C/team-ontmoet" && nice /usr/lib/anodizedos/team-ontmoet; }
+fi
+{ read -r oud < "$C/team"; } 2>/dev/null; [ "$oud" = "$nu" ] && exit 0
+i=${TEAM:-/usr/share/anodizedos}/team/$TK-klein.png; F=${XDG_RUNTIME_DIR:-$C}/anodizedos-team-bericht
 case ${LC_ALL:-${LC_MESSAGES:-$LANG}} in nl*) k="Nieuw teamlid: $TM"; h="Maak kennis met je team"; u="Ze horen bij je processor en je videokaart, en staan in de terminal en bij Over deze Mac."; v="Ook als achtergrond?"; w="Later kan het ook: A-menu, Uiterlijk."; b="Ja, graag"; g="Nee, zo laten"; n="Geen figuren";; *) k="New team member: $TM"; h="Meet your team"; u="They go with your processor and graphics card, and are in the terminal and in About This Mac."; v="Also as your wallpaper?"; w="You can do it later too: A menu, Appearance."; b="Yes, please"; g="No, keep mine"; n="No figures";; esac
 vraag() {   # F holds the number of the message, so that anodizedos-team can take it away when the choice is made in a window; the second line is the button
  notify-send -a AnodizedOS -h string:desktop-entry:anodizedos-uiterlijk -t 0 -p -i "$i" -A "zet=$b" -A "goed=$g" -A "uit=$n" "$1" "$2" > "$F" 2>/dev/null || { rm -f "$F"; exit 0; }

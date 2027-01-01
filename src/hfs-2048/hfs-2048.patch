@@ -1,0 +1,318 @@
+--- a/fs/hfsplus/part_tbl.c
++++ b/fs/hfsplus/part_tbl.c
+@@ -122,6 +122,38 @@
+ }
+ 
+ /*
++ * Some discs have the new style map in blocks of 2048 bytes only: an entry at
++ * every fourth sector, and the numbers in it count in blocks of that size too.
++ */
++static int hfs_parse_cd_pmap(struct super_block *sb, void *buf,
++		sector_t *part_start, sector_t *part_size)
++{
++	struct hfsplus_sb_info *sbi = HFSPLUS_SB(sb);
++	struct new_pmap *pm;
++	int i, res, size = 1;
++
++	for (i = 0; i < size; i++) {
++		res = hfsplus_submit_bio(sb,
++					 *part_start + (HFS_PMAP_BLK + i) * 4,
++					 buf, (void **)&pm, REQ_OP_READ);
++		if (res)
++			return res;
++		if (pm->pmSig != cpu_to_be16(HFS_NEW_PMAP_MAGIC))
++			break;
++		if (!i)
++			size = min(be32_to_cpu(pm->pmMapBlkCnt), 64U);
++		if (!memcmp(pm->pmPartType, "Apple_HFS", 9) &&
++		    (sbi->part < 0 || sbi->part == i)) {
++			*part_start += (sector_t)be32_to_cpu(pm->pmPyPartStart) * 4;
++			*part_size = (sector_t)be32_to_cpu(pm->pmPartBlkCnt) * 4;
++			return 0;
++		}
++	}
++
++	return -ENOENT;
++}
++
++/*
+  * Parse the partition map looking for the start and length of a
+  * HFS/HFS+ partition.
+  */
+@@ -148,7 +180,7 @@
+ 		res = hfs_parse_new_pmap(sb, buf, data, part_start, part_size);
+ 		break;
+ 	default:
+-		res = -ENOENT;
++		res = hfs_parse_cd_pmap(sb, buf, part_start, part_size);
+ 		break;
+ 	}
+ out:
+--- a/fs/hfs/btree.c
++++ b/fs/hfs/btree.c
+@@ -174,7 +174,8 @@
+ 			goto free_inode;
+ 		}
+ 
+-		tree->inode->i_mapping->a_ops = &hfs_btree_aops;
++		tree->inode->i_mapping->a_ops = HFS_SB(sb)->small ?
++			&hfs_small_aops : &hfs_btree_aops;
+ 		break;
+ 	case HFS_CAT_CNID:
+ 		hfs_inode_read_fork(tree->inode, mdb->drCTExtRec, mdb->drCTFlSize,
+@@ -186,7 +187,8 @@
+ 			goto free_inode;
+ 		}
+ 
+-		tree->inode->i_mapping->a_ops = &hfs_btree_aops;
++		tree->inode->i_mapping->a_ops = HFS_SB(sb)->small ?
++			&hfs_small_aops : &hfs_btree_aops;
+ 		break;
+ 	default:
+ 		BUG();
+@@ -201,6 +203,14 @@
+ 
+ 	folio_zero_range(folio, 0, folio_size(folio));
+ 
++	if (HFS_SB(sb)->small) {
++		if (hfs_small_read(tree->inode, folio)) {
++			pr_err("unable to read tree header\n");
++			goto put_folio;
++		}
++		goto header;
++	}
++
+ 	dblock = hfs_ext_find_block(HFS_I(tree->inode)->first_extents, 0);
+ 	start_block = HFS_SB(sb)->fs_start + (dblock * HFS_SB(sb)->fs_div);
+ 
+@@ -225,6 +235,7 @@
+ 		size -= len;
+ 	}
+ 
++header:
+ 	folio_mark_uptodate(folio);
+ 
+ 	/* Load the header */
+--- a/fs/hfs/extent.c
++++ b/fs/hfs/extent.c
+@@ -333,6 +333,33 @@
+ /*
+  * hfs_get_block
+  */
++/* where on the device is this piece of 512 bytes of a file (only for "small") */
++int hfs_map_sector(struct inode *inode, u32 block, sector_t *sector)
++{
++	struct hfs_sb_info *sbi = HFS_SB(inode->i_sb);
++	u32 ablock = block / sbi->fs_div;
++	u16 dblock;
++	int res = 0;
++
++	if (ablock >= HFS_I(inode)->alloc_blocks)
++		return -EIO;
++	if (ablock < HFS_I(inode)->first_blocks) {
++		dblock = hfs_ext_find_block(HFS_I(inode)->first_extents, ablock);
++	} else {
++		mutex_lock(&HFS_I(inode)->extents_lock);
++		res = hfs_ext_read_extent(inode, ablock);
++		if (!res)
++			dblock = hfs_ext_find_block(HFS_I(inode)->cached_extents,
++						    ablock - HFS_I(inode)->cached_start);
++		mutex_unlock(&HFS_I(inode)->extents_lock);
++		if (res)
++			return -EIO;
++	}
++	*sector = (sector_t)sbi->fs_start + (sector_t)dblock * sbi->fs_div +
++		  block % sbi->fs_div;
++	return 0;
++}
++
+ int hfs_get_block(struct inode *inode, sector_t block,
+ 		  struct buffer_head *bh_result, int create)
+ {
+--- a/fs/hfs/hfs_fs.h
++++ b/fs/hfs/hfs_fs.h
+@@ -134,6 +134,10 @@
+ 	unsigned long flags;
+ 	u16 blockoffset;
+ 	int fs_div;
++	bool small;			/* allocation blocks do not begin at
++					   blocks of the device (a disc drive):
++					   fs_start and fs_div count in 512
++					   bytes, read only */
+ 	struct super_block *sb;
+ 	int work_queued;		/* non-zero delayed work is queued */
+ 	struct delayed_work mdb_work;	/* MDB flush delayed work */
+@@ -145,6 +149,10 @@
+ #define HFS_FLG_ALT_MDB_DIRTY	2
+ 
+ /* bitmap.c */
++extern const struct address_space_operations hfs_small_aops;
++extern int hfs_small_read(struct inode *inode, struct folio *folio);
++extern int hfs_map_sector(struct inode *inode, u32 block, sector_t *sector);
++
+ extern u32 hfs_vbm_search_free(struct super_block *sb, u32 goal, u32 *num_bits);
+ extern int hfs_clear_vbm_bits(struct super_block *sb, u16 start, u16 count);
+ 
+--- a/fs/hfs/inode.c
++++ b/fs/hfs/inode.c
+@@ -186,6 +186,59 @@
+ 	.migrate_folio	= buffer_migrate_folio,
+ };
+ 
++/* fill a folio from pieces of 512 bytes; see "small" in hfs_fs.h */
++int hfs_small_read(struct inode *inode, struct folio *folio)
++{
++	struct super_block *sb = inode->i_sb;
++	sector_t last = bdev_nr_bytes(sb->s_bdev) >> sb->s_blocksize_bits;
++	loff_t pos = folio_pos(folio), end = i_size_read(inode);
++	struct buffer_head *bh;
++	sector_t sector, ahead;
++	size_t off;
++	void *data;
++	int i, res;
++
++	for (off = 0; off < folio_size(folio); off += HFS_SECTOR_SIZE) {
++		if (pos + off >= end) {
++			folio_zero_range(folio, off, folio_size(folio) - off);
++			break;
++		}
++		res = hfs_map_sector(inode, (pos + off) >> HFS_SECTOR_SIZE_BITS,
++				     &sector);
++		if (res)
++			return res;
++		/* a disc is slow to start: ask for the next 128 KB in one go */
++		ahead = sector >> (sb->s_blocksize_bits - HFS_SECTOR_SIZE_BITS);
++		if (!off && !(ahead & 31)) {
++			struct blk_plug plug;
++
++			blk_start_plug(&plug);
++			for (i = 0; i < 64 && ahead + i < last; i++)
++				sb_breadahead(sb, ahead + i);
++			blk_finish_plug(&plug);
++		}
++		bh = sb_bread512(sb, sector, data);
++		if (!bh)
++			return -EIO;
++		memcpy_to_folio(folio, off, data, HFS_SECTOR_SIZE);
++		brelse(bh);
++	}
++	flush_dcache_folio(folio);
++	return 0;
++}
++
++static int hfs_small_read_folio(struct file *file, struct folio *folio)
++{
++	int res = hfs_small_read(folio->mapping->host, folio);
++
++	folio_end_read(folio, !res);
++	return res;
++}
++
++const struct address_space_operations hfs_small_aops = {
++	.read_folio	= hfs_small_read_folio,
++};
++
+ /*
+  * hfs_new_inode
+  */
+@@ -398,7 +451,8 @@
+ 		inode_set_mtime_to_ts(inode, mtime);
+ 		inode->i_op = &hfs_file_inode_operations;
+ 		inode->i_fop = &hfs_file_operations;
+-		inode->i_mapping->a_ops = &hfs_aops;
++		inode->i_mapping->a_ops = HFS_SB(inode->i_sb)->small ?
++			&hfs_small_aops : &hfs_aops;
+ 		break;
+ 	case HFS_CDR_DIR:
+ 		if (!hfs_is_valid_cnid(be32_to_cpu(rec->dir.DirID), rec->type))
+--- a/fs/hfs/mdb.c
++++ b/fs/hfs/mdb.c
+@@ -178,6 +178,16 @@
+ 	while (HFS_SB(sb)->alloc_blksz & (size - 1))
+ 		size >>= 1;
+ 	brelse(bh);
++	/*
++	 * A disc drive cannot read less than 2048 bytes, but on many old discs
++	 * the allocation blocks begin somewhere in between. Read those in
++	 * pieces of 512 bytes out of the blocks of the device, and never write.
++	 */
++	if (size < bdev_logical_block_size(sb->s_bdev)) {
++		size = bdev_logical_block_size(sb->s_bdev);
++		HFS_SB(sb)->small = true;
++		sb->s_flags |= SB_RDONLY;
++	}
+ 	if (!sb_set_blocksize(sb, size)) {
+ 		pr_err("unable to set blocksize to %u\n", size);
+ 		return -EIO;
+@@ -211,6 +221,10 @@
+ 		HFS_SB(sb)->clumpablks = 1;
+ 	HFS_SB(sb)->fs_start = (be16_to_cpu(mdb->drAlBlSt) + part_start) >>
+ 			       (sb->s_blocksize_bits - HFS_SECTOR_SIZE_BITS);
++	if (HFS_SB(sb)->small) {
++		HFS_SB(sb)->fs_div = HFS_SB(sb)->alloc_blksz >> HFS_SECTOR_SIZE_BITS;
++		HFS_SB(sb)->fs_start = be16_to_cpu(mdb->drAlBlSt) + part_start;
++	}
+ 
+ 	/* These parameters are read from and written to the MDB */
+ 	HFS_SB(sb)->free_ablocks = be16_to_cpu(mdb->drFreeBks);
+--- a/fs/hfs/part_tbl.c
++++ b/fs/hfs/part_tbl.c
+@@ -110,6 +110,34 @@
+ 		}
+ 		break;
+ 	  }
++	default:
++	  {
++		/*
++		 * Some discs have the new style map in blocks of 2048 bytes
++		 * only: an entry at every fourth sector, and the numbers in it
++		 * count in blocks of that size too.
++		 */
++		struct new_pmap *pm;
++
++		for (i = 0, size = 1; i < size; i++) {
++			brelse(bh);
++			bh = sb_bread512(sb, *part_start + (HFS_PMAP_BLK + i) * 4, pm);
++			if (!bh)
++				return -EIO;
++			if (pm->pmSig != cpu_to_be16(HFS_NEW_PMAP_MAGIC))
++				break;
++			if (!i)
++				size = min(be32_to_cpu(pm->pmMapBlkCnt), 64U);
++			if (!memcmp(pm->pmPartType, "Apple_HFS", 9) &&
++			    (HFS_SB(sb)->part < 0 || HFS_SB(sb)->part == i)) {
++				*part_start += (sector_t)be32_to_cpu(pm->pmPyPartStart) * 4;
++				*part_size = (sector_t)be32_to_cpu(pm->pmPartBlkCnt) * 4;
++				res = 0;
++				break;
++			}
++		}
++		break;
++	  }
+ 	}
+ 	brelse(bh);
+ 
+--- a/fs/hfs/super.c
++++ b/fs/hfs/super.c
+@@ -109,7 +109,7 @@
+ 	u64 id = huge_encode_dev(sb->s_bdev->bd_dev);
+ 
+ 	buf->f_type = HFS_SUPER_MAGIC;
+-	buf->f_bsize = sb->s_blocksize;
++	buf->f_bsize = HFS_SB(sb)->small ? HFS_SECTOR_SIZE : sb->s_blocksize;
+ 	buf->f_blocks = (u32)HFS_SB(sb)->fs_ablocks * HFS_SB(sb)->fs_div;
+ 	buf->f_bfree = (u32)HFS_SB(sb)->free_ablocks * HFS_SB(sb)->fs_div;
+ 	buf->f_bavail = buf->f_bfree;
+@@ -131,7 +131,11 @@
+ 		return 0;
+ 
+ 	if (!(fc->sb_flags & SB_RDONLY)) {
+-		if (!(HFS_SB(sb)->mdb->drAtrb & cpu_to_be16(HFS_SB_ATTRIB_UNMNT))) {
++		if (HFS_SB(sb)->small) {
++			pr_warn("blocks do not fit those of the device, leaving read-only.\n");
++			sb->s_flags |= SB_RDONLY;
++			fc->sb_flags |= SB_RDONLY;
++		} else if (!(HFS_SB(sb)->mdb->drAtrb & cpu_to_be16(HFS_SB_ATTRIB_UNMNT))) {
+ 			pr_warn("filesystem was not cleanly unmounted, running fsck.hfs is recommended.  leaving read-only.\n");
+ 			sb->s_flags |= SB_RDONLY;
+ 			fc->sb_flags |= SB_RDONLY;

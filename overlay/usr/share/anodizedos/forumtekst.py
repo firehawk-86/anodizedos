@@ -20,8 +20,8 @@ def kaarten(regels):
         if m: n = re.search(r"\[([^\]]+)\]$", m[1]); uit.append(f"{n[1] if n and n[1] != 'AMD/ATI' else m[1].split('] ')[-1]} ({m[2]})")
     return uit
 def koeling():
-    """hottest processor and the fans, from the fan control of the G5 (as weetje.sh)"""
-    T = [float(w) for w in (lees(f[len(W):]) for f in glob.glob(W + "/sys/devices/platform/windfarm*/cpu-temp*")) if re.fullmatch(r"\d+(\.\d+)?", w)]
+    """hottest processor and the fans, from the fan control of the G5 (as weetje.sh); the G5s of 2003 and 2004 say cpu-diode-temp"""
+    T = [float(w) for w in (lees(f[len(W):]) for n in ("temp", "diode-temp") for f in glob.glob(W + f"/sys/devices/platform/windfarm*/cpu-{n}*")) if re.fullmatch(r"\d+(\.\d+)?", w)]
     V = [int(w[:-4]) for w in (lees(f[len(W):]) for f in glob.glob(W + "/sys/devices/platform/windfarm*/*fan*")) if re.fullmatch(r"\d+ RPM", w)]; r = sorted((v + 5) // 10 * 10 for v in V)
     return f"{max(T):.0f} °C" if T else "not measured", (f"{len(r)}, {r[0]}" + (f" to {r[-1]}" if r[-1] != r[0] else "") + " rpm") if r else "not measured"
 def stuur():

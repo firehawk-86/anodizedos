@@ -1,7 +1,8 @@
 #!/usr/bin/python3
-"""Graphics card: says whether 3D is on, and for an ATI X1000 card: choose the BIOS file, check it, put it in place, restart. --melding: only a notice when that would help (first start)."""
+"""Graphics card: says whether 3D is on, and for an ATI X1000 card: choose the BIOS file, check it, put it in place, restart. For a Radeon HD made for a PC: prepare the start files, so that the Mac starts with only that card (anodizedos-startblok).
+--melding: only a notice when one of the two would help, each of them once."""
 import sys; sys.path.insert(0, "/usr/share/anodizedos"); import licht   # first: a quicker gi
-import gi, os, subprocess, threading, videobios as v
+import gi, os, subprocess, threading, time, videobios as v
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk, GLib
 L = (os.environ.get("LANG") or "en")[:2] == "nl"; t = lambda nl, en: nl if L else en
@@ -10,13 +11,30 @@ try: on = open("/run/anodizedos-gpu").read().strip() in ("radeon", "nouveau")
 except OSError: on = False
 helps = bool(chip) and not on and not v.present(dev)
 own = bool(chip) and v.free(dev) and not v.own(dev) and not live   # our free file is in use, another one may be chosen
+def blok():
+    """may the Mac's own card come out? "goed", "mist" (not yet) or "" (nothing here needs it, or not known yet)"""
+    try: return open("/run/anodizedos-startblok").read().strip()
+    except OSError: return ""
 if "--melding" in sys.argv:
+    try: hd = any(x.startswith("1002") and x[4:] in open("/usr/lib/anodizedos/gl/r600/cards").read().split() for x in v.cards())
+    except OSError: hd = False
+    for _ in range(30 if hd and not live else 0):   # the answer comes when the desktop has been up for a while
+        if blok(): break
+        time.sleep(3)
+    m = os.path.expanduser("~/.config/anodizedos/startblok-gemeld")
+    if blok() == "mist" and not os.path.exists(m):
+        os.makedirs(os.path.dirname(m), exist_ok=True); open(m, "w").close()
+        k = subprocess.run(["notify-send", "-a", "AnodizedOS", "-t", "0", "-h", "string:desktop-entry:anodizedos-videokaart", "-i", "video-display", "-A", "zet=" + t("Voorbereiden", "Prepare"), t("Laat de Mac-videokaart er nog even in", "Leave the Mac graphics card in for now"),
+                            t("Met alleen de nieuwe kaart start deze Mac nog niet. Dat is zo voorbereid.", "With only the new card this Mac does not start yet. Preparing it takes a moment.")], capture_output=True, text=True)
+        if k.stdout.strip() == "zet": os.execv(sys.argv[0], [sys.argv[0]])
+        sys.exit()
     m = os.path.expanduser("~/.config/anodizedos/videokaart-gemeld")
     if helps and not live and not os.path.exists(m):
         os.makedirs(os.path.dirname(m), exist_ok=True); open(m, "w").close()
         subprocess.run(["notify-send", "-a", "AnodizedOS", "-h", "string:desktop-entry:anodizedos-videokaart", "-i", "video-display", t("Je videokaart kan meer", "Your graphics card can do more"), t("Open “Videokaart” in het menu om 3D aan te zetten.", "Open “Graphics Card” in the menu to switch 3D on.")])
     sys.exit()
 name = v.NAMES.get(chip) or {"1002": "ATI Radeon", "10de": "NVIDIA GeForce"}.get(ven, t("Onbekende kaart", "Unknown card"))
+if blok(): name = "Radeon HD 5770" if "100268b8" in v.cards() else "Radeon HD"   # with the Mac's own card beside it: this is the one that draws
 WHY = {"nobios": t("Dit is geen BIOS-bestand van een ATI-kaart.", "This is not the BIOS file of an ATI card."), "broken": t("Dit bestand is beschadigd of niet compleet.", "This file is damaged or incomplete."),
        "other": t("Dit bestand hoort bij een ander type kaart.", "This file belongs to another type of card."), "card": t("Deze kaart heeft geen BIOS-bestand nodig.", "This card does not need a BIOS file.")}
 class W(Gtk.Window):
@@ -37,7 +55,23 @@ class W(Gtk.Window):
             b = Gtk.Box(spacing=10); s.msg = Gtk.Label(xalign=0, wrap=True, max_width_chars=38); b.pack_start(s.msg, True, True, 0); s.ok = Gtk.Button(label=t("Gebruik dit bestand", "Use This File"), sensitive=False); s.ok.get_style_context().add_class("suggested-action"); s.ok.connect("clicked", s.put); b.pack_start(s.ok, False, False, 0); g.pack_start(b, False, False, 0)
         elif chip and not on: say(t("Er is een BIOS-bestand, maar deze start gebruikt de veilige weergave. Herstart om het opnieuw te proberen.", "There is a BIOS file, but this start uses safe graphics. Restart to try again."))
         elif not on: say(t("Deze kaart gebruikt de veilige weergave.", "This card uses safe graphics."))
+        if blok():
+            g.pack_start(Gtk.Separator(), False, False, 4); l = Gtk.Label(xalign=0); l.set_markup("<b>%s</b>" % t("Starten met alleen deze kaart", "Starting with only this card")); g.pack_start(l, False, False, 0); s.uitleg = Gtk.Label(xalign=0, wrap=True, max_width_chars=58); g.pack_start(s.uitleg, False, False, 0)
+            s.zet = Gtk.Button(label=t("Bereid voor", "Prepare"), halign=Gtk.Align.END); s.zet.get_style_context().add_class("suggested-action"); s.zet.connect("clicked", s.voor); g.pack_start(s.zet, False, False, 0); s.zeg()
         s.show_all()
+        if blok() == "goed": s.zet.hide()
+    def zeg(s, mis=""):
+        s.uitleg.set_text(mis or (t("Deze Mac start ook met alleen deze kaart; de eigen videokaart van de Mac mag eruit. Het startmenu zie je dan niet: een kaart die voor een pc is gemaakt, geeft pas beeld als AnodizedOS start.",
+            "This Mac also starts with only this card; the Mac's own graphics card may come out. You do not see the start menu then: a card made for a PC shows a picture only when AnodizedOS starts.") if blok() == "goed" else
+          t("Laat de eigen videokaart van de Mac er nog even in. Met alleen deze kaart blijft de Mac bij het starten hangen: geen beeld, en de ventilatoren gaan hard blazen. AnodizedOS kan de startbestanden daarop voorbereiden. Laat de Mac aan tot het klaar is.",
+            "Leave the Mac's own graphics card in for now. With only this card the Mac hangs when it starts: no picture, and the fans blow at full speed. AnodizedOS can prepare the start files for it. Leave the Mac on until it is ready.")))
+    def voor(s, *_):
+        s.zet.set_sensitive(False); s.zet.set_label(t("Bezig…", "Working…")); threading.Thread(target=lambda: GLib.idle_add(s.klaar, subprocess.run(["pkexec", "/usr/local/sbin/anodizedos-startblok", "zet"], capture_output=True).returncode), daemon=True).start()
+    def klaar(s, c):
+        s.zet.set_sensitive(True); s.zet.set_label(t("Bereid voor", "Prepare"))
+        if c == 0: s.zet.hide(); s.zeg()
+        elif c == 5: s.zeg(t("Niet gelukt, en de oude startbestanden staan niet terug. Zet de Mac niet uit. Ze zijn bewaard in /var/lib/anodizedos/start-voor.img.", "Failed, and the old start files are not back. Do not switch the Mac off. They are kept in /var/lib/anodizedos/start-voor.img."))
+        elif c not in (126, 127): s.zeg(t("Niet gelukt. De oude startbestanden staan er nog, dus met de Mac-kaart start de Mac gewoon. Laat die kaart zitten.", "Failed. The old start files are still there, so with the Mac card the Mac starts as before. Leave that card in."))   # 126, 127: no password given
     def chosen(s, c):
         try: s.data = open(c.get_filename(), "rb").read(0x40001)
         except (OSError, TypeError): s.data = b""

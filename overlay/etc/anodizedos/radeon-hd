@@ -1,0 +1,12 @@
+# Radeon HD 5770: things that still have to be seen on the card before they become the default. One word a line, without the #. They work after a restart of the Mac, and only while the card draws the desktop with 3D.
+# One at a time: with two at once nobody knows which of them it was. Back: put the # there again and restart.
+#
+# mpv: every picture at a refresh of the screen, and a sharper way of enlarging (/usr/share/anodizedos/mpv-radeon-hd.conf)
+#mpv
+# Anode: the card draws the pages, that is the default. Off: anode=0. One step back: with anode=1 the processor draws and the card puts the parts of the window together
+#anode=0
+#anode=1
+# programs with GTK 4 draw with the card
+#gtk
+# programs with a WebKit web page inside put it together with the card
+#webkit

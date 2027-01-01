@@ -1,0 +1,21 @@
+: az-name " null-console" ;
+: az-make
+ " /" find-device new-device az-name device-name
+ " : open true ; : close ; : write nip ; : read 2drop -2 ; : color! 2drop 2drop ;" evaluate
+ " finish-device device-end" evaluate
+ " /aliases" find-device " /null-console" encode-string " screen" property device-end ;
+: az-none?
+ " display-type" rot get-package-property if false exit then
+ drop " NONE" comp 0= ;
+: az-state
+ " /aliases" find-package 0= if 1 exit then
+ " screen" rot get-package-property if 1 exit then
+ decode-string 2swap 2drop find-package 0= if 4 exit then
+ dup az-none? if drop 2 exit then
+ " width" rot get-package-property if 5 exit then
+ decode-int nip nip if 0 else 3 then ;
+: az-do
+ ['] az-state catch if exit then
+ dup 1 = over 2 = or swap 3 = or
+ if ['] az-make catch if " device-end : output 2drop ;" evaluate then then ;
+az-do

@@ -1,5 +1,5 @@
 # installed by customize.sh on top of the base
-python3-gi-cairo python3-cairo gir1.2-gdkpixbuf-2.0 gir1.2-glib-2.0 pkexec xfonts-base libxcb-xv0 shared-mime-info desktop-file-utils at-spi2-core nfs-common cifs-utils smbclient sshfs mesa-utils wsdd2 squashfs-tools mc git tree tmux strace net-tools traceroute bind9-dnsutils nmap ncdu jq ripgrep cron btrfs-progs xclip avahi-utils build-essential simple-scan gimp transmission-gtk xfburn audacious filezilla fonts-crosextra-carlito fonts-crosextra-caladea fonts-dejavu unrar-free imagemagick lshw whois python3-venv claws-mail login liblua5.2-0
+python3-gi-cairo python3-cairo gir1.2-gdkpixbuf-2.0 gir1.2-glib-2.0 pkexec xfonts-base libxcb-xv0 shared-mime-info desktop-file-utils at-spi2-core nfs-common cifs-utils smbclient sshfs mesa-utils wsdd2 squashfs-tools mc git tree tmux strace net-tools traceroute bind9-dnsutils nmap ncdu jq ripgrep cron btrfs-progs xclip avahi-utils build-essential simple-scan gimp transmission-gtk xfburn filezilla fonts-crosextra-carlito fonts-crosextra-caladea fonts-dejavu unrar-free imagemagick lshw whois python3-venv claws-mail login liblua5.2-0
 # music player: Debian's comes first for what it needs, ours from build/debs goes over it (src/gapless). Strawberry (Subsonic) is in Programs and Updates; it needs the same plugins
 gapless gstreamer1.0-plugins-good gstreamer1.0-plugins-ugly gstreamer1.0-libav gstreamer1.0-pulseaudio
 wsdd
@@ -19,3 +19,5 @@ linux-sysctl-defaults
 libspa-0.2-bluetooth vlc-plugin-samba sane-airscan usbmuxd libsasl2-modules
 # VLC, mail and the network settings in the languages of the welcome window: Debian keeps these translations in packages of their own
 vlc-l10n claws-mail-i18n network-manager-l10n
+# "Remember forever" for the password of a server in Files does nothing without a store for passwords (seen 2026-12-31: asked again every time); it opens with the login
+gnome-keyring libpam-gnome-keyring

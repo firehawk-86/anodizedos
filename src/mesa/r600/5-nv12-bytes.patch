@@ -1,0 +1,55 @@
+Film pictures of the card straight into OpenGL (VA-API, hwdec=vaapi) on a big-endian computer. AnodizedOS, 2027-01-01, HD 5770 in a Power Mac G5.
+The colour plane of NV12 is the bytes U, V. Mesa called it RG88, and on big endian that is another name for G8R8: vaExportSurfaceHandle refused it, mpv then put scale_vaapi in between, and
+that changed U and V and mixed every two lines. The names of bytes in order (R8G8) are right everywhere; on little endian both names are the same one. The second half is the same for the
+receiving side: DRM_FORMAT_GR88 is the bytes R, G. One half without the other changes the colours.
+
+diff --git i/src/gallium/frontends/dri/dri_helpers.c w/src/gallium/frontends/dri/dri_helpers.c
+index 8e7fd3f..e19a256 100644
+--- i/src/gallium/frontends/dri/dri_helpers.c
++++ w/src/gallium/frontends/dri/dri_helpers.c
+@@ -461,7 +461,7 @@ static const struct dri2_format_mapping dri2_format_table[] = {
+       { DRM_FORMAT_R16,           __DRI_IMAGE_FORMAT_R16,
+         PIPE_FORMAT_R16_UNORM, 1, },
+       { DRM_FORMAT_GR88,          __DRI_IMAGE_FORMAT_GR88,
+-        PIPE_FORMAT_RG88_UNORM, 1, },
++        PIPE_FORMAT_R8G8_UNORM, 1, },
+       { DRM_FORMAT_GR1616,        __DRI_IMAGE_FORMAT_GR1616,
+         PIPE_FORMAT_R16G16_UNORM, 1, },
+       { DRM_FORMAT_R16F,          PIPE_FORMAT_R16_FLOAT,
+diff --git i/src/loader/loader_dri_helper.c w/src/loader/loader_dri_helper.c
+index 25df5ea..6588e8e 100644
+--- i/src/loader/loader_dri_helper.c
++++ w/src/loader/loader_dri_helper.c
+@@ -40,7 +40,7 @@ static const struct {
+ } pipe_format_to_fourcc[] = {
+    { PIPE_FORMAT_R8_UNORM, DRM_FORMAT_R8 },
+    { PIPE_FORMAT_R16_UNORM, DRM_FORMAT_R16 },
+-   { PIPE_FORMAT_RG88_UNORM, DRM_FORMAT_GR88 },
++   { PIPE_FORMAT_R8G8_UNORM, DRM_FORMAT_GR88 },
+    { PIPE_FORMAT_RG1616_UNORM, DRM_FORMAT_GR1616 },
+    { PIPE_FORMAT_B5G6R5_UNORM, DRM_FORMAT_RGB565 },
+    { PIPE_FORMAT_B5G5R5A1_UNORM, DRM_FORMAT_ARGB1555 },
+diff --git i/src/util/format/u_format_table.py w/src/util/format/u_format_table.py
+index bed36d9..114f505 100644
+--- i/src/util/format/u_format_table.py
++++ w/src/util/format/u_format_table.py
+@@ -401,14 +401,14 @@ def write_get_plane_format(formats):
+         'U16': 'R16',
+         'V16': 'R16',
+         'U16V16': 'R16G16',
+-        'U8V8': 'RG88',
+-        'V8U8': 'GR88',
++        'U8V8': 'R8G8',
++        'V8U8': 'G8R8',
+         'R8': 'R8',
+         'G8': 'R8',
+         'B8': 'R8',
+-        'G8B8': 'RG88',
+-        'B8G8': 'GR88',
+-        'B8R8': 'GR88',
++        'G8B8': 'R8G8',
++        'B8G8': 'G8R8',
++        'B8R8': 'G8R8',
+         'X6G10': 'X6R10',
+         'X6B10X6R10': 'X6R10X6G10',
+         'X4G12': 'X4R12',

@@ -1,0 +1,1305 @@
+From b3e1a495bfa52baa4a7f4fcc94492bbd6f0e3918 Mon Sep 17 00:00:00 2001
+From: Matt Turner <mattst88@gmail.com>
+Date: Tue, 22 Dec 2026 05:03:40 -0500
+Subject: [PATCH 01/14] winsys/radeon: read 32-bit kernel values into 32-bit
+ variables
+
+RADEON_INFO returns the GPU reset counter, the temperature and the
+current clocks as 32-bit values. They were stored through a cast
+pointer into a zeroed uint64_t, which on big-endian hosts sets the high
+half.
+
+radeon_drm_get_gpu_reset_counter() returns the low half, always 0
+there, so contexts never learned of a GPU reset. The other queries
+returned the value shifted left by 32 bits.
+
+Generated-by: LLM
+---
+ .../winsys/radeon/drm/radeon_drm_winsys.c       | 17 +++++++++--------
+ 1 file changed, 9 insertions(+), 8 deletions(-)
+
+diff --git a/src/gallium/winsys/radeon/drm/radeon_drm_winsys.c b/src/gallium/winsys/radeon/drm/radeon_drm_winsys.c
+index aa867da436c6..90b5fb17aedd 100644
+--- a/src/gallium/winsys/radeon/drm/radeon_drm_winsys.c
++++ b/src/gallium/winsys/radeon/drm/radeon_drm_winsys.c
+@@ -795,10 +795,10 @@ static bool radeon_cs_request_feature(struct radeon_cmdbuf *rcs,
+ 
+ uint32_t radeon_drm_get_gpu_reset_counter(struct radeon_drm_winsys *ws)
+ {
+-   uint64_t retval = 0;
++   uint32_t retval = 0;
+ 
+    radeon_get_drm_value(ws, RADEON_INFO_GPU_RESET_COUNTER,
+-                        "gpu-reset-counter", (uint32_t*)&retval);
++                        "gpu-reset-counter", &retval);
+    return retval;
+ }
+ 
+@@ -807,6 +807,7 @@ static uint64_t radeon_query_value(struct radeon_winsys *rws,
+ {
+    struct radeon_drm_winsys *ws = (struct radeon_drm_winsys*)rws;
+    uint64_t retval = 0;
++   uint32_t retval32 = 0;
+ 
+    switch (value) {
+    case RADEON_REQUESTED_VRAM_MEMORY:
+@@ -856,16 +857,16 @@ static uint64_t radeon_query_value(struct radeon_winsys *rws,
+       return retval;
+    case RADEON_GPU_TEMPERATURE:
+       radeon_get_drm_value(ws, RADEON_INFO_CURRENT_GPU_TEMP,
+-                           "gpu-temp", (uint32_t*)&retval);
+-      return retval;
++                           "gpu-temp", &retval32);
++      return retval32;
+    case RADEON_CURRENT_SCLK:
+       radeon_get_drm_value(ws, RADEON_INFO_CURRENT_GPU_SCLK,
+-                           "current-gpu-sclk", (uint32_t*)&retval);
+-      return retval;
++                           "current-gpu-sclk", &retval32);
++      return retval32;
+    case RADEON_CURRENT_MCLK:
+       radeon_get_drm_value(ws, RADEON_INFO_CURRENT_GPU_MCLK,
+-                           "current-gpu-mclk", (uint32_t*)&retval);
+-      return retval;
++                           "current-gpu-mclk", &retval32);
++      return retval32;
+    case RADEON_CS_THREAD_TIME:
+       return util_queue_get_thread_time_nano(&ws->cs_queue, 0);
+    }
+-- 
+GitLab
+
+
+From 6f1693e69f7686afa4d5782832dd8e5afbe40623 Mon Sep 17 00:00:00 2001
+From: Matt Turner <mattst88@gmail.com>
+Date: Sun, 20 Dec 2026 23:40:29 -0500
+Subject: [PATCH 02/14] util/format: add util_format_description_le()
+
+On big-endian hosts, u_format describes bitmask formats with the
+channels listed from the most significant bits and the swizzle adjusted
+to match. Drivers for hardware that byte-swaps these formats to the host
+word, and code written against the little-endian descriptions, need the
+little-endian channel order. Add a helper, used by r600 and st/mesa in
+the following commits.
+
+Formats with a fixed little-endian byte order (is_byte_swapped) are
+already described in that order and are returned unchanged.
+
+Generated-by: LLM
+---
+ src/util/format/u_format.c | 34 ++++++++++++++++++++++++++++++++++
+ src/util/format/u_format.h |  4 ++++
+ 2 files changed, 38 insertions(+)
+
+diff --git a/src/util/format/u_format.c b/src/util/format/u_format.c
+index 5a17dfbc0796..ddfa310d2278 100644
+--- a/src/util/format/u_format.c
++++ b/src/util/format/u_format.c
+@@ -36,6 +36,7 @@
+ #include "util/detect_arch.h"
+ #include "util/format/u_format.h"
+ #include "util/format/u_format_s3tc.h"
++#include "util/u_endian.h"
+ #include "util/u_math.h"
+ #include "util/perf/cpu_trace.h"
+ 
+@@ -99,6 +100,39 @@ util_copy_rect(void * dst_in,
+ }
+ 
+ 
++/**
++ * Describe a format with the channel order it has on little-endian hosts.
++ *
++ * On big-endian hosts the description of a bitmask format lists the
++ * channels starting from the most significant bits, with the swizzle
++ * adjusted to match. Hardware that byte-swaps such a format to the host
++ * word, and code written in terms of the little-endian descriptions, needs
++ * the little-endian order instead. The result is either the format's own
++ * description or one built in \p tmp.
++ */
++const struct util_format_description *
++util_format_description_le(enum pipe_format format,
++                           struct util_format_description *tmp)
++{
++   const struct util_format_description *desc = util_format_description(format);
++
++   if (!UTIL_ARCH_BIG_ENDIAN || !desc->is_bitmask || desc->is_array ||
++       desc->is_byte_swapped)
++      return desc;
++
++   unsigned n = desc->nr_channels;
++
++   *tmp = *desc;
++   for (unsigned i = 0; i < n; i++)
++      tmp->channel[i] = desc->channel[n - 1 - i];
++   for (unsigned i = 0; i < 4; i++) {
++      if (desc->swizzle[i] < n)
++         tmp->swizzle[i] = n - 1 - desc->swizzle[i];
++   }
++   return tmp;
++}
++
++
+ bool
+ util_format_is_float(enum pipe_format format)
+ {
+diff --git a/src/util/format/u_format.h b/src/util/format/u_format.h
+index 579b77e08b75..8d3547b5cf95 100644
+--- a/src/util/format/u_format.h
++++ b/src/util/format/u_format.h
+@@ -440,6 +440,10 @@ typedef void (*util_format_fetch_rgba_func_ptr)(void *restrict dst, const uint8_
+ const struct util_format_description *
+ util_format_description(enum pipe_format format) ATTRIBUTE_CONST;
+ 
++const struct util_format_description *
++util_format_description_le(enum pipe_format format,
++                           struct util_format_description *tmp);
++
+ const struct util_format_pack_description *
+ util_format_pack_description(enum pipe_format format) ATTRIBUTE_CONST;
+ 
+-- 
+GitLab
+
+
+From 24e440bdbb67b601f04fb22323188177202b2352 Mon Sep 17 00:00:00 2001
+From: Matt Turner <mattst88@gmail.com>
+Date: Sun, 20 Dec 2026 23:40:45 -0500
+Subject: [PATCH 03/14] st/mesa: use little-endian swizzles when reinterpreting
+ PBO upload formats
+
+The PBO upload path reinterprets swizzled RGBA formats for drivers that
+only support RGBA buffer views (r600 before Evergreen). The format
+tables and swizzle checks are written with the swizzles formats have on
+little-endian, but on big-endian the descriptions of packed formats list
+the channels in reverse order, so R10G10B10A2_UNORM has the swizzle WZYX
+there.
+
+As a result, uploading GL_ABGR_EXT/GL_UNSIGNED_BYTE data from a PBO to a
+GL_RGB10_A2 texture composed an identity swizzle, kept R10G10B10A2_UNORM
+as the destination, and stored every pixel with its channels reversed.
+On little-endian the same upload finds no matching destination format
+and falls back to the CPU path.
+
+Fixes piglit's "texsubimage-unpack pbo" on an RV730 on big-endian
+PA-RISC.
+
+Generated-by: LLM
+---
+ src/mesa/state_tracker/st_cb_texture.c | 11 ++++++++---
+ 1 file changed, 8 insertions(+), 3 deletions(-)
+
+diff --git a/src/mesa/state_tracker/st_cb_texture.c b/src/mesa/state_tracker/st_cb_texture.c
+index b7e593cbce66..e805384aad06 100644
+--- a/src/mesa/state_tracker/st_cb_texture.c
++++ b/src/mesa/state_tracker/st_cb_texture.c
+@@ -1590,7 +1590,9 @@ format_is_red_alpha(enum pipe_format format)
+ static bool
+ format_is_swizzled_rgba(enum pipe_format format)
+ {
+-    const struct util_format_description *desc = util_format_description(format);
++    struct util_format_description tmp;
++    const struct util_format_description *desc =
++       util_format_description_le(format, &tmp);
+ 
+     if ((desc->swizzle[0] == PIPE_SWIZZLE_X || desc->swizzle[0] == PIPE_SWIZZLE_0) &&
+         (desc->swizzle[1] == PIPE_SWIZZLE_Y || desc->swizzle[1] == PIPE_SWIZZLE_0) &&
+@@ -1719,8 +1721,11 @@ reinterpret_formats(enum pipe_format *src_format, enum pipe_format *dst_format)
+       } else if (!format_is_red(dst))
+          return false;
+    } else if (format_is_swizzled_rgba(src)) {
+-      const struct util_format_description *src_desc = util_format_description(src);
+-      const struct util_format_description *dst_desc = util_format_description(dst);
++      struct util_format_description src_tmp, dst_tmp;
++      const struct util_format_description *src_desc =
++         util_format_description_le(src, &src_tmp);
++      const struct util_format_description *dst_desc =
++         util_format_description_le(dst, &dst_tmp);
+       int swizzle[4];
+       unsigned i;
+ 
+-- 
+GitLab
+
+
+From f343b0321f3a3078fedd950aa1ee0965b4f16760 Mon Sep 17 00:00:00 2001
+From: Matt Turner <mattst88@gmail.com>
+Date: Fri, 18 Dec 2026 22:00:43 -0800
+Subject: [PATCH 04/14] r600: don't prefer real constant buffers on big-endian
+
+r600_set_constant_buffer() byte-swaps user constant buffers to little
+endian on big-endian hosts, but it binds real buffers as they are.
+Since prefer_real_buffer_in_constbuf0 was set, the GL state tracker
+writes uniforms and state parameters straight into a buffer in host
+byte order, so on big-endian every GL uniform reaches the shader
+byte-swapped. For example, gl_ModelViewProjectionMatrix reads as tiny
+denormals, every vertex lands at the origin and nothing is drawn.
+
+r600 does not use the threaded context, which is what needs the cap,
+so leave it off on big-endian and let the state tracker hand over user
+buffers again.
+
+Fixes many glsl-1.10 execution tests on an RV730 on a big-endian
+PA-RISC host, such as chained-assignment.shader_test.
+
+piglit's no-color and multisample-blit depth tests passed before only
+because nothing was drawn. They now fail, as on little-endian
+(r600-rv770-fails.txt).
+
+Fixes: 203ac73374a ("gallium: set prefer_real_buffer_in_constbuf0 for all drivers using tc")
+Generated-by: LLM
+---
+ src/gallium/drivers/r600/r600_pipe.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/src/gallium/drivers/r600/r600_pipe.c b/src/gallium/drivers/r600/r600_pipe.c
+index 5e65939f24c5..3164e5d66b55 100644
+--- a/src/gallium/drivers/r600/r600_pipe.c
++++ b/src/gallium/drivers/r600/r600_pipe.c
+@@ -405,7 +405,8 @@ static void r600_init_screen_caps(struct r600_screen *rscreen)
+ 	enum radeon_family family = rscreen->b.family;
+ 
+ 	/* Supported features (boolean caps). */
+-	caps->prefer_real_buffer_in_constbuf0 = true;
++	/* r600_set_constant_buffer() byte-swaps only user buffers on big-endian. */
++	caps->prefer_real_buffer_in_constbuf0 = !UTIL_ARCH_BIG_ENDIAN;
+ 	caps->npot_textures = true;
+ 	caps->mixed_framebuffer_sizes = true;
+ 	caps->mixed_color_depth_bits = true;
+-- 
+GitLab
+
+
+From 72b76f2a2873ce956e747d4e97e64a9a2f059f11 Mon Sep 17 00:00:00 2001
+From: Matt Turner <mattst88@gmail.com>
+Date: Sat, 19 Dec 2026 00:38:50 -0800
+Subject: [PATCH 05/14] r600: choose the sampler endian swap after switching to
+ the flushed depth texture
+
+On big-endian hosts, r600_create_sampler_view_custom() decided whether
+to byte-swap from tmp->db_compatible before replacing tmp with the
+flushed depth texture. A depth texture the DB writes is little-endian
+and needs no swap, but R6xx/R7xx cannot sample Z24 directly, so it is
+copied through the CB into flushed_depth_texture, which is written in
+host order with the 8IN32 swap. Sampling that copy without the swap
+returned byte-swapped depth (0.25 read back as 0.000977), breaking
+blits, CopyPixels, ReadPixels and DrawPixels of Z24 depth.
+
+Pick the flushed texture first and base the swap on it.
+
+Generated-by: LLM
+---
+ src/gallium/drivers/r600/r600_state.c | 26 ++++++++++++++------------
+ 1 file changed, 14 insertions(+), 12 deletions(-)
+
+diff --git a/src/gallium/drivers/r600/r600_state.c b/src/gallium/drivers/r600/r600_state.c
+index 3f860921ed94..972dabed67e6 100644
+--- a/src/gallium/drivers/r600/r600_state.c
++++ b/src/gallium/drivers/r600/r600_state.c
+@@ -722,18 +722,6 @@ r600_create_sampler_view_custom(struct pipe_context *ctx,
+ 	swizzle[2] = state->swizzle_b;
+ 	swizzle[3] = state->swizzle_a;
+ 
+-	if (UTIL_ARCH_BIG_ENDIAN)
+-		do_endian_swap = !tmp->db_compatible;
+-
+-	format = r600_translate_texformat(ctx->screen, state->format,
+-					  swizzle,
+-					  &word4, &yuv_format, do_endian_swap);
+-	assert(format != ~0);
+-	if (format == ~0) {
+-		FREE(view);
+-		return NULL;
+-	}
+-
+ 	if (state->format == PIPE_FORMAT_X24S8_UINT ||
+ 	    state->format == PIPE_FORMAT_S8X24_UINT ||
+ 	    state->format == PIPE_FORMAT_X32_S8X24_UINT ||
+@@ -748,6 +736,20 @@ r600_create_sampler_view_custom(struct pipe_context *ctx,
+ 		tmp = tmp->flushed_depth_texture;
+ 	}
+ 
++	/* The flushed depth texture is written by the CB, so it needs the
++	 * byte swap even though the depth texture itself does not. */
++	if (UTIL_ARCH_BIG_ENDIAN)
++		do_endian_swap = !tmp->db_compatible;
++
++	format = r600_translate_texformat(ctx->screen, state->format,
++					  swizzle,
++					  &word4, &yuv_format, do_endian_swap);
++	assert(format != ~0);
++	if (format == ~0) {
++		FREE(view);
++		return NULL;
++	}
++
+ 	endian = r600_colorformat_endian_swap(format, do_endian_swap);
+ 
+ 	offset_level = state->u.tex.first_level;
+-- 
+GitLab
+
+
+From ab6a91bf9dad5b4e38b9a076dfac168828c2ce0e Mon Sep 17 00:00:00 2001
+From: Matt Turner <mattst88@gmail.com>
+Date: Sun, 20 Dec 2026 23:41:33 -0500
+Subject: [PATCH 06/14] r600: use the little-endian layout of bitmask formats
+ on big-endian
+
+On big-endian hosts u_format lists the channels of a bitmask format
+starting from the most significant bits, and adjusts the swizzle to
+match. The GPU byte-swaps 16- and 32-bit bitmask formats to the host
+word (ENDIAN_8IN16/8IN32), so it sees the little-endian layout, and the
+channel sizes and swizzle that r600 derives from the big-endian
+description are wrong for most of them.
+
+r600 fixed this up for a few formats by hand: B4G4R4A4, B4G4R4X4,
+B5G6R5, L4A4 and R4A4 in the sampler, and some swizzles that only
+happen to be right for those formats in the color buffer. Every other
+format got the wrong swizzle or the wrong hardware format: A4B4G4R4 was
+sampled with its channels reversed, and A1B5G5R5 was accepted as
+COLOR_1_5_5_5.
+
+Translate texture and color buffer formats from the little-endian
+description instead, and drop the special cases. That includes the one
+in r600_translate_colorswap() that undid the component swap of G8R8 and
+G16R16: they are array formats, so their component order in memory
+doesn't depend on the host. Rendering to them on big-endian is untested.
+
+Depth formats keep the host's description, so r600_translate_colorswap()
+still needs to know about the endian swap for the color buffer copy of
+Z24_UNORM_S8_UINT, Z24X8_UNORM and X24S8_UINT that is used to sample
+and read them.
+
+This fixes the packed type uploads in piglit's teximage-colors on an
+RV730 on big-endian PA-RISC, e.g.
+
+  GL_RGBA8 texture with GL_RGBA and GL_UNSIGNED_SHORT_4_4_4_4
+    Expected: 0.400000 0.466667 0.800000 0.400000
+    Observed: 0.400000 0.800000 0.466667 0.400000
+
+as well as texture-packed-formats and draw-pixels.
+
+Generated-by: LLM
+---
+ src/gallium/drivers/r600/evergreen_state.c   |  5 +-
+ src/gallium/drivers/r600/r600_formats.h      | 30 ++++++++++++
+ src/gallium/drivers/r600/r600_pipe.h         |  3 +-
+ src/gallium/drivers/r600/r600_state.c        |  5 +-
+ src/gallium/drivers/r600/r600_state_common.c | 51 ++++----------------
+ src/gallium/drivers/r600/r600_texture.c      | 19 ++++----
+ 6 files changed, 55 insertions(+), 58 deletions(-)
+
+diff --git a/src/gallium/drivers/r600/evergreen_state.c b/src/gallium/drivers/r600/evergreen_state.c
+index 8fa76ec32c56..42bfedc3a5be 100644
+--- a/src/gallium/drivers/r600/evergreen_state.c
++++ b/src/gallium/drivers/r600/evergreen_state.c
+@@ -226,8 +226,7 @@ static uint32_t r600_translate_dbformat(enum pipe_format format)
+ 
+ static bool r600_is_sampler_format_supported(struct pipe_screen *screen, enum pipe_format format)
+ {
+-	return r600_translate_texformat(screen, format, NULL, NULL, NULL,
+-                                   false) != ~0U;
++	return r600_translate_texformat(screen, format, NULL, NULL, NULL) != ~0U;
+ }
+ 
+ static bool r600_is_colorbuffer_format_supported(enum amd_gfx_level chip, enum pipe_format format)
+@@ -809,7 +808,7 @@ static int evergreen_fill_tex_resource_words(struct r600_context *rctx,
+ 
+ 	format = r600_translate_texformat(rctx->b.b.screen, params->pipe_format,
+ 					  params->swizzle,
+-					  &word4, &yuv_format, do_endian_swap);
++					  &word4, &yuv_format);
+ 	assert(format != ~0);
+ 	if (format == ~0) {
+ 		return -1;
+diff --git a/src/gallium/drivers/r600/r600_formats.h b/src/gallium/drivers/r600/r600_formats.h
+index a12cf9d748ab..d28b7d4f356f 100644
+--- a/src/gallium/drivers/r600/r600_formats.h
++++ b/src/gallium/drivers/r600/r600_formats.h
+@@ -5,6 +5,36 @@
+ #include "util/format/u_format.h"
+ #include "util/u_endian.h"
+ 
++/* Texture fetch, vertex fetch and the color buffer byte-swap bitmask
++ * formats to the host word, so the GPU sees their little-endian layout.
++ *
++ * Depth and stencil formats keep the host's description, which
++ * r600_translate_colorformat() and r600_translate_colorswap() expect.
++ */
++static inline const struct util_format_description *
++r600_format_description_le(enum pipe_format format,
++			   struct util_format_description *tmp)
++{
++	const struct util_format_description *desc = util_format_description(format);
++
++	if (desc->colorspace == UTIL_FORMAT_COLORSPACE_ZS)
++		return desc;
++	return util_format_description_le(format, tmp);
++}
++
++/* The index of the first non-void channel of desc, which may be the
++ * little-endian description, or -1.
++ */
++static inline int
++r600_first_non_void_channel(const struct util_format_description *desc)
++{
++	for (unsigned i = 0; i < 4; i++) {
++		if (desc->channel[i].type != UTIL_FORMAT_TYPE_VOID)
++			return i;
++	}
++	return -1;
++}
++
+ /* list of formats from R700 ISA document - apply across GPUs in different registers */
+ #define     FMT_INVALID                     0x00000000
+ #define     FMT_8                           0x00000001
+diff --git a/src/gallium/drivers/r600/r600_pipe.h b/src/gallium/drivers/r600/r600_pipe.h
+index fd11fec516f3..75da06b84fcd 100644
+--- a/src/gallium/drivers/r600/r600_pipe.h
++++ b/src/gallium/drivers/r600/r600_pipe.h
+@@ -913,8 +913,7 @@ unsigned r600_get_swizzle_combined(const unsigned char *swizzle_format,
+ 				   bool vtx);
+ uint32_t r600_translate_texformat(struct pipe_screen *screen, enum pipe_format format,
+ 				  const unsigned char *swizzle_view,
+-				  uint32_t *word4_p, uint32_t *yuv_format_p,
+-				  bool do_endian_swap);
++				  uint32_t *word4_p, uint32_t *yuv_format_p);
+ uint32_t r600_translate_colorformat(enum amd_gfx_level chip, enum pipe_format format,
+ 				  bool do_endian_swap);
+ uint32_t r600_colorformat_endian_swap(uint32_t colorformat, bool do_endian_swap);
+diff --git a/src/gallium/drivers/r600/r600_state.c b/src/gallium/drivers/r600/r600_state.c
+index 972dabed67e6..d3057089ceb5 100644
+--- a/src/gallium/drivers/r600/r600_state.c
++++ b/src/gallium/drivers/r600/r600_state.c
+@@ -130,8 +130,7 @@ static uint32_t r600_translate_dbformat(enum pipe_format format)
+ 
+ static bool r600_is_sampler_format_supported(struct pipe_screen *screen, enum pipe_format format)
+ {
+-	return r600_translate_texformat(screen, format, NULL, NULL, NULL,
+-                                   false) != ~0U;
++	return r600_translate_texformat(screen, format, NULL, NULL, NULL) != ~0U;
+ }
+ 
+ static bool r600_is_colorbuffer_format_supported(enum amd_gfx_level chip, enum pipe_format format)
+@@ -743,7 +742,7 @@ r600_create_sampler_view_custom(struct pipe_context *ctx,
+ 
+ 	format = r600_translate_texformat(ctx->screen, state->format,
+ 					  swizzle,
+-					  &word4, &yuv_format, do_endian_swap);
++					  &word4, &yuv_format);
+ 	assert(format != ~0);
+ 	if (format == ~0) {
+ 		FREE(view);
+diff --git a/src/gallium/drivers/r600/r600_state_common.c b/src/gallium/drivers/r600/r600_state_common.c
+index 51ec9587a23c..86046933f778 100644
+--- a/src/gallium/drivers/r600/r600_state_common.c
++++ b/src/gallium/drivers/r600/r600_state_common.c
+@@ -3582,19 +3582,16 @@ unsigned r600_get_swizzle_combined(const unsigned char *swizzle_format,
+ uint32_t r600_translate_texformat(struct pipe_screen *screen,
+ 				  enum pipe_format format,
+ 				  const unsigned char *swizzle_view,
+-				  uint32_t *word4_p, uint32_t *yuv_format_p,
+-				  bool do_endian_swap)
++				  uint32_t *word4_p, uint32_t *yuv_format_p)
+ {
+ 	struct r600_screen *rscreen = (struct r600_screen *)screen;
+ 	uint32_t result = 0, word4 = 0, yuv_format = 0;
+ 	const struct util_format_description *desc;
++	struct util_format_description le_desc;
+ 	bool uniform = true;
+ 	bool is_srgb_valid = false;
+ 	const unsigned char swizzle_xxxx[4] = {0, 0, 0, 0};
+ 	const unsigned char swizzle_yyyy[4] = {1, 1, 1, 1};
+-	const unsigned char swizzle_xxxy[4] = {0, 0, 0, 1};
+-	const unsigned char swizzle_zyx1[4] = {2, 1, 0, 5};
+-	const unsigned char swizzle_zyxw[4] = {2, 1, 0, 3};
+ 
+ 	int i;
+ 	const uint32_t sign_bit[4] = {
+@@ -3604,41 +3601,11 @@ uint32_t r600_translate_texformat(struct pipe_screen *screen,
+ 		S_038010_FORMAT_COMP_W(V_038010_SQ_FORMAT_COMP_SIGNED)
+ 	};
+ 
+-	/* Need to replace the specified texture formats in case of big-endian.
+-	 * These formats are formats that have channels with number of bits
+-	 * not divisible by 8.
+-	 * Mesa conversion functions don't swap bits for those formats, and because
+-	 * we transmit this over a serial bus to the GPU (PCIe), the
+-	 * bit-endianness is important!!!
+-	 * In case we have an "opposite" format, just use that for the swizzling
+-	 * information. If we don't have such an "opposite" format, we need
+-	 * to use a fixed swizzle info instead (see below)
+-	 */
+-	if (format == PIPE_FORMAT_R4A4_UNORM && do_endian_swap)
+-		format = PIPE_FORMAT_A4R4_UNORM;
+-
+-	desc = util_format_description(format);
++	desc = r600_format_description_le(format, &le_desc);
+ 
+ 	/* Depth and stencil swizzling is handled separately. */
+-	if (desc->colorspace != UTIL_FORMAT_COLORSPACE_ZS) {
+-		/* Need to check for specific texture formats that don't have
+-		 * an "opposite" format we can use. For those formats, we directly
+-		 * specify the swizzling, which is the LE swizzling as defined in
+-		 * u_format.csv
+-		 */
+-		if (do_endian_swap) {
+-			if (format == PIPE_FORMAT_L4A4_UNORM)
+-				word4 |= r600_get_swizzle_combined(swizzle_xxxy, swizzle_view, false);
+-			else if (format == PIPE_FORMAT_B4G4R4A4_UNORM)
+-				word4 |= r600_get_swizzle_combined(swizzle_zyxw, swizzle_view, false);
+-			else if (format == PIPE_FORMAT_B4G4R4X4_UNORM || format == PIPE_FORMAT_B5G6R5_UNORM)
+-				word4 |= r600_get_swizzle_combined(swizzle_zyx1, swizzle_view, false);
+-			else
+-				word4 |= r600_get_swizzle_combined(desc->swizzle, swizzle_view, false);
+-		} else {
+-			word4 |= r600_get_swizzle_combined(desc->swizzle, swizzle_view, false);
+-		}
+-	}
++	if (desc->colorspace != UTIL_FORMAT_COLORSPACE_ZS)
++		word4 |= r600_get_swizzle_combined(desc->swizzle, swizzle_view, false);
+ 
+ 	/* Colorspace (return non-RGB formats directly). */
+ 	switch (desc->colorspace) {
+@@ -3854,7 +3821,7 @@ uint32_t r600_translate_texformat(struct pipe_screen *screen,
+ 		goto out_unknown;
+ 	}
+ 
+-	i = util_format_get_first_non_void_channel(format);
++	i = r600_first_non_void_channel(desc);
+ 	if (i == -1)
+ 		goto out_unknown;
+ 
+@@ -3994,8 +3961,10 @@ out_unknown:
+ uint32_t r600_translate_colorformat(enum amd_gfx_level chip, enum pipe_format format,
+ 						bool do_endian_swap)
+ {
+-	const struct util_format_description *desc = util_format_description(format);
+-	int channel = util_format_get_first_non_void_channel(format);
++	struct util_format_description le_desc;
++	const struct util_format_description *desc =
++		r600_format_description_le(format, &le_desc);
++	int channel = r600_first_non_void_channel(desc);
+ 	bool is_float;
+ 
+ #define HAS_SIZE(x,y,z,w) \
+diff --git a/src/gallium/drivers/r600/r600_texture.c b/src/gallium/drivers/r600/r600_texture.c
+index ef92352ea24f..4f84f8a05d7d 100644
+--- a/src/gallium/drivers/r600/r600_texture.c
++++ b/src/gallium/drivers/r600/r600_texture.c
+@@ -6,6 +6,7 @@
+  * SPDX-License-Identifier: MIT
+  */
+ 
++#include "r600_formats.h"
+ #include "r600_pipe_common.h"
+ #include "r600_cs.h"
+ #include "r600_query.h"
+@@ -1589,7 +1590,9 @@ void r600_destroy_surface_custom(struct pipe_surface *surface)
+ 
+ unsigned r600_translate_colorswap(enum pipe_format format, bool do_endian_swap)
+ {
+-	const struct util_format_description *desc = util_format_description(format);
++	struct util_format_description le_desc;
++	const struct util_format_description *desc =
++		r600_format_description_le(format, &le_desc);
+ 
+ #define HAS_SWIZZLE(chan,swz) (desc->swizzle[chan] == PIPE_SWIZZLE_##swz)
+ 
+@@ -1614,8 +1617,10 @@ unsigned r600_translate_colorswap(enum pipe_format format, bool do_endian_swap)
+ 		else if ((HAS_SWIZZLE(0,Y) && HAS_SWIZZLE(1,X)) ||
+ 			 (HAS_SWIZZLE(0,Y) && HAS_SWIZZLE(1,NONE)) ||
+ 		         (HAS_SWIZZLE(0,NONE) && HAS_SWIZZLE(1,X)))
+-			/* YX__ */
+-			return (do_endian_swap ? V_0280A0_SWAP_STD : V_0280A0_SWAP_STD_REV);
++			/* YX__. Depth formats keep the host's description, which
++			 * lists their channels in reverse on big-endian. */
++			return do_endian_swap && desc->colorspace == UTIL_FORMAT_COLORSPACE_ZS ?
++				V_0280A0_SWAP_STD : V_0280A0_SWAP_STD_REV;
+ 		else if (HAS_SWIZZLE(0,X) && HAS_SWIZZLE(3,Y))
+ 			return V_0280A0_SWAP_ALT; /* X__Y */
+ 		else if (HAS_SWIZZLE(0,Y) && HAS_SWIZZLE(3,X))
+@@ -1623,7 +1628,7 @@ unsigned r600_translate_colorswap(enum pipe_format format, bool do_endian_swap)
+ 		break;
+ 	case 3:
+ 		if (HAS_SWIZZLE(0,X))
+-			return (do_endian_swap ? V_0280A0_SWAP_STD_REV : V_0280A0_SWAP_STD);
++			return V_0280A0_SWAP_STD; /* XYZ */
+ 		else if (HAS_SWIZZLE(0,Z))
+ 			return V_0280A0_SWAP_STD_REV; /* ZYX */
+ 		break;
+@@ -1636,11 +1641,7 @@ unsigned r600_translate_colorswap(enum pipe_format format, bool do_endian_swap)
+ 		} else if (HAS_SWIZZLE(1,Y) && HAS_SWIZZLE(2,X)) {
+ 			return V_0280A0_SWAP_ALT; /* ZYXW */
+ 		} else if (HAS_SWIZZLE(1,Z) && HAS_SWIZZLE(2,W)) {
+-			/* YZWX */
+-			if (desc->is_array)
+-				return V_0280A0_SWAP_ALT_REV;
+-			else
+-				return (do_endian_swap ? V_0280A0_SWAP_ALT : V_0280A0_SWAP_ALT_REV);
++			return V_0280A0_SWAP_ALT_REV; /* YZWX */
+ 		}
+ 		break;
+ 	}
+-- 
+GitLab
+
+
+From e9b45895bad4e2459b083a1d641bfd78785b40ef Mon Sep 17 00:00:00 2001
+From: Matt Turner <mattst88@gmail.com>
+Date: Sun, 20 Dec 2026 23:41:45 -0500
+Subject: [PATCH 07/14] r600: accept the big-endian layout of
+ Z32_FLOAT_S8X24_UINT as a color format
+
+On big-endian hosts util_format lists the channels of
+Z32_FLOAT_S8X24_UINT as F32, X24, UP8, so r600_translate_colorformat()
+did not match it against X24_8_32_FLOAT and the DB->CB depth
+decompress hit
+
+  r600_init_color_surface: Assertion `format != ~0' failed.
+
+in copyteximage and in DrawPixels/ReadPixels of 32F_24_8_REV depth.
+
+Match both channel orders. r600_translate_colorswap() already returns
+SWAP_STD for it, which is right: the 8IN32 endian swap works per dword,
+so the depth and stencil dwords stay in place.
+
+Generated-by: LLM
+---
+ src/gallium/drivers/r600/r600_state_common.c | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/src/gallium/drivers/r600/r600_state_common.c b/src/gallium/drivers/r600/r600_state_common.c
+index 86046933f778..e22ebd780ca4 100644
+--- a/src/gallium/drivers/r600/r600_state_common.c
++++ b/src/gallium/drivers/r600/r600_state_common.c
+@@ -4027,7 +4027,9 @@ uint32_t r600_translate_colorformat(enum amd_gfx_level chip, enum pipe_format fo
+ 	case 3:
+ 		if (HAS_SIZE(5,6,5,0)) {
+ 			return V_0280A0_COLOR_5_6_5;
+-		} else if (HAS_SIZE(32,8,24,0)) {
++		} else if (HAS_SIZE(32,8,24,0) || HAS_SIZE(32,24,8,0)) {
++			/* Z32_FLOAT_S8X24_UINT lists X24 before S8 on
++			 * big-endian. */
+ 			return V_0280A0_COLOR_X24_8_32_FLOAT;
+ 		}
+ 		break;
+-- 
+GitLab
+
+
+From a3ee140f8d50644b328f9ab0bb1175418523e984 Mon Sep 17 00:00:00 2001
+From: Matt Turner <mattst88@gmail.com>
+Date: Sat, 19 Dec 2026 01:06:41 -0800
+Subject: [PATCH 08/14] r600: byte-swap RGB9E5 textures on big-endian
+
+FMT_5_9_9_9_SHAREDEXP is a 32-bit word, but
+r600_colorformat_endian_swap() only knows color buffer formats and
+returns ENDIAN_NONE for it, so on a big-endian host the sampler reads
+it with its bytes reversed. piglit's getteximage-formats sees every
+GL_RGB9_E5 texel as (1, 1, 1).
+
+Swap it like the other 32-bit packed formats.
+
+Generated-by: LLM
+---
+ src/gallium/drivers/r600/r600_state_common.c | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/src/gallium/drivers/r600/r600_state_common.c b/src/gallium/drivers/r600/r600_state_common.c
+index e22ebd780ca4..100801cb8aaa 100644
+--- a/src/gallium/drivers/r600/r600_state_common.c
++++ b/src/gallium/drivers/r600/r600_state_common.c
+@@ -4099,6 +4099,7 @@ uint32_t r600_colorformat_endian_swap(uint32_t colorformat, bool do_endian_swap)
+ 
+ 		case V_0280A0_COLOR_10_11_11_FLOAT:
+ 		case V_0280A0_COLOR_2_10_10_10:
++		case FMT_5_9_9_9_SHAREDEXP: /* texture only */
+ 		case V_0280A0_COLOR_8_24:
+ 		case V_0280A0_COLOR_24_8:
+ 		case V_0280A0_COLOR_32_FLOAT:
+-- 
+GitLab
+
+
+From 235b26c6419b5470802d222f6afa3d828fccb7c1 Mon Sep 17 00:00:00 2001
+From: Matt Turner <mattst88@gmail.com>
+Date: Sat, 19 Dec 2026 03:02:26 -0800
+Subject: [PATCH 09/14] r600: use the little-endian layout for border colors on
+ big-endian
+
+evergreen_convert_border_color() and cayman_convert_border_color()
+decide whether the hardware applies the view swizzle to the border color
+from the size of channel 0 of util_format_description(). On a big-endian
+host u_format lists the channels of bitmask formats from the most
+significant bits, so for R10G10B10A2_UNORM channel 0 is the 2-bit alpha.
+They then took it for a small-channel format, dropped the swizzle, and
+the border color came out in the wrong channels.
+
+Use r600_format_description_le(), as the texture format translation
+does. This fixes texwrap formats bordercolor-swizzled for GL_RGB10 and
+GL_RGB10_A2 on an RV730 on big-endian PA-RISC. GL_RGB4 and GL_RGB5
+still fail, as they do on little-endian (r600-rv770-fails.txt). The
+Cayman change is untested.
+
+Generated-by: LLM
+---
+ src/gallium/drivers/r600/evergreen_state.c | 8 ++++++--
+ 1 file changed, 6 insertions(+), 2 deletions(-)
+
+diff --git a/src/gallium/drivers/r600/evergreen_state.c b/src/gallium/drivers/r600/evergreen_state.c
+index 42bfedc3a5be..0056641e4e80 100644
+--- a/src/gallium/drivers/r600/evergreen_state.c
++++ b/src/gallium/drivers/r600/evergreen_state.c
+@@ -2748,7 +2748,9 @@ static void cayman_convert_border_color(union pipe_color_union *in,
+                                         struct pipe_sampler_view *view)
+ {
+ 	const enum pipe_format format = view->format;
+-	const struct util_format_description *d = util_format_description(format);
++	struct util_format_description le_desc;
++	const struct util_format_description *d =
++		r600_format_description_le(format, &le_desc);
+ 
+ 	if (unlikely((d->nr_channels <= 2 &&
+ 		      !util_format_is_compressed(format)) ||
+@@ -2852,7 +2854,9 @@ void evergreen_convert_border_color(const union pipe_color_union *in,
+ 				    const struct pipe_sampler_view *view)
+ {
+ 	const enum pipe_format format = view->format;
+-	const struct util_format_description *d = util_format_description(format);
++	struct util_format_description le_desc;
++	const struct util_format_description *d =
++		r600_format_description_le(format, &le_desc);
+ 	unsigned swizzle[4] = { view->swizzle_r, view->swizzle_g,
+ 				view->swizzle_b, view->swizzle_a };
+ 	const unsigned *input_swz = swizzle;
+-- 
+GitLab
+
+
+From a8e709865f4fb9d617e43a578342f60431dfba3b Mon Sep 17 00:00:00 2001
+From: Matt Turner <mattst88@gmail.com>
+Date: Sun, 20 Dec 2026 23:42:40 -0500
+Subject: [PATCH 10/14] r600: fetch packed 2_10_10_10 vertices on big-endian
+
+On big-endian hosts util_format lists a packed format's channels from
+the most significant bits, so R10G10B10A2's channel[0] is the 2-bit
+alpha. r600_vertex_data_type() keyed the hardware format off that
+channel's size, found no 2-bit case and rejected the format:
+
+  r600_vertex_data_type - unsupported vertex format
+  PIPE_FORMAT_B10G10R10A2_UNORM
+
+and every draw with a GL_[UNSIGNED_]INT_2_10_10_10_REV attribute drew
+nothing.
+
+The vertex fetch swaps the 32-bit word with ENDIAN_8IN32, after which
+the hardware unpacks it as on little-endian. Describe the format with
+r600_format_description_le(), as the texture path does, and swap packed
+formats by their block size. r600_vertex_data_type() also serves buffer
+textures and images, so take the Evergreen buffer resource swizzle from
+the same description.
+
+Fixes on an RV730 on big-endian PA-RISC:
+  spec@arb_vertex_type_2_10_10_10_rev@arb_vertex_type_2_10_10_10_rev-array_types
+  spec@arb_vertex_type_2_10_10_10_rev@draw-vertices-2101010
+
+A1B5G5R5_UNORM returned early without the swap its 16-bit word needs, so
+add it. That and the Evergreen buffer resource change are untested.
+
+Generated-by: LLM
+---
+ src/gallium/drivers/r600/evergreen_state.c |  3 ++-
+ src/gallium/drivers/r600/r600_asm.c        | 13 +++++++++----
+ src/gallium/drivers/r600/r600_shader.c     |  3 ++-
+ 3 files changed, 13 insertions(+), 6 deletions(-)
+
+diff --git a/src/gallium/drivers/r600/evergreen_state.c b/src/gallium/drivers/r600/evergreen_state.c
+index 0056641e4e80..4b1c4edd937b 100644
+--- a/src/gallium/drivers/r600/evergreen_state.c
++++ b/src/gallium/drivers/r600/evergreen_state.c
+@@ -679,13 +679,14 @@ static void evergreen_fill_buffer_resource_words(struct r600_context *rctx,
+ 	int stride = util_format_get_blocksize(params->pipe_format);
+ 	unsigned format, num_format, format_comp, endian;
+ 	unsigned swizzle_res;
++	struct util_format_description le_desc;
+ 	const struct util_format_description *desc;
+ 
+ 	r600_vertex_data_type(params->pipe_format,
+ 			      &format, &num_format, &format_comp,
+ 			      &endian);
+ 
+-	desc = util_format_description(params->pipe_format);
++	desc = r600_format_description_le(params->pipe_format, &le_desc);
+ 
+ 	if (params->force_swizzle)
+ 		swizzle_res = r600_get_swizzle_combined(params->swizzle, NULL, true);
+diff --git a/src/gallium/drivers/r600/r600_asm.c b/src/gallium/drivers/r600/r600_asm.c
+index 8df29a5c5240..8b8f458fcf18 100644
+--- a/src/gallium/drivers/r600/r600_asm.c
++++ b/src/gallium/drivers/r600/r600_asm.c
+@@ -2635,8 +2635,9 @@ void r600_vertex_data_type(enum pipe_format pformat,
+ 				  unsigned *format,
+ 				  unsigned *num_format, unsigned *format_comp, unsigned *endian)
+ {
++	struct util_format_description le_desc;
+ 	const struct util_format_description *desc;
+-	unsigned i;
++	int i;
+ 
+ 	*format = 0;
+ 	*num_format = 0;
+@@ -2663,17 +2664,21 @@ void r600_vertex_data_type(enum pipe_format pformat,
+ 
+ 	if (pformat == PIPE_FORMAT_A1B5G5R5_UNORM) {
+ 		*format = FMT_5_5_5_1;
++		*endian = r600_endian_swap(16);
+ 		return;
+ 	}
+ 
+-	desc = util_format_description(pformat);
++	desc = r600_format_description_le(pformat, &le_desc);
+ 	if (desc->layout != UTIL_FORMAT_LAYOUT_PLAIN) {
+ 		goto out_unknown;
+ 	}
+ 
+-	i = util_format_get_first_non_void_channel(pformat);
++	i = r600_first_non_void_channel(desc);
++	if (i == -1)
++		goto out_unknown;
+ 
+-	*endian = r600_endian_swap(desc->channel[i].size);
++	*endian = r600_endian_swap(desc->is_bitmask && !desc->is_array ?
++				   desc->block.bits : desc->channel[i].size);
+ 
+ 	switch (desc->channel[i].type) {
+ 	/* Half-floats, floats, ints */
+diff --git a/src/gallium/drivers/r600/r600_shader.c b/src/gallium/drivers/r600/r600_shader.c
+index cd87dc006ae0..0d81b2ef8b18 100644
+--- a/src/gallium/drivers/r600/r600_shader.c
++++ b/src/gallium/drivers/r600/r600_shader.c
+@@ -302,6 +302,7 @@ void *r600_create_vertex_fetch_shader(struct pipe_context *ctx,
+ 	struct r600_context *rctx = (struct r600_context *)ctx;
+ 	struct r600_bytecode bc;
+ 	struct r600_bytecode_vtx vtx;
++	struct util_format_description le_desc;
+ 	const struct util_format_description *desc;
+ 	unsigned fetch_resource_start = rctx->b.gfx_level >= EVERGREEN ? 0 : 160;
+ 	unsigned format, num_format, format_comp, endian;
+@@ -371,7 +372,7 @@ void *r600_create_vertex_fetch_shader(struct pipe_context *ctx,
+ 		r600_vertex_data_type(elements[i].src_format,
+ 				      &format, &num_format, &format_comp, &endian);
+ 
+-		desc = util_format_description(elements[i].src_format);
++		desc = r600_format_description_le(elements[i].src_format, &le_desc);
+ 
+ 		if (unlikely(elements[i].src_offset > 65535)) {
+ 			R600_ERR("too big src_offset: %u\n", elements[i].src_offset);
+-- 
+GitLab
+
+
+From 9fd89094a4749acdaa49813f1078e6db5e450096 Mon Sep 17 00:00:00 2001
+From: Matt Turner <mattst88@gmail.com>
+Date: Sat, 19 Dec 2026 05:13:51 -0800
+Subject: [PATCH 11/14] r600: read and write query buffers as little-endian
+
+The GPU writes occlusion counters and timestamps into query buffers as
+little-endian 64-bit values. On big-endian hosts
+r600_query_read_result() and the TIMESTAMP case of
+r600_query_hw_add_result() read them byte-swapped, and the result-valid
+bit that r600_query_hw_prepare_buffer() sets for disabled render
+backends landed in the wrong byte, so piglit's timer and occlusion query
+tests failed.
+
+Generated-by: LLM
+---
+ src/gallium/drivers/r600/r600_query.c | 14 +++++++-------
+ 1 file changed, 7 insertions(+), 7 deletions(-)
+
+diff --git a/src/gallium/drivers/r600/r600_query.c b/src/gallium/drivers/r600/r600_query.c
+index 118261d1b0bc..5deccb3b436c 100644
+--- a/src/gallium/drivers/r600/r600_query.c
++++ b/src/gallium/drivers/r600/r600_query.c
+@@ -529,8 +529,8 @@ static bool r600_query_hw_prepare_buffer(struct r600_common_screen *rscreen,
+ 		for (j = 0; j < num_results; j++) {
+ 			for (i = 0; i < max_rbs; i++) {
+ 				if (!(enabled_rb_mask & (1<<i))) {
+-					results[(i * 4)+1] = 0x80000000;
+-					results[(i * 4)+3] = 0x80000000;
++					results[(i * 4)+1] = util_cpu_to_le32(0x80000000);
++					results[(i * 4)+3] = util_cpu_to_le32(0x80000000);
+ 				}
+ 			}
+ 			results += 4 * max_rbs;
+@@ -1144,10 +1144,10 @@ static unsigned r600_query_read_result(void *map, unsigned start_index, unsigned
+ 	uint32_t *current_result = (uint32_t*)map;
+ 	uint64_t start, end;
+ 
+-	start = (uint64_t)current_result[start_index] |
+-		(uint64_t)current_result[start_index+1] << 32;
+-	end = (uint64_t)current_result[end_index] |
+-	      (uint64_t)current_result[end_index+1] << 32;
++	start = (uint64_t)util_le32_to_cpu(current_result[start_index]) |
++		(uint64_t)util_le32_to_cpu(current_result[start_index+1]) << 32;
++	end = (uint64_t)util_le32_to_cpu(current_result[end_index]) |
++	      (uint64_t)util_le32_to_cpu(current_result[end_index+1]) << 32;
+ 
+ 	if (!test_status_bit ||
+ 	    ((start & 0x8000000000000000UL) && (end & 0x8000000000000000UL))) {
+@@ -1185,7 +1185,7 @@ static void r600_query_hw_add_result(struct r600_common_screen *rscreen,
+ 		result->u64 += r600_query_read_result(buffer, 0, 2, false);
+ 		break;
+ 	case PIPE_QUERY_TIMESTAMP:
+-		result->u64 = *(uint64_t*)buffer;
++		result->u64 = util_le64_to_cpu(*(uint64_t*)buffer);
+ 		break;
+ 	case PIPE_QUERY_PRIMITIVES_EMITTED:
+ 		/* SAMPLE_STREAMOUTSTATS stores this structure:
+-- 
+GitLab
+
+
+From 8a2b94fbf5196375a98f19718e163ef098152f85 Mon Sep 17 00:00:00 2001
+From: Matt Turner <mattst88@gmail.com>
+Date: Wed, 23 Dec 2026 23:56:23 -0500
+Subject: [PATCH 12/14] r600: don't copy other streams' outputs in the GS copy
+ shader
+
+emit_streamout() moves each output that needs it into a temporary, and
+then exports only the outputs of the stream it was called for. Skip the
+other streams' outputs in the first loop too, so that no ALU
+instructions or temporaries are spent on them.
+
+Generated-by: LLM
+---
+ src/gallium/drivers/r600/r600_shader.c | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/src/gallium/drivers/r600/r600_shader.c b/src/gallium/drivers/r600/r600_shader.c
+index 0d81b2ef8b18..784a1ed85b90 100644
+--- a/src/gallium/drivers/r600/r600_shader.c
++++ b/src/gallium/drivers/r600/r600_shader.c
+@@ -590,6 +590,8 @@ static int emit_streamout(struct r600_shader_ctx *ctx, struct pipe_stream_output
+ 		ctx->bc->force_add_cf = 1;
+ 	/* Initialize locations where the outputs are stored. */
+ 	for (i = 0; i < so->num_outputs; i++) {
++		if (stream != -1 && stream != so->output[i].stream)
++			continue;
+ 
+ 		so_gpr[i] = ctx->shader->output[so->output[i].register_index].gpr;
+ 		start_comp[i] = so->output[i].start_component;
+-- 
+GitLab
+
+
+From 984d4994e105b9149317e046ba2003aadf6b92d0 Mon Sep 17 00:00:00 2001
+From: Matt Turner <mattst88@gmail.com>
+Date: Sat, 19 Dec 2026 08:11:56 -0800
+Subject: [PATCH 13/14] r600: byte-swap stream output on big-endian
+
+The GPU writes stream output little-endian, and the export instructions
+have no endian swap field. On a big-endian host, Mesa keeps buffers in
+CPU byte order and vertex fetches swap 32-bit elements back, so the CPU
+read 666.0 (0x44268000) back from a transform feedback buffer as
+0x00802644, a denormal that prints as 0.0.
+
+Byte-swap each component with integer ALU ops before the MEM_STREAM
+export, in both the sfn VS/TES path and the GS copy shader. The data
+then has the same layout as data the CPU uploads.
+
+The swap takes nine ALU groups per component, and the GS copy shader
+emits them all into one clause. With ten components that came to 150
+slots, more than the 128 an ALU clause can hold, and the CF COUNT field
+wrapped, so most of the clause was not run. Start a new clause before
+it fills up, as the sfn scheduler does.
+
+The dwords of a 64-bit component keep their little-endian order.
+
+With this, about 200 more of piglit's transform feedback tests pass on
+an RV730. ext_transform_feedback's immediate-reuse-uniform-buffer fails
+until the next commit, which makes UBO reads swap to match.
+
+Generated-by: LLM
+---
+ src/gallium/drivers/r600/r600_shader.c        | 68 ++++++++++++++++++-
+ .../drivers/r600/sfn/sfn_shader_vs.cpp        | 34 +++++++++-
+ 2 files changed, 100 insertions(+), 2 deletions(-)
+
+diff --git a/src/gallium/drivers/r600/r600_shader.c b/src/gallium/drivers/r600/r600_shader.c
+index 784a1ed85b90..ce2242f6675a 100644
+--- a/src/gallium/drivers/r600/r600_shader.c
++++ b/src/gallium/drivers/r600/r600_shader.c
+@@ -562,11 +562,63 @@ int eg_get_interpolator_index(enum glsl_interp_mode interpolate,
+ 	return -1;
+ }
+ 
++static int emit_so_alu2(struct r600_shader_ctx *ctx, unsigned op,
++			unsigned dst_sel, unsigned dst_chan,
++			unsigned src0_sel, unsigned src0_chan,
++			unsigned src1_sel, unsigned src1_chan, uint32_t literal)
++{
++	struct r600_bytecode_alu alu;
++	int r;
++
++	memset(&alu, 0, sizeof(alu));
++	alu.op = op;
++	alu.src[0].sel = src0_sel;
++	alu.src[0].chan = src0_chan;
++	alu.src[1].sel = src1_sel;
++	alu.src[1].chan = src1_chan;
++	alu.src[1].value = literal;
++	alu.dst.sel = dst_sel;
++	alu.dst.chan = dst_chan;
++	alu.dst.write = 1;
++	alu.last = 1;
++	r = r600_bytecode_add_alu(ctx->bc, &alu);
++	if (r)
++		return r;
++	/* An ALU clause holds at most 128 slots, and a group with its
++	 * literals takes at most 7. */
++	if ((ctx->bc->cf_last->ndw >> 1) > 128 - 7)
++		ctx->bc->force_add_cf = 1;
++	return 0;
++}
++
++/* The GPU writes stream output little-endian, but on a big-endian host the
++ * buffers hold CPU-native data: vertex fetches swap 32-bit elements back.
++ * So swap each dword before it is written. t.x and t.y are scratch. */
++static int emit_so_bswap32(struct r600_shader_ctx *ctx,
++			   unsigned dst_sel, unsigned dst_chan,
++			   unsigned src_sel, unsigned src_chan, unsigned t)
++{
++	const unsigned L = V_SQ_ALU_SRC_LITERAL;
++	int r;
++
++	if ((r = emit_so_alu2(ctx, ALU_OP2_LSHL_INT, t, 0, src_sel, src_chan, L, 0, 24)) ||
++	    (r = emit_so_alu2(ctx, ALU_OP2_LSHR_INT, t, 1, src_sel, src_chan, L, 0, 24)) ||
++	    (r = emit_so_alu2(ctx, ALU_OP2_OR_INT, t, 0, t, 0, t, 1, 0)) ||
++	    (r = emit_so_alu2(ctx, ALU_OP2_AND_INT, t, 1, src_sel, src_chan, L, 0, 0xff00)) ||
++	    (r = emit_so_alu2(ctx, ALU_OP2_LSHL_INT, t, 1, t, 1, L, 0, 8)) ||
++	    (r = emit_so_alu2(ctx, ALU_OP2_OR_INT, t, 0, t, 0, t, 1, 0)) ||
++	    (r = emit_so_alu2(ctx, ALU_OP2_LSHR_INT, t, 1, src_sel, src_chan, L, 0, 8)) ||
++	    (r = emit_so_alu2(ctx, ALU_OP2_AND_INT, t, 1, t, 1, L, 0, 0xff00)))
++		return r;
++	return emit_so_alu2(ctx, ALU_OP2_OR_INT, dst_sel, dst_chan, t, 0, t, 1, 0);
++}
++
+ static int emit_streamout(struct r600_shader_ctx *ctx, struct pipe_stream_output_info *so,
+                           int stream, unsigned *stream_item_size UNUSED)
+ {
+ 	unsigned so_gpr[PIPE_MAX_SHADER_OUTPUTS];
+ 	unsigned start_comp[PIPE_MAX_SHADER_OUTPUTS];
++	unsigned bswap_tmp = 0;
+ 	int j, r;
+ 	unsigned i;
+ 
+@@ -588,6 +640,9 @@ static int emit_streamout(struct r600_shader_ctx *ctx, struct pipe_stream_output
+ 	if (so->num_outputs && ctx->bc->cf_last->op != CF_OP_ALU &&
+             ctx->bc->cf_last->op != CF_OP_ALU_PUSH_BEFORE)
+ 		ctx->bc->force_add_cf = 1;
++	if (UTIL_ARCH_BIG_ENDIAN && so->num_outputs)
++		bswap_tmp = ctx->temp_reg + ctx->max_driver_temp_used++;
++
+ 	/* Initialize locations where the outputs are stored. */
+ 	for (i = 0; i < so->num_outputs; i++) {
+ 		if (stream != -1 && stream != so->output[i].stream)
+@@ -601,7 +656,18 @@ static int emit_streamout(struct r600_shader_ctx *ctx, struct pipe_stream_output
+ 		 * only output the W component at offset 3, etc. If we want
+ 		 * to store Y, Z, or W at buffer offset 0, we need to use MOV
+ 		 * to move it to X and output X. */
+-		if (so->output[i].dst_offset < so->output[i].start_component) {
++		if (UTIL_ARCH_BIG_ENDIAN) {
++			unsigned tmp = ctx->temp_reg + ctx->max_driver_temp_used++;
++
++			for (j = 0; j < so->output[i].num_components; j++) {
++				r = emit_so_bswap32(ctx, tmp, j, so_gpr[i],
++						    so->output[i].start_component + j, bswap_tmp);
++				if (r)
++					return r;
++			}
++			start_comp[i] = 0;
++			so_gpr[i] = tmp;
++		} else if (so->output[i].dst_offset < so->output[i].start_component) {
+ 			unsigned tmp = ctx->temp_reg + ctx->max_driver_temp_used++;
+ 
+ 			for (j = 0; j < so->output[i].num_components; j++) {
+diff --git a/src/gallium/drivers/r600/sfn/sfn_shader_vs.cpp b/src/gallium/drivers/r600/sfn/sfn_shader_vs.cpp
+index e159facb7211..08814be48d0d 100644
+--- a/src/gallium/drivers/r600/sfn/sfn_shader_vs.cpp
++++ b/src/gallium/drivers/r600/sfn/sfn_shader_vs.cpp
+@@ -7,6 +7,7 @@
+ #include "sfn_shader_vs.h"
+ 
+ #include "../r600_asm.h"
++#include "util/u_endian.h"
+ 
+ #include "sfn_debug.h"
+ #include "sfn_instr_alugroup.h"
+@@ -286,6 +287,33 @@ VertexExportForFs::emit_varying_param(const store_loc& store_info,
+    return true;
+ }
+ 
++/* The GPU writes stream output little-endian, but on a big-endian host the
++ * buffers hold CPU-native data: vertex fetches swap 32-bit elements back.
++ * So swap each dword before it is written. */
++static void
++emit_bswap32(Shader *parent, PRegister dst, PVirtualValue src)
++{
++   auto& vf = parent->value_factory();
++   auto a = vf.temp_register();
++   auto b = vf.temp_register();
++   auto c = vf.temp_register();
++   auto d = vf.temp_register();
++   auto ab = vf.temp_register();
++   auto c2 = vf.temp_register();
++   auto d2 = vf.temp_register();
++   auto cd = vf.temp_register();
++
++   parent->emit_instruction(new AluInstr(op2_lshl_int, a, src, vf.literal(24), AluInstr::write));
++   parent->emit_instruction(new AluInstr(op2_lshr_int, b, src, vf.literal(24), AluInstr::write));
++   parent->emit_instruction(new AluInstr(op2_and_int, c, src, vf.literal(0xff00), AluInstr::write));
++   parent->emit_instruction(new AluInstr(op2_lshr_int, d, src, vf.literal(8), AluInstr::write));
++   parent->emit_instruction(new AluInstr(op2_or_int, ab, a, b, AluInstr::write));
++   parent->emit_instruction(new AluInstr(op2_lshl_int, c2, c, vf.literal(8), AluInstr::write));
++   parent->emit_instruction(new AluInstr(op2_and_int, d2, d, vf.literal(0xff00), AluInstr::write));
++   parent->emit_instruction(new AluInstr(op2_or_int, cd, c2, d2, AluInstr::write));
++   parent->emit_instruction(new AluInstr(op2_or_int, dst, ab, cd, {alu_write, alu_last_instr}));
++}
++
+ bool
+ VertexExportForFs::emit_stream(int stream)
+ {
+@@ -329,7 +357,7 @@ VertexExportForFs::emit_stream(int stream)
+        * to store Y, Z, or W at buffer offset 0, we need to use MOV
+        * to move it to X and output X. */
+ 
+-      bool need_copy =
++      bool need_copy = UTIL_ARCH_BIG_ENDIAN ||
+          m_so_info->output[i].dst_offset < m_so_info->output[i].start_component;
+ 
+       int sc = m_so_info->output[i].start_component;
+@@ -347,6 +375,10 @@ VertexExportForFs::emit_stream(int stream)
+ 
+          AluInstr *alu = nullptr;
+          for (int j = 0; j < m_so_info->output[i].num_components; j++) {
++            if (UTIL_ARCH_BIG_ENDIAN) {
++               emit_bswap32(m_parent, tmp[i][j], (*so_gpr[i])[j + sc]);
++               continue;
++            }
+             alu = new AluInstr(op1_mov, tmp[i][j], (*so_gpr[i])[j + sc], {alu_write});
+             m_parent->emit_instruction(alu);
+          }
+-- 
+GitLab
+
+
+From 1878eada633f5e8233cb1373743a6f8412e3fb44 Mon Sep 17 00:00:00 2001
+From: Matt Turner <mattst88@gmail.com>
+Date: Sat, 19 Dec 2026 08:24:48 -0800
+Subject: [PATCH 14/14] r600/sfn: read buffer-object UBOs with a swapping fetch
+ on big-endian
+
+The constant cache cannot swap bytes. On big-endian hosts
+r600_set_constant_buffer() swaps the constants it uploads from user
+memory, which covers slot 0 and the driver's own constant buffers, but
+a UBO bound from a buffer object holds CPU-native data, and the shader
+read it through the constant cache byte-reversed. Indirect UBO loads
+already went through a vertex fetch, but with no endian swap, and the
+ENDIAN_SWAP field of the constant buffer's fetch resource does not
+change the result; only the fetch instruction's own field does.
+
+On big-endian, load UBO slots 1 to R600_MAX_USER_CONST_BUFFERS - 1, and
+UBOs with a non-constant block index, with a vertex fetch that swaps
+32-bit elements. r600_set_constant_buffer() then must not swap what it
+uploads to those slots.
+
+This costs a vertex fetch where the constant cache was used before. The
+two dwords of a 64-bit value are not exchanged, so doubles in a UBO are
+still not handled.
+
+Generated-by: LLM
+---
+ src/gallium/drivers/r600/r600_state_common.c   |  6 ++++--
+ src/gallium/drivers/r600/sfn/sfn_instr_fetch.h |  1 +
+ src/gallium/drivers/r600/sfn/sfn_shader.cpp    | 16 ++++++++++++++--
+ 3 files changed, 19 insertions(+), 4 deletions(-)
+
+diff --git a/src/gallium/drivers/r600/r600_state_common.c b/src/gallium/drivers/r600/r600_state_common.c
+index 100801cb8aaa..95e8cc364e3e 100644
+--- a/src/gallium/drivers/r600/r600_state_common.c
++++ b/src/gallium/drivers/r600/r600_state_common.c
+@@ -1532,8 +1532,10 @@ static void r600_set_constant_buffer(struct pipe_context *ctx,
+ 	ptr = input->user_buffer;
+ 
+ 	if (ptr) {
+-		/* Upload the user buffer. */
+-		if (UTIL_ARCH_BIG_ENDIAN) {
++		/* Upload the user buffer. The shader reads the other UBOs with
++		 * a vertex fetch that swaps them. */
++		if (UTIL_ARCH_BIG_ENDIAN &&
++		    (index == 0 || index >= R600_MAX_USER_CONST_BUFFERS)) {
+ 			uint32_t *tmpPtr;
+ 			unsigned i, size = input->buffer_size;
+ 
+diff --git a/src/gallium/drivers/r600/sfn/sfn_instr_fetch.h b/src/gallium/drivers/r600/sfn/sfn_instr_fetch.h
+index b67a4049b4a3..40550e2eb1ea 100644
+--- a/src/gallium/drivers/r600/sfn/sfn_instr_fetch.h
++++ b/src/gallium/drivers/r600/sfn/sfn_instr_fetch.h
+@@ -66,6 +66,7 @@ public:
+    void set_num_format(EVFetchNumFormat nf) { m_num_format = nf; }
+    EVFetchNumFormat num_format() const { return m_num_format; }
+    EVFetchEndianSwap endian_swap() const { return m_endian_swap; }
++   void set_endian_swap(EVFetchEndianSwap es) { m_endian_swap = es; }
+ 
+    uint32_t mega_fetch_count() const { return m_mega_fetch_count; }
+    uint32_t array_base() const { return m_array_base; }
+diff --git a/src/gallium/drivers/r600/sfn/sfn_shader.cpp b/src/gallium/drivers/r600/sfn/sfn_shader.cpp
+index 1d6cea0226db..02c5724aa203 100644
+--- a/src/gallium/drivers/r600/sfn/sfn_shader.cpp
++++ b/src/gallium/drivers/r600/sfn/sfn_shader.cpp
+@@ -28,6 +28,7 @@
+ #include "sfn_shader_vs.h"
+ 
+ #include "pipe/p_shader_tokens.h"
++#include "util/u_endian.h"
+ #include "util/u_math.h"
+ 
+ #include <numeric>
+@@ -1625,12 +1626,21 @@ Shader::load_ubo(nir_intrinsic_instr *instr)
+    auto buf_offset = nir_src_as_const_value(instr->src[1]);
+    auto base_id = nir_intrinsic_base(instr);
+ 
+-   if (!buf_offset) {
++   /* The constant cache has no endian swap. On big-endian hosts the driver
++    * swaps the constants it uploads from user memory (slot 0 and the driver's
++    * own buffers), but a UBO backed by a buffer object holds CPU-native data,
++    * so read it with a vertex fetch that swaps it. */
++   bool be_ubo = UTIL_ARCH_BIG_ENDIAN &&
++                 (!bufid || (bufid->u32 > 0 && bufid->u32 < R600_MAX_USER_CONST_BUFFERS));
++
++   if (!buf_offset || be_ubo) {
+       /* TODO: if bufid is constant then this can also be solved by using the
+        * CF index on the ALU block, and this would probably make sense when
+        * there are more then one loads with the same buffer ID. */
+ 
+-      auto addr = value_factory().src(instr->src[1], 0)->as_register();
++      auto addr = buf_offset ?
++                     emit_load_to_register(value_factory().literal(buf_offset->u32)) :
++                     value_factory().src(instr->src[1], 0)->as_register();
+       RegisterVec4::Swizzle dest_swz{7, 7, 7, 7};
+       auto dest = value_factory().dest_vec4(instr->def, pin_group);
+ 
+@@ -1647,6 +1657,8 @@ Shader::load_ubo(nir_intrinsic_instr *instr)
+          ir = new LoadFromBuffer(
+             dest, dest_swz, addr, 0, base_id, buffer_id, fmt_32_32_32_32_float);
+       }
++      if (be_ubo)
++         ir->set_endian_swap(vtx_es_8in32);
+       emit_instruction(ir);
+       return true;
+    }
+-- 
+GitLab
+

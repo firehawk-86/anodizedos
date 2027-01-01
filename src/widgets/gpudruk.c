@@ -1,5 +1,6 @@
 /* gpudruk.c: how busy an old video card is, for the meter in the bar and for btop. The drivers do not tell it for these cards, but the cards themselves do:
  *   ATI before the HD 2000 (radeon)            bit 31 of RBBM_STATUS is on while any part of the drawing engine is at work;
+ *   ATI HD 2000 to HD 6000 (radeon)            the same bit of GRBM_STATUS;
  *   NVIDIA before the GeForce 8 (nouveau)      PGRAPH_STATUS is 0 when the drawing engine has nothing to do (nouveau waits for the same, nv04_gr_idle).
  *                                             Tried on the real 6600 LE (2026-12-27): 0-4 with nothing to do, 95-100 with glxgears without vsync, 35-50 with a film in Cathode.
  * Runs as root because of the card's registers, only reads them. Looks about 50 times a second, never in step with the screen, and writes the percentage to /run/anodizedos-gpu-druk every two seconds. */
@@ -22,6 +23,8 @@ int main(void) {
     for (int nv = 0; nv < 2 && !r; nv++) { DIR *d = opendir(BUS[nv]); struct dirent *e;
         while (d && !r && (e = readdir(d))) { if (!strchr(e->d_name, ':')) continue; snprintf(m, sizeof m, "%s/%.60s", BUS[nv], e->d_name);
             if (!nv) { snprintf(p, sizeof p, "%s/device", m); FILE *f = fopen(p, "r"); if (!f) continue; long id = fgets(s, sizeof s, f) ? strtol(s, NULL, 16) : 0; fclose(f);
+                if ((id >= 0x9400 && id <= 0x95ff) || (id >= 0x6700 && id <= 0x677f) || (id >= 0x6840 && id <= 0x68ff)) { /* R600 to Northern Islands: HD 2000 to HD 6000 */
+                    if ((r = kaart(m, 2, 0x8000))) { r += 0x10 / 4; bits = 1u << 31; } continue; }
                 if (id < 0x4100 || id > 0x72ff || (id >= 0x6600 && id <= 0x6fff)) continue; /* R100 to R580; newer cards have other registers */
                 if ((r = kaart(m, 2, 0))) { r += 0xe40 / 4; bits = 1u << 31; } continue; }
             volatile uint32_t *k = kaart(m, 0, 0); if (!k) continue; draai = !k[1]; /* nouveau turns the card to the byte order of a G5, and then this is 0x01000001 */

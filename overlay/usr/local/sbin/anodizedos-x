@@ -6,7 +6,7 @@
 # A file /etc/anodizedos/opstartbeeld with "aan" or "uit" decides it by hand.
 F=/etc/lightdm/lightdm.conf.d/60-anodizedos-scherm.conf
 if [ "$1" = kies ]; then
-  v=7; [ -e /sys/module/radeon ] && [ ! -e /sys/module/nouveau ] && v=1
+  v=7; [ -e /sys/module/radeon ] && [ ! -e /sys/module/nouveau ] && [ "$(cat /run/anodizedos-gpu 2>/dev/null)" = radeon ] && v=1   # the driver can be loaded while X is on another card (Radeon HD without a monitor)
   case "$(cat /etc/anodizedos/opstartbeeld 2>/dev/null)" in aan) v=1;; uit) v=7;; esac
   n="# written at every start by anodizedos-x
 [LightDM]

@@ -1,0 +1,173 @@
+#!/usr/bin/python3
+"""The first meeting with the figure of a graphics card, in the style of a fighting game: an alarm, "A NEW FOE HAS APPEARED!", and then it turns out to be one of ours. Ten seconds, in a window in the middle of the first screen; every key, a click or Skip ends it.
+team-kijk starts it at login, once per card; `anodizedos-team ontmoet` shows it again. With the animations of the desktop switched off: one still picture, no sound.
+Made for a slow processor: everything is drawn once, before the window opens, into the memory of the X server; after that only the parts that change are copied, without mixing colours. All of it is gone when the program ends."""
+import sys; sys.path.insert(0, "/usr/share/anodizedos"); import licht   # first: a quicker gi
+import fcntl, math, os, random, re, subprocess, team, warnings; warnings.simplefilter("ignore")   # GTK calls drawing straight on the window old-fashioned
+import cairo, gi; gi.require_version("Gtk", "3.0"); gi.require_version("PangoCairo", "1.0")
+from gi.repository import Gtk, Gdk, GLib, Pango, PangoCairo
+t = lambda nl, en: nl if (os.environ.get("LC_ALL") or os.environ.get("LC_MESSAGES") or os.environ.get("LANG") or "en")[:2] == "nl" else en
+CREME, INKT, GRIJS, NACHT = (244, 234, 216), (14, 8, 18), (185, 169, 189), ((43, 29, 51), (28, 18, 34))
+KL = {"rood": ((200, 16, 46), (238, 61, 71)), "groen": ((118, 185, 0), (154, 214, 58))}   # circle and stripe; the threat is red for every card, its own colour comes with the light
+# the eyes in the silhouette (a new figure needs a line here), in points of the large picture: middle, half width, half height, slope of the lid. The rooster looks sideways, the tanuki sleeps through it all
+OGEN = {"fx5200": ((177, 107, 6, 9, .3), (248, 107, 12, 10, -.25)), "6800": ((296, 114, 14, 17, .4), (406, 114, 14, 17, -.4)), "6600": ((260, 203, 14, 4, 0), (338, 203, 18, 4, 0)), "7800": ((247, 158, 5, 8, .5), (321, 157, 15, 11, -.5)), "fx4500": ((271, 222, 9, 11, .3), (338, 222, 11, 12, -.3)),
+        "9600": ((108, 185, 8, 14, .35), (199, 185, 13, 15, -.35)), "9800": ((353, 165, 10, 9, .3),), "x800": ((376, 278, 18, 10, .45), (465, 280, 14, 10, -.5)), "x1900": ((281, 318, 11, 10, .4), (342, 318, 10, 10, -.4)), "hd5770": ((354, 211, 14, 11, .3), (426, 211, 14, 11, -.3))}
+# seconds; the sound (ontwerp-anodizedos/alarm.py) has the same ones. The light goes on 1.6 times a second, and the letters come down exactly then: never more than two flashes in a second (epilepsy)
+BPS, ALARM, SLAG, OGEN_OPEN, KOP, OM, SCHUIF, WACHT, ONS, NAAM, EIND = 30, .25, .625, 1.25, (2.125, 2.75), 4, (4.5, 5), 5, 5.35, 6.35, 10
+klok = lambda: GLib.get_monotonic_time() / 1e6
+def zacht(x, a, b): x = min(1, max(0, (x - a) / (b - a))); return 1 - (1 - x) ** 3
+def kleur(c, k, a=1): c.set_source_rgba(*(q / 255 for q in k), a)
+def kopie(c, bron, x, y, vlakken):
+    """these parts of a picture that lies with its corner at x, y"""
+    c.set_source_surface(bron, x, y); [c.rectangle(*v) for v in vlakken]; c.fill()
+def zonder(r, *weg):
+    """a rectangle without some others: every point is drawn once, so nothing flickers"""
+    q = cairo.Region(cairo.RectangleInt(*r)); [q.subtract(cairo.RectangleInt(*w)) for w in weg]; return [(v.x, v.y, v.width, v.height) for v in map(q.get_rectangle, range(q.num_rectangles()))]
+class Ontmoeting(Gtk.Window):
+    def __init__(s, kaart, naam, zin):
+        super().__init__(title=t("Nieuw teamlid", "New team member"), icon_name="anodizedos", decorated=False, app_paintable=True, skip_taskbar_hint=True); d = Gdk.Display.get_default()
+        n = next((i for i in range(d.get_n_monitors()) if d.get_monitor(i).is_primary()), 0); g = d.get_monitor(n).get_geometry(); s.f = d.get_monitor(n).get_scale_factor()
+        s.W = min(max(round(.6 * g.width), 960), g.width - 40, (g.height - 120) * 16 // 9); s.H = s.W * 9 // 16   # not the whole screen: the owner found that too much (2026-12-31)
+        s.set_default_size(s.W, s.H); s.set_resizable(False); s.set_size_request(s.W, s.H); s.set_keep_above(True); s.move(g.x + (g.width - s.W) // 2, g.y + (g.height - s.H) // 2); s.set_double_buffered(False); s.add_events(Gdk.EventMask.BUTTON_PRESS_MASK); s.realize(); s.gw = s.get_window(); s.gw.set_background_rgba(Gdk.RGBA(0, 0, 0, 1))
+        s.stil = not Gtk.Settings.get_default().get_property("gtk-enable-animations"); s.t0 = s.stand = s.deel = s.geluid = None; s.maak(kaart, naam, zin)
+        for e in ("key-press-event", "button-press-event", "delete-event"): s.connect(e, s.klaar)
+        s.connect("draw", s.bloot)
+    # --- the pictures, once
+    def vel(s, b, h, alfa=False):
+        v = cairo.ImageSurface(cairo.FORMAT_ARGB32 if alfa else cairo.FORMAT_RGB24, round(b * s.f), round(h * s.f)); v.set_device_scale(s.f, s.f); return v, cairo.Context(v)
+    def bewaar(s, v, x=0, y=0, b=None, h=None, op=None, alfa=False):
+        """a picture, or a part of it with something on top (op), into the memory of the X server"""
+        b, h = b or v.get_width() // s.f, h or v.get_height() // s.f; u = s.gw.create_similar_surface(cairo.CONTENT_COLOR_ALPHA if alfa else cairo.CONTENT_COLOR, b, h); c = cairo.Context(u); c.set_operator(cairo.OPERATOR_SOURCE); c.set_source_surface(v, -x, -y)
+        for q in range(0, h, 128): c.rectangle(0, q, b, 128); c.fill(); s.get_display().sync()   # in strips: the memory for sending is as large as the largest piece
+        c.set_operator(cairo.OPERATOR_OVER)
+        for o, ox, oy in op or (): c.set_source_surface(o, ox - x, oy - y); c.paint()
+        return u
+    def tekst(s, regel, maat, breed, k=CREME):
+        """one line with an ink outline, never wider than this; the picture is exactly as large as the letters"""
+        f = Pango.FontDescription("Inter, sans-serif italic"); f.set_weight(Pango.Weight.HEAVY); l = PangoCairo.create_layout(s.vel(1, 1, True)[1]); l.set_text(regel, -1); q = 1
+        for _ in range(2): f.set_absolute_size(maat * q * Pango.SCALE); l.set_font_description(f); r = max(2, maat * q / 14); i = l.get_pixel_extents()[0]; q *= min(1, breed / (i.width + 2 * r + 2))
+        v, c = s.vel(math.ceil(i.width + 2 * r) + 2, math.ceil(i.height + 2 * r) + 2, True); c.move_to(r + 1 - i.x, r + 1 - i.y); PangoCairo.layout_path(c, l); kleur(c, INKT); c.set_line_width(2 * r); c.set_line_join(cairo.LINE_JOIN_ROUND); c.stroke_preserve(); kleur(c, k); c.fill(); return v
+    def toneel(s, b, h, x, y, k):
+        """the stage in the style of the wallpapers: the plate in the dark, a brush stroke and a circle"""
+        v, c = s.vel(b, h); z = s.v; w = random.Random(7); g = cairo.LinearGradient(0, 0, b, h)
+        for i, q in enumerate((1, 0, 1)): g.add_color_stop_rgb(i / 2, *(p / 255 for p in NACHT[q]))
+        c.set_source(g); c.paint()
+        def gaatjes(a, kl):   # two holes in a tile, repeated
+            u, d = s.vel(a, a, True); kleur(d, kl)
+            for q in (.25, .75): d.arc(a * q, a * q, a * .175, 0, 7); d.fill()
+            p = cairo.SurfacePattern(u); p.set_extend(cairo.EXTEND_REPEAT); return p
+        c.set_source(gaatjes(round(26 * z), (26, 16, 32))); c.paint_with_alpha(.7)
+        c.save(); c.translate(x, y); c.rotate(math.radians(-34)); lang = b + h; kleur(c, k[1]); c.rectangle(-lang, -58 * z, 2 * lang, 84 * z)
+        for i in range(120):   # the hairs of the brush: beside the stroke in colour, in it as scratches in the dark
+            i == 80 and (c.fill(), kleur(c, NACHT[0])); p = w.uniform(-74, -52) if i < 25 else w.uniform(24, 98) if i < 80 else w.uniform(-54, 26); c.rectangle(w.uniform(-1100, 1000) * z, p * z, w.uniform(80, 620) * z, w.uniform(1, 5) * z)
+        c.fill(); c.restore()
+        for r, kl in ((s.r, CREME), (s.r - 13 * z, k[0])):   # torn paper: a circle with an uneven edge
+            f = [w.uniform(0, 7) for _ in range(3)]; c.new_path(); [c.line_to(x + math.cos(a) * q, y + math.sin(a) * q) for a, q in ((i * math.pi / 180, r + z * (1.8 * math.sin(i * math.pi / 180 * 9 + f[0]) + 1.4 * math.sin(i * math.pi / 180 * 23 + f[1]) + 1 * math.sin(i * math.pi / 180 * 58 + f[2]) + w.uniform(-.9, .9))) for i in range(360))]; c.close_path(); kleur(c, kl); c.fill_preserve()
+        c.clip(); g = cairo.LinearGradient(0, y - s.r * .1, 0, y + s.r); g.add_color_stop_rgba(0, 0, 0, 0, 0); g.add_color_stop_rgba(1, 0, 0, 0, .5); c.set_source(gaatjes(round(20 * z), (26, 16, 32))); c.mask(g); return v, c
+    def maak(s, kaart, naam, zin):
+        W, H = s.W, s.H; u = min(W / 1920, H / 1080); z = s.v = min(H / 1080, W / 1500); s.r = 450 * z; s.M = M = round(24 * z); s.weg = round(.2 * W); my = H // 2; kl = KL[team.KLEUR[kaart]]; S = lambda v: (v.get_width() / s.f, v.get_height() / s.f)
+        r = cairo.ImageSurface.create_from_png(f"{team.D}{kaart}-rand.png"); q = min(900 * z / r.get_height(), 850 * z / r.get_width()); fig = team._los(kaart, round(r.get_height() * q * s.f)); fig.set_device_scale(s.f, s.f); fb, fh = S(fig); fy = round(my + 505 * z - fh)
+        knop = s.tekst(t("Overslaan", "Skip"), max(15, 26 * u), W); kb, kh = S(knop); v, c = s.vel(round(kb + 34), round(kh + 22)); kleur(c, INKT); c.paint(); kleur(c, CREME); c.set_line_width(2); c.rectangle(1, 1, kb + 32, kh + 20); c.stroke(); c.set_source_surface(knop, 17, 11); c.paint()
+        s.band = bh = 0 if s.stil else round(74 * u); s.knop = s.bewaar(v); kb, kh = map(int, S(v)); s.kv = (W - kb - round(28 * u), H - bh - kh - round(24 * u), kb, kh)
+        # the light goes on: the stage in the colour of the card, wide enough to move aside, and the lines beside the figure on it
+        v, c = s.toneel(W + s.weg + 2 * M, H + 2 * M, W // 2 + M, my + M, kl); x = round(W / 2 + M - fb / 2)
+        for dx, a in ((8 * z, .5), (0, 1)): c.reset_clip(); kleur(c, INKT, a); c.mask_surface(fig, x + dx, fy + M + dx) if dx else (c.set_source_surface(fig, x, fy + M), c.paint())
+        s.licht = s.bewaar(v); x0 = round(W * .3 + max(fb / 2, s.r) + 12 * u); b = W - round(36 * u) - x0; deel = re.match(r"(.*?) ([a-z][a-z ]*)$", naam); p = lambda *a: s.tekst(a[0], a[1] * u, b, *a[2:])
+        a1, a2 = p(t("...wacht.", "...wait."), 105), p(t("Die is van ons.", "That's one of ours."), 110); regels = [p(deel[1].upper(), 92, kl[1]), p(deel[2].upper(), 190), p(zin, 58), p(t("Je videokaart in het G5-team", "Your graphics card in the G5 team"), 40, GRIJS)]
+        tus = [round(q * u) for q in (14, 26, 22)]; h = round(sum(S(q)[1] for q in regels) + sum(tus)); y = round(my - h / 2); s.R = (x0, min(y, my - round(160 * u)), b, max(h, round(320 * u))); mid = lambda o: round(x0 + (b - S(o)[0]) / 2)
+        op = [(a1, mid(a1), my - round(30 * u) - S(a1)[1])]; s.zeg = [s.licht_deel(v, op), s.licht_deel(v, op + [(a2, mid(a2), my + round(10 * u))])]; op = []; s.regels = []
+        for o, d in zip(regels, tus + [0]): op.append((o, mid(o), y)); s.regels.append((y, round(S(o)[1]))); y += round(S(o)[1]) + d
+        s.kaartje = s.licht_deel(v, op); del v, c
+        if s.stil: return
+        # the threat: the same stage in red and dark, the figure as a shadow, at four strengths of the alarm light
+        v, c = s.toneel(W + 2 * M, H + 2 * M, W // 2 + M, my + M, KL["rood"]); c.reset_clip(); kleur(c, INKT, .22); c.paint(); x = round(W / 2 + M - fb / 2)
+        kn = 18; o, d = s.vel(fb / kn + 6, fh / kn + 6, True); d.scale(1 / kn, 1 / kn); kleur(d, KL["rood"][1]); d.mask_surface(fig, 3 * kn, 3 * kn); c.save(); c.translate(x - 3 * kn, fy + M - 3 * kn); c.scale(kn, kn); c.set_source_surface(o); c.paint_with_alpha(.8); c.restore()   # made small and large again: a glow
+        kleur(c, INKT); c.mask_surface(fig, x, fy + M); k1, k2 = (s.tekst(q, 190 * u, W * .94) for q in t(("EEN NIEUWE VIJAND", "VERSCHIJNT!"), ("A NEW FOE", "HAS APPEARED!"))); s.kop = []; y = round(H * .59)
+        for o in (k1, k2): b, h = map(math.ceil, S(o)); s.kop.append([o, ((W - b) // 2, y - h // 2, b, h)]); y += round(h * 1.1)
+        # the eyes: half open and open
+        q = fh / r.get_height(); og = [(x - M + a * q, fy + b * q, d * q, e * q, g) for a, b, d, e, g in OGEN[kaart]]; n = 26 * z; X, Y = (round(min(f(o) for o in og) - n) for f in (lambda o: o[0] - o[2], lambda o: o[1] - o[3])); b, h = (round(max(f(o) for o in og) + n) for f in (lambda o: o[0] + o[2], lambda o: o[1] + o[3])); s.og = (X, Y, b - X, h - Y); oog = []
+        for lid in (.35, -.35):
+            o, d = s.vel(b - X, h - Y, True); oog.append(o)
+            for ox, oy, rx, ry, g in og:
+                d.save(); d.translate(ox - X, oy - Y); gl = cairo.RadialGradient(0, 0, 0, 0, 0, rx + n * .9); [gl.add_color_stop_rgba(i / 4, .75, .91, 1, .7 * (1 - i / 4) ** 2) for i in range(5)]; d.set_source(gl); d.paint()
+                [d.line_to(*p) for p in ((-9 * rx, lid * ry - 9 * rx * g), (9 * rx, lid * ry + 9 * rx * g), (9 * rx, 99 * ry), (-9 * rx, 99 * ry))]; d.clip(); d.scale(rx, ry); d.arc(0, 0, 1, 0, 7); kleur(d, (225, 246, 255)); d.fill(); d.restore()
+        s.dreig = []
+        for a in (0, .09, .2, .34):   # the light mixes with the stage, so every strength is a picture of its own, with the eyes and the letters for it
+            o, d = s.vel(W + 2 * M, H + 2 * M); d.set_source_surface(v); d.paint(); kleur(d, (225, 16, 36), a); d.paint()
+            s.dreig.append((s.bewaar(o), [s.bewaar(o, s.og[0] + M, s.og[1] + M, *s.og[2:], [(e, s.og[0] + M, s.og[1] + M)]) for e in oog], [s.bewaar(o, k[1][0] + M, k[1][1] + M, *k[1][2:], [(k[0], k[1][0] + M, k[1][1] + M)]) for k in s.kop]))
+        for k in s.kop:   # the letters come from close by: two larger sizes
+            v = []
+            for q in (1.7, 1.3): b, h = (math.ceil(n * q) for n in k[1][2:]); o, d = s.vel(b, h, True); d.scale(b / k[1][2], h / k[1][3]); d.set_source_surface(k[0]); d.paint(); v.append((s.bewaar(o, alfa=True), k[1][0] - (b - k[1][2]) // 2, k[1][1] - (h - k[1][3]) // 2))
+            k[0] = v
+        o = s.tekst(t("WAARSCHUWING", "WARNING"), 40 * u, W), s.tekst(t("EEN NIEUWE VIJAND VERSCHIJNT", "A NEW FOE HAS APPEARED"), 40 * u, W); n = 46 * u; s.stap = round(sum(S(q)[0] for q in o) + 2 * n); v, c = s.vel(W + 2 * s.stap, bh); kleur(c, KL["rood"][0]); c.paint(); x = 0
+        while x < W + 2 * s.stap:
+            y = x
+            for q in o: c.set_source_surface(q, round(y), round((bh - S(q)[1]) / 2)); c.paint(); y += S(q)[0] + n
+            x += s.stap
+        kleur(c, INKT); [c.rectangle(0, y, W + 2 * s.stap, 4 * u) for y in (0, bh - 4 * u)]; c.fill(); s.lint = s.bewaar(v)
+    def licht_deel(s, v, op): x, y, b, h = s.R; M = s.M; dx = M + s.weg; return s.bewaar(v, x + dx, y + M, b, h, [(o, a + dx, c + M) for o, a, c in op])   # the place beside the figure, with these lines
+    # --- the film: every picture only the parts that are different from the one before
+    def bloot(s, *_):   # the window opened, or something lay over it: draw all of it again
+        s.stand = s.deel = None
+        if s.t0 is None: s.geluid and s.geluid.start(); s.t0 = klok(); s.tik()
+        return True
+    def tik(s):
+        n = klok(); x = n - s.t0
+        if x > (7 if s.stil else EIND): s.klaar(); return False
+        c = Gdk.cairo_create(s.gw); c.set_operator(cairo.OPERATOR_SOURCE); (s.dreiging if x < OM and not s.stil else s.vriend)(c, x); del c; s.get_display().sync()   # wait for the X server: a slow one gets fewer pictures, not a queue
+        GLib.timeout_add(max(5, round(1000 / BPS - (klok() - n) * 1000)), s.tik); return False
+    def schok(s, x, *slagen):   # after a blow the stage trembles
+        for a, kr in slagen:
+            if a <= x < a + .3: q = s.v * kr * (1 - (x - a) / .3); return round(q * math.sin((x - a) * 70)), round(.6 * q * math.sin((x - a) * 70 + 1))
+        return 0, 0
+    def dreiging(s, c, x):
+        W, H, bh = s.W, s.H, s.band; q = (x - ALARM) % SLAG / SLAG; n = -1 if x < ALARM else 3 if q < .17 else 2 if q < .36 else 1 if q < .62 else 0; oog = (x >= OGEN_OPEN) + (x >= OGEN_OPEN + .1); kop = [x >= a and 1 + min(2, int((x - a) / .05)) for a in KOP]; dx, dy = s.schok(x, (KOP[1] + .1, 20), (KOP[0] + .1, 14))
+        if s.stand != (st := (n, oog, kop, dx, dy)):
+            vrij = zonder((0, bh, W, H - 2 * bh), s.kv)
+            if n < 0: c.set_source_rgb(0, 0, 0); [c.rectangle(*v) for v in vrij]; c.fill()
+            else:
+                g, og, kp = s.dreig[n]; los = [(g_, (r[0] + dx, r[1] + dy, r[2], r[3])) for g_, r in ([(og[oog - 1], s.og)] if oog else []) + [(kp[i], s.kop[i][1]) for i in (0, 1) if kop[i] == 3]]
+                c.save(); [c.rectangle(*v) for v in vrij]; c.clip(); kopie(c, g, dx - s.M, dy - s.M, zonder((0, bh, W, H - 2 * bh), *(r for _, r in los))); [kopie(c, g_, r[0], r[1], [r]) for g_, r in los]
+                c.set_operator(cairo.OPERATOR_OVER); [(c.set_source_surface(*s.kop[i][0][kop[i] - 1]), c.paint()) for i in (0, 1) if kop[i] in (1, 2)]; c.restore()
+            s.stand is None and kopie(c, s.knop, *s.kv[:2], [s.kv]); s.stand = st
+        v = round((1 - zacht(x, 0, .5)) * W); u = round(x * 210 * s.v) % s.stap   # the two ribbons: in from both sides, then they run on
+        for y, a, b in ((0, v, W - v), (H - bh, 0, W - v)):
+            if v: c.set_source_rgb(0, 0, 0); c.rectangle(W - v if a == 0 else 0, y, v, bh); c.fill()
+            if b > 0: kopie(c, s.lint, a - u if y == 0 else -v - s.stap + u, y, [(a, y, b, bh)])
+    def vriend(s, c, x):
+        W, H = s.W, s.H; dx, dy = (0, 0) if s.stil else s.schok(x, (OM, 24)); l = s.weg if s.stil else round(s.weg * (1 - math.cos(math.pi * min(1, max(0, (x - SCHUIF[0]) / (SCHUIF[1] - SCHUIF[0]))))) / 2); o = H // 2 if s.stil else round(H / 2 * zacht(x, OM + .06, OM + .34)); r = (0, H // 2 - o, W, 2 * o if o < H // 2 else H - H // 2 + o)
+        if s.stand != (st := (dx, dy, l, o)):   # a flash that opens from the middle, then the stage moves aside
+            r[3] and kopie(c, s.licht, dx - s.M - l, dy - s.M, zonder(r, s.kv)); o < H // 2 and (kleur(c, CREME), [c.rectangle(*v) for v in zonder((0, 0, W, H), r, s.kv)], c.fill()); s.stand is None and kopie(c, s.knop, *s.kv[:2], [s.kv]); s.stand = st; s.deel = None
+        if l < s.weg: return
+        d = (3, *(round(zacht(x, NAAM + a, NAAM + a + .3) * s.R[2]) for a in (0, .15, .45, .8))) if x >= NAAM - .05 or s.stil else (2,) if x >= ONS else (1,) if x >= WACHT else (0,)
+        if s.stil: d = (3,) + 4 * (s.R[2],)
+        if d == s.deel or not d[0]: return
+        if d[0] < 3: kopie(c, s.zeg[d[0] - 1], *s.R[:2], [s.R])
+        else:   # the card itself, line by line from left to right
+            oud = s.deel if s.deel and s.deel[0] == 3 else (3, 0, 0, 0, 0); s.deel and s.deel[0] == 3 or kopie(c, s.licht, -s.M - s.weg, -s.M, [s.R]); kopie(c, s.kaartje, *s.R[:2], [(s.R[0] + a, y, b - a, h) for a, b, (y, h) in zip(oud[1:], d[1:], s.regels) if b > a])
+        s.deel = d
+    def klaar(s, *_):
+        s.geluid and s.geluid.stop(); s.hide(); s.get_display().flush(); Gtk.main_quit(); return True
+class Geluid:
+    """the alarm: always, also with the sounds of the desktop off (as AnodizedOS comes), because it is once per card; not when the output is silent. Asked while the pictures are being made"""
+    def __init__(s):
+        s.p = None; s.v = s.begin("wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@")
+    def begin(s, *a):
+        try: return subprocess.Popen(a, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        except OSError: return None
+    def start(s):
+        if not s.v: return
+        try: r = s.v.communicate(timeout=.5)[0]
+        except subprocess.TimeoutExpired: s.v.kill(); return
+        if (m := re.match(r"Volume: ([\d.]+)\s*$", r)) and float(m[1]) > 0: s.p = s.begin("pw-play", "--media-role=Notification", team.D + "alarm.oga")   # behind the number stands [MUTED] when it is
+    def stop(s): s.p and s.p.kill()
+def main():
+    slot = open(os.path.join(os.environ.get("XDG_RUNTIME_DIR") or GLib.get_user_config_dir(), "anodizedos-team-ontmoet"), "w")   # never two at the same time
+    try: fcntl.flock(slot, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError: return
+    _, kaart, _, naam, zin = team.wie()
+    if not kaart: sys.exit("no figure for this graphics card, or the team is switched off (anodizedos-team aan)")
+    g = Geluid(); w = Ontmoeting(kaart, naam, zin.split(". ", 1)[-1]); w.geluid = None if w.stil else g; w.show(); w.present(); GLib.timeout_add_seconds(20, w.klaar)
+    def mis(*a): sys.__excepthook__(*a); g.stop(); os._exit(1)   # an error in the middle of it must not leave its window behind
+    sys.excepthook = mis; Gtk.main()
+if __name__ == "__main__": main()

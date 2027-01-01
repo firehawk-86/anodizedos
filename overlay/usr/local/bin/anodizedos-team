@@ -1,7 +1,7 @@
 #!/usr/bin/python3
-"""anodizedos-team aan|uit|gebruik|gebruikt|maak: the figures of the G5 family that belong to this Mac.
+"""anodizedos-team aan|uit|gebruik|gebruikt|maak|ontmoet: the figures of the G5 family that belong to this Mac.
 aan: show them in the terminal, in About This Mac and after a card swap; gebruik: and put them on the wallpaper, for light and for dark; uit: nothing of it any more, the wallpaper from before comes back;
-gebruikt: are they on the wallpaper? (exit code); maak: only make the wallpaper when it is not there yet"""
+gebruikt: are they on the wallpaper? (exit code); maak: only make the wallpaper when it is not there yet; ontmoet: see the first meeting with the figure of the graphics card again"""
 import sys; sys.path.insert(0, "/usr/share/anodizedos"); import licht   # first: a quicker gi
 import fcntl, glob, os, re, subprocess, team
 from gi.repository import GLib
@@ -33,9 +33,12 @@ def terug(ook_vaste):
     if any(map(weg, f.values())):
         oud = {s: lees("achtergrond-voor-team-" + s) for s in STAND}; zet({s: (oud[s] if os.path.exists(oud[s]) and not weg(oud[s]) else "") if weg(p) else p for s, p in f.items()})
     for s in STAND: schrijf("achtergrond-voor-team-" + s, "")
-if wat not in ("aan", "uit", "gebruik", "gebruikt", "maak"): sys.exit(__doc__)
+if wat not in ("aan", "uit", "gebruik", "gebruikt", "maak", "ontmoet"): sys.exit(__doc__)
 if wat == "gebruikt": sys.exit(not any(p.startswith(M) for p in nu_erop().values()))
-os.makedirs(C, 0o700, exist_ok=True); slot = open(C + "team.slot", "w"); fcntl.flock(slot, fcntl.LOCK_EX)   # two clicks in a row: one after the other
+os.makedirs(C, 0o700, exist_ok=True)
+if wat == "ontmoet":
+    k = team.wie()[1]; k and k not in lees("team-ontmoet").split() and open(C + "team-ontmoet", "a").write(k + "\n"); os.execv("/usr/lib/anodizedos/team-ontmoet", ["team-ontmoet"])   # seen: not at the next login any more
+slot = open(C + "team.slot", "w"); fcntl.flock(slot, fcntl.LOCK_EX)   # two clicks in a row: one after the other
 if wat == "maak": maak(); sys.exit()
 schrijf("team-keuze", "uit" if wat == "uit" else "aan")
 try:   # chosen in a window: the question of team-kijk can go
