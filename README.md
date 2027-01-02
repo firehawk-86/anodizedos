@@ -56,7 +56,7 @@ Everything runs natively on the 64-bit PowerPC processor. Video, the browser and
 
 <sub>The screenshots were made on the real G5, except First Steps, which comes from an emulated one. The page shown in the browser Anode is the article <a href="https://en.wikipedia.org/wiki/Power_Mac_G5">Power Mac G5</a> on Wikipedia (text <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>, photo by <a href="https://commons.wikimedia.org/wiki/File:Apple_Power_Macintosh_G5_Late_2005_02.jpg">Bernie Kohl</a>, CC0). The film is <a href="https://studio.blender.org/projects/spring/">Spring</a>, (CC) Blender Foundation | studio.blender.org (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>).</sub>
 
-<p align="center"><img src="schermen/g5-familie.jpg" alt="Poster of the G5 family: thirteen samurai animals in Power Mac armour, four for the processors and nine for the graphics cards"></p>
+<p align="center"><img src="schermen/g5-familie.jpg" alt="Poster of the G5 family: fourteen samurai animals in Power Mac armour, four for the processors and ten for the graphics cards"></p>
 
 <details>
 <summary><b>Which one is yours?</b></summary>
